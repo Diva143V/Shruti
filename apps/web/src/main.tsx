@@ -142,13 +142,16 @@ function App() {
 
   return (
     <div className="app-shell">
-      <a className="skip-link" href="#main-content">
+      <a className="skip-link" href="#main-content" onClick={event => {
+        event.preventDefault();
+        document.getElementById("main-content")?.focus();
+      }}>
         Skip to content
       </a>
 
       <header className="site-header">
         <div className="header-inner">
-          <a className="brand" href="#/">
+          <a className="brand" href="#/" aria-label="Shruti home">
             <span className="brand-mark" aria-hidden="true">
               <BookOpen size={20} strokeWidth={1.9} />
             </span>
@@ -341,7 +344,7 @@ function App() {
             </main>
           )
         ) : isHome ? (
-          <Home books={books} health={health} onStart={startStory} />
+          <Home books={books} onStart={startStory} />
         ) : (
           <Library
             books={books}

@@ -219,15 +219,12 @@ export function Journal({
     <main className="journal-page">
       <section className="journal-hero">
         <div className="journal-hero-copy">
-          <span className="eyebrow">
-            <Bookmark size={13} /> {health?.dbReady ? "Synced to Supabase" : "Saved in this browser"}
-          </span>
           <h1>Debate Journal</h1>
-          <p>
-            Your past book debates live below. These two optional tools help you spot patterns
-            in your own thinking or share ideas with a book club.
-          </p>
+          <p>Revisit your arguments, notes, and takeaways.</p>
         </div>
+        <span className="journal-sync">
+          <Bookmark size={15} /> {health?.dbReady ? "Cloud sync enabled" : "Saved in this browser"}
+        </span>
       </section>
 
       {memoryEnabled && (

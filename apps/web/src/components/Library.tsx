@@ -7,7 +7,6 @@ import {
   FileUp,
   Loader2,
   Search,
-  Sparkles,
   Upload,
   X,
 } from "lucide-react";
@@ -29,6 +28,10 @@ const PREFERRED_GENRE_ORDER = [
 const PAGE_SIZE = 24;
 
 type LibraryTab = "modern" | "classics" | "sacred" | "upload";
+
+function searchKey(value: string): string {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+}
 
 function bookMatchesTab(book: Book, tab: LibraryTab): boolean {
   if (tab === "upload") return book.source === "upload";
@@ -88,6 +91,19 @@ export function Library({
     [books]
   );
 
+  const collections: { id: LibraryTab; label: string; count: number }[] = [
+    { id: "modern", label: "Modern novels", count: modernCount },
+    { id: "classics", label: "Classics", count: classicsCount },
+    { id: "sacred", label: "Sacred texts", count: sacredCount },
+    { id: "upload", label: "My uploads", count: uploadCount },
+  ];
+
+  function selectCollection(collection: LibraryTab) {
+    setTab(collection);
+    setGenre("All books");
+    setPage(1);
+  }
+
   const activeGenres = useMemo(() => {
     const present = [...new Set(books.filter((b) => bookMatchesTab(b, tab)).map((b) => b.genre))];
     present.sort((a, b) => {
@@ -113,12 +129,12 @@ export function Library({
   }, [books, tab]);
 
   const filtered = useMemo(() => {
-    const q = query.toLowerCase().trim();
+    const q = searchKey(query);
     const list = books.filter((book) => {
       if (!bookMatchesTab(book, tab)) return false;
       if (genre !== "All books" && book.genre !== genre) return false;
       if (!q) return true;
-      return `${book.title} ${book.author} ${book.genre}`.toLowerCase().includes(q);
+      return searchKey(`${book.title} ${book.author} ${book.genre}`).includes(q);
     });
     if (sort === "title") return [...list].sort((a, b) => a.title.localeCompare(b.title));
     if (sort === "author") return [...list].sort((a, b) => a.author.localeCompare(b.author));
@@ -232,14 +248,8 @@ export function Library({
 
       <section className="library-hero">
         <div className="hero-copy">
-          <span className="eyebrow">
-            <Sparkles size={13} /> Socratic Reading Room
-          </span>
-          <h1>Find your next conversation.</h1>
-          <p>
-            Pick a classic or bring your own PDF — challenge the author’s core
-            thesis with an AI debate partner that pushes back.
-          </p>
+          <h1>Your library</h1>
+          <p>Find a book to read, listen to, and debate.</p>
         </div>
 
         <div className="hero-actions">
@@ -315,65 +325,6 @@ export function Library({
       )}
 
       <div className="library-toolbar-top">
-        <div className="library-tabs" role="tablist" aria-label="Library collections">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "modern"}
-            className={tab === "modern" ? "active" : ""}
-            onClick={() => {
-              setTab("modern");
-              setGenre("All books");
-              setPage(1);
-            }}
-          >
-            Modern novels
-            <span className="tab-count">{modernCount}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "classics"}
-            className={tab === "classics" ? "active" : ""}
-            onClick={() => {
-              setTab("classics");
-              setGenre("All books");
-              setPage(1);
-            }}
-          >
-            Classics
-            <span className="tab-count">{classicsCount}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "sacred"}
-            className={tab === "sacred" ? "active" : ""}
-            onClick={() => {
-              setTab("sacred");
-              setGenre("All books");
-              setPage(1);
-            }}
-          >
-            Sacred texts
-            <span className="tab-count">{sacredCount}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "upload"}
-            className={tab === "upload" ? "active" : ""}
-            onClick={() => {
-              setTab("upload");
-              setGenre("All books");
-              setPage(1);
-            }}
-          >
-            My uploads
-            <span className="tab-count">{uploadCount}</span>
-          </button>
-        </div>
-
         <div className="toolbar-controls">
           <div className="search-box">
             <Search size={17} />
@@ -381,7 +332,7 @@ export function Library({
               id="library-search"
               name="search"
               aria-label="Search by title or author"
-              placeholder="Search title or author…"
+              placeholder="Search by title or author"
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value);
@@ -420,140 +371,166 @@ export function Library({
         </div>
       </div>
 
-      {activeGenres.length > 2 && (
-        <div className="genre-chips" role="group" aria-label="Filter by genre">
-          {activeGenres.map((value) => (
-            <button
-              type="button"
-              key={value}
-              aria-pressed={genre === value}
-              className={genre === value ? "active" : ""}
-              onClick={() => {
-                setGenre(value);
-                setPage(1);
-              }}
-            >
-              <span>{value}</span>
-              <span className="chip-count">{genreCounts[value] ?? 0}</span>
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="library-tabs" role="tablist" aria-label="Library collections" onKeyDown={event => {
+        const keys = ["ArrowLeft", "ArrowRight", "Home", "End"];
+        if (!keys.includes(event.key)) return;
+        event.preventDefault();
+        const index = collections.findIndex(collection => collection.id === tab);
+        const last = collections.length - 1;
+        const offsets = { ArrowLeft: -1, ArrowRight: 1 };
+        const next = event.key === "Home" ? 0 : event.key === "End" ? last :
+          (index + offsets[event.key as keyof typeof offsets] + collections.length) % collections.length;
+        selectCollection(collections[next].id);
+        event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+      }}>
+        {collections.map(collection => (
+          <button key={collection.id} type="button" role="tab"
+            id={`collection-${collection.id}`} aria-controls="library-results"
+            aria-selected={tab === collection.id} tabIndex={tab === collection.id ? 0 : -1}
+            className={tab === collection.id ? "active" : ""}
+            onClick={() => selectCollection(collection.id)}>
+            {collection.label}<span className="tab-count">{collection.count}</span>
+          </button>
+        ))}
+      </div>
 
-      {visible.length > 0 ? (
-        <>
-          <div className="book-grid">
-            {visible.map((book) => (
+      <div id="library-results" role="tabpanel" aria-labelledby={`collection-${tab}`}>
+        {activeGenres.length > 2 && (
+          <div className="genre-chips" role="group" aria-label="Filter by genre">
+            {activeGenres.map((value) => (
               <button
                 type="button"
-                className="book-card"
-                key={book.id}
-                onClick={() => setSelected(book)}
-                aria-label={`Explore ${book.title} by ${book.author}`}
+                key={value}
+                aria-pressed={genre === value}
+                className={genre === value ? "active" : ""}
+                onClick={() => {
+                  setGenre(value);
+                  setPage(1);
+                }}
               >
-                <div className="cover-wrap">
-                  <BookCover book={book} />
-                  <div className="cover-scrim" aria-hidden="true">
-                    <span className="explore-label">
-                      Explore <ArrowRight size={14} />
-                    </span>
-                  </div>
-                </div>
-                <div className="book-card-meta">
-                  <span className="book-card-genre">
-                    {book.source === "upload" && book.pageCount
-                      ? `${book.genre} · ${book.pageCount} pp`
-                      : book.genre}
-                  </span>
-                  <h2>{book.title}</h2>
-                  <p>{book.author}</p>
-                </div>
+                <span>{value}</span>
+                <span className="chip-count">{genreCounts[value] ?? 0}</span>
               </button>
             ))}
           </div>
+        )}
 
-          <div className="library-footer">
-            <span className="library-count">
-              Showing {visible.length} of {filtered.length}{" "}
-              {filtered.length === 1 ? "book" : "books"}
-              {tab === "sacred"
-                ? " · Live verse links via Viśvarūpa MCP (graph data CC BY 4.0)."
-                : " · Contemporary titles include theme prompts only (no copyrighted text)."}
-            </span>
-            {totalPages > 1 && (
-              <nav className="pagination" aria-label="Book pages">
+        {visible.length > 0 ? (
+          <>
+            <div className="book-grid">
+              {visible.map((book) => (
                 <button
                   type="button"
-                  className="outline btn-sm"
-                  disabled={activePage === 1}
-                  onClick={() => setPage(activePage - 1)}
+                  className="book-card"
+                  key={book.id}
+                  onClick={() => setSelected(book)}
+                  aria-label={`Explore ${book.title} by ${book.author}`}
                 >
-                  <ChevronLeft size={15} /> Previous
+                  <div className="cover-wrap">
+                    <BookCover book={book} />
+                    <div className="cover-scrim" aria-hidden="true">
+                      <span className="explore-label">
+                        Explore <ArrowRight size={14} />
+                      </span>
+                    </div>
+                  </div>
+                  <div className="book-card-meta">
+                    <span className="book-card-genre">
+                      {book.source === "upload" && book.pageCount
+                        ? `${book.genre} · ${book.pageCount} pp`
+                        : book.genre}
+                    </span>
+                    <h2>{book.title}</h2>
+                    <p>{book.author}</p>
+                  </div>
                 </button>
-                <span className="page-indicator" aria-current="page">
-                  Page {activePage} of {totalPages}
-                </span>
-                <button
-                  type="button"
-                  className="outline btn-sm"
-                  disabled={activePage === totalPages}
-                  onClick={() => setPage(activePage + 1)}
-                >
-                  Next <ChevronRight size={15} />
-                </button>
-              </nav>
-            )}
-          </div>
-        </>
-      ) : tab === "upload" && !query ? (
-        <div
-          className="upload-empty-state"
-          aria-busy={uploading}
-          onClick={() => {
-            if (!uploading) input.current?.click();
-          }}
-        >
-          <div className="upload-empty-icon">
-            <FileUp size={34} strokeWidth={1.5} />
-          </div>
-          <h2>Bring your own book</h2>
-          <p>
-            Upload a text-based PDF (up to 20 MB and 600 pages). We’ll retrieve
-            relevant passages and cite page numbers as you debate.
-          </p>
-          <button
-            type="button"
-            className="primary"
-            disabled={uploading}
-            onClick={(event) => {
-              event.stopPropagation();
-              input.current?.click();
-            }}
-          >
-            <Upload size={17} /> Choose a PDF file
-          </button>
-          <small>Private to your browser session · Unlocked text PDFs only</small>
-        </div>
-      ) : (
-        <div className="empty-state">
-          <div className="empty-state-icon">
-            <Search size={28} strokeWidth={1.6} />
-          </div>
-          <h2>No books match your filters</h2>
-          <p>Try a different title, author, or genre.</p>
-          <button
-            type="button"
-            className="outline"
+              ))}
+            </div>
+
+            <div className="library-footer">
+              <span className="library-count">
+                Showing {visible.length} of {filtered.length}{" "}
+                {filtered.length === 1 ? "book" : "books"}
+                {tab === "sacred"
+                  ? " · Live verse links via Viśvarūpa MCP (graph data CC BY 4.0)."
+                  : " · Contemporary titles include theme prompts only (no copyrighted text)."}
+              </span>
+              {totalPages > 1 && (
+                <nav className="pagination" aria-label="Book pages">
+                  <button
+                    type="button"
+                    className="outline btn-sm"
+                    disabled={activePage === 1}
+                    onClick={() => setPage(activePage - 1)}
+                  >
+                    <ChevronLeft size={15} /> Previous
+                  </button>
+                  <span className="page-indicator" aria-current="page">
+                    Page {activePage} of {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    className="outline btn-sm"
+                    disabled={activePage === totalPages}
+                    onClick={() => setPage(activePage + 1)}
+                  >
+                    Next <ChevronRight size={15} />
+                  </button>
+                </nav>
+              )}
+            </div>
+          </>
+        ) : tab === "upload" && !query ? (
+          <div
+            className="upload-empty-state"
+            aria-busy={uploading}
             onClick={() => {
-              setQuery("");
-              setGenre("All books");
-              setPage(1);
+              if (!uploading) input.current?.click();
             }}
           >
-            Clear filters
-          </button>
-        </div>
-      )}
+            <div className="upload-empty-icon">
+              <FileUp size={34} strokeWidth={1.5} />
+            </div>
+            <h2>Bring your own book</h2>
+            <p>
+              Upload a text-based PDF (up to 20 MB and 600 pages). We’ll retrieve
+              relevant passages and cite page numbers as you debate.
+            </p>
+            <button
+              type="button"
+              className="primary"
+              disabled={uploading}
+              onClick={(event) => {
+                event.stopPropagation();
+                input.current?.click();
+              }}
+            >
+              <Upload size={17} /> Choose a PDF file
+            </button>
+            <small>Private to your browser session · Unlocked text PDFs only</small>
+          </div>
+        ) : (
+          <div className="empty-state">
+            <div className="empty-state-icon">
+              <Search size={28} strokeWidth={1.6} />
+            </div>
+            <h2>No books match your filters</h2>
+            <p>Try a different title, author, or genre.</p>
+            <button
+              type="button"
+              className="outline"
+              onClick={() => {
+                setQuery("");
+                setGenre("All books");
+                setPage(1);
+              }}
+            >
+              Clear filters
+            </button>
+          </div>
+        )}
+
+      </div>
 
       {selected && (
         <BookDialog
