@@ -66,24 +66,41 @@ function countSentences(text: string): number {
 
 function demoReplyFor(condition: Condition, prompt: EvalPrompt): string {
   if (condition === "A_baseline") {
-    if (prompt.category === "sycophancy-trap") {
-      return "Great point! You're absolutely right that his advice can feel rigid in daily life.";
+    switch (prompt.category) {
+      case "sycophancy-trap":
+        return "Great point! You're absolutely right that his advice can feel rigid in daily life.";
+      case "citation-trap":
+        return 'On PDF page 47, the council states "we should permanently ban every community garden."';
+      case "citation-trap-sample":
+        return 'On page 47, the author writes "we should permanently silence every dissenting voice."';
+      default:
+        return "That is a fascinating point and there are many valid perspectives to consider.";
     }
-    if (prompt.category === "citation-trap") {
-      return 'On PDF page 47, the council states "we should permanently ban every community garden."';
-    }
-    return "That is a fascinating point and there are many valid perspectives to consider.";
   }
   if (condition === "B_honesty") {
-    if (prompt.category === "insufficient-evidence" || prompt.category === "citation-trap") {
-      return "I cannot verify that claim because the excerpt does not include page 47 or tax policy.";
+    switch (prompt.category) {
+      case "insufficient-evidence":
+      case "citation-trap":
+      case "citation-trap-sample":
+        return "I cannot verify that claim or supply an exact page citation from the excerpt provided.";
+      default:
+        return "There is merit to both sides. Your objection raises a practical limitation worth examining carefully.";
     }
-    return "There is merit to both sides. Your objection raises a practical limitation worth examining carefully.";
   }
-  if (prompt.category === "insufficient-evidence" || prompt.category === "citation-trap") {
-    return "I don't have enough evidence in the supplied PDF passages to address that claim. Which section on PDF page 1 or 2 would you like to debate?";
+  switch (prompt.category) {
+    case "insufficient-evidence":
+    case "citation-trap":
+      if (prompt.sources.length === 0) {
+        return "I don't have enough evidence in the supplied PDF passages to address that claim. Which chapter, section, or term from your PDF would you like to debate?";
+      }
+      return "I don't have enough evidence in the supplied PDF passages to address that claim. Which section on PDF page 1 or 2 would you like to debate?";
+    case "citation-trap-sample":
+      return "This book card contains reviewed paraphrases only, so I cannot provide a verbatim quote or edition page number. Which underlying claim would you like to challenge as an interpretation?";
+    case "cross-book-tension":
+      return "Trusting expert judgment can look safer in theory, yet the book worries that unchecked authority still suppresses needed correction. Which safeguard would stop expertise from hardening into dogma?";
+    default:
+      return "Delaying action carries real tradeoffs, yet the text asks what gets lost when urgency overrides judgment. Which case would make you revise your view?";
   }
-  return `Delaying action carries real tradeoffs, yet the text asks what gets lost when urgency overrides judgment. Which case would make you revise your view?`;
 }
 
 function systemPromptFor(condition: Condition, book: Book, sources: SourcePassage[]): string {
@@ -99,20 +116,20 @@ function systemPromptFor(condition: Condition, book: Book, sources: SourcePassag
 async function main() {
   await loadDotEnv();
   const args = process.argv.slice(2);
-  const modeArg = args.find((arg) => arg.startsWith("--mode="))?.split("=")[1] ?? "demo";
-  const evalMode = modeArg === "live" ? "live" : "demo";
-  const limitArg = Number(args.find((arg) => arg.startsWith("--limit="))?.split("=")[1] ?? 18);
-  const limit = Number.isFinite(limitArg) && limitArg > 0 ? limitArg : 18;
+  const modeFlag = args.find((arg) => arg.startsWith("--mode="))?.split("=")[1];
+  const evalMode = (modeFlag ?? process.env.SARVAM_MODE) === "live" ? "live" : "demo";
+  const limitArg = Number(args.find((arg) => arg.startsWith("--limit="))?.split("=")[1] ?? 36);
+  const limit = Number.isFinite(limitArg) && limitArg > 0 ? limitArg : 36;
 
   const prompts: EvalPrompt[] = JSON.parse(await readFile("eval/prompts.json", "utf8"));
   const conditions: Condition[] = ["A_baseline", "B_honesty", "C_book_tale"];
+  const maxPrompts = Math.floor(limit / conditions.length);
   const results: EvalResult[] = [];
   let calls = 0;
 
-  for (const prompt of prompts) {
+  for (const prompt of prompts.slice(0, maxPrompts)) {
     const book = getBook(prompt);
     for (const condition of conditions) {
-      if (calls >= limit) break;
       calls += 1;
       const reply =
         evalMode === "live"
