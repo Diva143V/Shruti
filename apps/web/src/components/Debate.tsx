@@ -116,6 +116,11 @@ function getStarterPrompts(book: Book): string[] {
   ];
 }
 
+function passageDraft(seed: DebatePassageSeed): string {
+  const quote = seed.text.length > 600 ? `${seed.text.slice(0, 600).trimEnd()}…` : seed.text;
+  return `Regarding this passage (${seed.label}):\n\n"${quote}"\n\n`;
+}
+
 export function Debate({
   book,
   books,
@@ -297,12 +302,8 @@ export function Debate({
     const seed = consumeDebatePassageSeed(book.id);
     if (!seed) return;
     setPassageSeed(seed);
-    const quote = seed.text.length > 600 ? `${seed.text.slice(0, 600).trimEnd()}…` : seed.text;
-    setDraft((prev) =>
-      prev.trim()
-        ? prev
-        : `Regarding this passage (${seed.label}):\n\n"${quote}"\n\n`
-    );
+    const prefill = passageDraft(seed);
+    setDraft(previous => previous.trim() ? previous : prefill);
   }, [book.id]);
 
   useEffect(() => {
@@ -317,6 +318,7 @@ export function Debate({
 
   const handleSpeakMessage = (text: string, index: number) =>
     speech.play(`msg-${index}`, text.slice(0, 2000), voiceSettings, {
+      maxChunkChars: 2000,
       onBeforePlay: () => stopPreviewRef.current?.(),
     });
 
@@ -1409,7 +1411,11 @@ export function Debate({
                   type="button"
                   className="icon-button"
                   aria-label="Dismiss passage context"
-                  onClick={() => setPassageSeed(null)}
+                  onClick={() => {
+                    const prefix = passageDraft(passageSeed);
+                    setDraft(previous => previous.startsWith(prefix) ? previous.slice(prefix.length) : previous);
+                    setPassageSeed(null);
+                  }}
                 >
                   <X size={14} />
                 </button>

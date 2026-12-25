@@ -3,7 +3,7 @@ import { cp, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/pro
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PDFParse } from "pdf-parse";
-import type { Book, SourcePassage } from "@book-tale/shared";
+import type { Book, BookPagesResponse, SourcePassage } from "@book-tale/shared";
 import { books as catalogBooks } from "./books.js";
 import { callChatModel, mode } from "./debate.js";
 import { generateUploadTemplate } from "./uploadTemplate.js";
@@ -130,6 +130,16 @@ export async function getUpload(owner: string, id: string): Promise<UploadedBook
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw error;
   }
+}
+
+export async function getUploadPages(owner: string, id: string, requestedPage: number, limit: number): Promise<BookPagesResponse | undefined> {
+  if (!UUID_RE.test(id)) return undefined;
+  if (uploadStore?.getPages) return uploadStore.getPages(owner, id, requestedPage, limit);
+  const uploaded = await getUpload(owner, id);
+  if (!uploaded) return undefined;
+  const pageCount = uploaded.pages.length;
+  const page = Math.max(1, Math.min(requestedPage, pageCount));
+  return { bookId: id, pageCount, page, pages: uploaded.pages.slice(page - 1, page - 1 + limit) };
 }
 
 export async function getUploadCover(

@@ -74,6 +74,7 @@ export function VoiceSettingsPanel({
   previewDisabled = false,
   onBeforePreview,
   stopPreviewRef,
+  onKeyConfigured,
 }: {
   idPrefix: string;
   activeMode: "demo" | "live";
@@ -83,6 +84,7 @@ export function VoiceSettingsPanel({
   languageLabel?: string;
   previewDisabled?: boolean;
   onBeforePreview?: () => void;
+  onKeyConfigured?: (configured: boolean) => void;
   stopPreviewRef?: React.MutableRefObject<(() => void) | null>;
 }) {
   const [open, setOpen] = useState(false);
@@ -91,6 +93,7 @@ export function VoiceSettingsPanel({
   const [customSpeakerDraft, setCustomSpeakerDraft] = useState(voiceSettings.speaker);
 
   const [sarvamKeyStatus, setSarvamKeyStatus] = useState<SarvamKeyStatus | null>(null);
+  useEffect(() => { onKeyConfigured?.(Boolean(sarvamKeyStatus?.configured)); }, [onKeyConfigured, sarvamKeyStatus]);
   const [sarvamKeyDraft, setSarvamKeyDraft] = useState("");
   const [sarvamKeyBusy, setSarvamKeyBusy] = useState(false);
   const [sarvamKeyMsg, setSarvamKeyMsg] = useState("");

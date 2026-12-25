@@ -375,6 +375,7 @@ export interface DebatePassageSeed {
 }
 
 export function chunkText(text: string, maxChars: number): string[] {
+  if (!Number.isSafeInteger(maxChars) || maxChars < 2) throw new RangeError("maxChars must be an integer of at least 2.");
   const normalized = text.replace(/\r\n/g, "\n").trim();
   if (!normalized) return [];
   if (normalized.length <= maxChars) return [normalized];
@@ -400,9 +401,28 @@ export function chunkText(text: string, maxChars: number): string[] {
             chunks.push(sentenceBuf);
             sentenceBuf = "";
           }
-          for (let i = 0; i < sentence.length; i += maxChars) {
-            chunks.push(sentence.slice(i, i + maxChars).trim());
+          for (const word of sentence.match(/\S+/gu) ?? []) {
+            const next = sentenceBuf ? `${sentenceBuf} ${word}` : word;
+            if (next.length <= maxChars) {
+              sentenceBuf = next;
+              continue;
+            }
+            if (sentenceBuf) chunks.push(sentenceBuf);
+            sentenceBuf = "";
+            if (word.length <= maxChars) {
+              sentenceBuf = word;
+              continue;
+            }
+            for (const character of word) {
+              if (sentenceBuf.length + character.length > maxChars) {
+                chunks.push(sentenceBuf);
+                sentenceBuf = "";
+              }
+              sentenceBuf += character;
+            }
           }
+          if (sentenceBuf) chunks.push(sentenceBuf);
+          sentenceBuf = "";
           continue;
         }
         const next = sentenceBuf ? `${sentenceBuf} ${sentence}` : sentence;

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type pg from "pg";
-import type { Book, SourcePassage } from "@book-tale/shared";
+import type { Book, BookPagesResponse, SourcePassage } from "@book-tale/shared";
 
 function hashOwner(owner: string): string {
   return createHash("sha256").update(owner.trim()).digest("hex");
@@ -14,6 +14,7 @@ export interface StoredUploadRecord {
 export interface UploadStore {
   list(owner: string): Promise<Book[]>;
   get(owner: string, id: string): Promise<StoredUploadRecord | undefined>;
+  getPages?(owner: string, id: string, requestedPage: number, limit: number): Promise<BookPagesResponse | undefined>;
   getCover(owner: string, id: string): Promise<{ data: Buffer; mime: string } | undefined>;
   save(
     owner: string,
@@ -64,6 +65,23 @@ export async function createPostgresUploadStore(pool: pg.Pool): Promise<UploadSt
         book: result.rows[0].book as Book,
         pages: result.rows[0].pages as SourcePassage[],
       };
+    },
+    async getPages(owner, id, requestedPage, limit) {
+      const result = await pool.query<{ page_count: number; page: number; pages: SourcePassage[] }>(
+        `WITH upload AS (
+           SELECT pages, jsonb_array_length(pages) AS page_count
+           FROM public.book_tale_uploads WHERE owner_hash = $1 AND id = $2
+         ), position AS (
+           SELECT pages, page_count, greatest(1, least($3::int, page_count)) AS page FROM upload
+         )
+         SELECT page_count, page, coalesce((
+           SELECT jsonb_agg(position.pages -> i ORDER BY i)
+           FROM generate_series(page - 1, least(page - 2 + $4::int, page_count - 1)) AS indices(i)
+         ), '[]'::jsonb) AS pages FROM position`,
+        [hashOwner(owner), id, requestedPage, limit]
+      );
+      const row = result.rows[0];
+      return row ? { bookId: id, pageCount: row.page_count, page: row.page, pages: row.pages } : undefined;
     },
     async getCover(owner, id) {
       const ownerHash = hashOwner(owner);

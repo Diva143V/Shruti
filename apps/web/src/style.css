@@ -4807,3 +4807,10 @@ svg {
     justify-content: space-between;
   }
 }
+
+.reader-sidebar-toggle { display: none; }
+
+@media (max-width: 760px) {
+  .reader-layout > .reader-sidebar-toggle { display: inline-flex; align-self: start; margin: .5rem .75rem; }
+  .reader-layout > .reader-sidebar-open { display: flex; max-height: 60vh; overflow: auto; }
+}

@@ -166,6 +166,7 @@ export function Narration({
   const [voiceOptions, setVoiceOptions] = useState<VoiceOptionsResponse | null>(null);
 
   // Reader paging: keep requested index separate from server-clamped display values to avoid double fetch.
+  const [pageAttempt, setPageAttempt] = useState(0);
   const [requestedPage, setRequestedPage] = useState(1);
   const [activeReadablePage, setActiveReadablePage] = useState(1);
   const [activePdfPage, setActivePdfPage] = useState<number | null>(null);
@@ -174,11 +175,13 @@ export function Narration({
   const [pageText, setPageText] = useState("");
   const [pageLoading, setPageLoading] = useState(isUpload);
   const [pageError, setPageError] = useState("");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sectionIndex, setSectionIndex] = useState(0);
   const [customExcerpt, setCustomExcerpt] = useState("");
 
   // Translate & code-switch state
   const [viewMode, setViewMode] = useState<ViewMode>("original");
+  const [sourceLang, setSourceLang] = useState<VoiceLanguageCode | "auto">("auto");
   const [targetLang, setTargetLang] = useState<VoiceLanguageCode>(voiceSettings.languageCode);
   const [translateModel, setTranslateModel] = useState<TranslateModel>("mayura:v1");
   const [translateMode, setTranslateMode] = useState<TranslateMode>("code-mixed");
@@ -193,15 +196,18 @@ export function Narration({
   const speech = useSpeechPlayer();
 
   const activeMode: "demo" | "live" = health?.mode === "live" ? "live" : "demo";
-  const voiceReady = Boolean(health?.voiceReady);
+  const [keyConfigured, setKeyConfigured] = useState(false);
+  const speechGatewayLive = activeMode === "live" && Boolean(health?.voiceReady);
+  const voiceReady = speechGatewayLive && keyConfigured;
   const activeSection = curatedSections[sectionIndex] ?? curatedSections[0];
   const originalText = isUpload
-    ? pageText
+    ? (Math.min(requestedPage, Math.max(1, pageCount)) === activeReadablePage && !pageLoading && !pageError ? pageText : "")
     : isCuratedCard
       ? activeSection?.body ?? book.thesis
       : customExcerpt.trim() || book.thesis;
 
   const isSarvamTranslateLocked = translateModel === "sarvam-translate:v1" && !customPrompt.trim();
+  const passageReady = Boolean((viewMode === "translated" ? translated?.translatedText : originalText)?.trim()) && !pageLoading && !translateBusy;
   const isNarrating = speech.activeKey !== null || speech.busyKey !== null;
 
   const passageLabel = isUpload
@@ -248,7 +254,7 @@ export function Narration({
         if (!abort.signal.aborted) setPageLoading(false);
       });
     return () => abort.abort();
-  }, [book.id, isUpload, requestedPage]);
+  }, [book.id, isUpload, requestedPage, pageAttempt]);
 
   // Clear stale translation & errors when switching page, section, or editing pasted excerpt.
   useEffect(() => {
@@ -270,6 +276,7 @@ export function Narration({
   }, []);
 
   function handleDebatePassage() {
+    if (!passageReady) return;
     const useTranslated =
       viewMode === "translated" && Boolean(translated?.translatedText?.trim());
     const text = (useTranslated ? translated!.translatedText : originalText).trim();
@@ -309,6 +316,8 @@ export function Narration({
     const abort = new AbortController();
     translateAbortRef.current = abort;
     setTranslateBusy(true);
+    setTranslated(null);
+    speech.stop();
     setTranslateError("");
     const overLimit = source.length > 4000;
     setClientTruncated(overLimit);
@@ -323,6 +332,7 @@ export function Narration({
         {
           text: source.slice(0, 4000),
           targetLanguageCode: targetLang,
+          sourceLanguageCode: isSarvamTranslateLocked ? (sourceLang === "auto" ? "en-IN" : sourceLang) : "auto",
           model: translateModel,
           mode: effectiveMode,
           ...(customPrompt.trim() ? { customPrompt: customPrompt.trim() } : {}),
@@ -331,9 +341,7 @@ export function Narration({
       );
       if (abort.signal.aborted) return;
       setTranslated(result);
-      if (viewMode === "original") {
-        setViewMode("side-by-side");
-      }
+      setViewMode(current => current === "original" ? "side-by-side" : current);
     } catch (err) {
       if (abort.signal.aborted) return;
       setTranslateError(err instanceof Error ? err.message : "Unable to transform text right now.");
@@ -349,6 +357,7 @@ export function Narration({
     const num = Number.parseInt(raw, 10);
     if (!Number.isFinite(num)) return;
     const clamped = Math.max(1, Math.min(pageCount || 1, num));
+    if (clamped === requestedPage && pageError) setPageAttempt(attempt => attempt + 1);
     setRequestedPage(clamped);
     setPageInput(String(clamped));
   }
@@ -363,7 +372,11 @@ export function Narration({
 
   return (
     <main className="debate-layout reader-layout">
-      <aside className="bookshelf" aria-label="Reader sidebar">
+      <button type="button" className="outline btn-sm reader-sidebar-toggle" aria-expanded={sidebarOpen}
+        aria-controls="reader-sidebar" onClick={() => setSidebarOpen(open => !open)}>
+        {sidebarOpen ? "Hide reader settings" : "Reader settings and book navigation"}
+      </button>
+      <aside id="reader-sidebar" className={`bookshelf${sidebarOpen ? " reader-sidebar-open" : ""}`} aria-label="Reader sidebar">
         <div className="sidebar-current">
           <div className="sidebar-cover">
             <BookCover book={book} compact />
@@ -376,15 +389,17 @@ export function Narration({
           <button
             type="button"
             className="primary btn-sm btn-block"
+            disabled={!passageReady}
             onClick={handleDebatePassage}
           >
             <MessageSquare size={14} /> Debate this passage <ArrowRight size={14} />
           </button>
         </div>
 
-        {voiceReady && (
+        {speechGatewayLive && (
           <VoiceSettingsPanel
             idPrefix="reader"
+            onKeyConfigured={setKeyConfigured}
             activeMode={activeMode}
             voiceOptions={voiceOptions}
             voiceSettings={voiceSettings}
@@ -524,6 +539,7 @@ export function Narration({
             <button
               type="button"
               className="outline btn-sm"
+              disabled={!passageReady}
               onClick={handleDebatePassage}
             >
               <MessageSquare size={14} />
@@ -599,6 +615,15 @@ export function Narration({
               </div>
 
               <div className="translate-prompt-row">
+                {isSarvamTranslateLocked && (
+                  <label className="translate-field">
+                    <span>Source language</span>
+                    <select value={sourceLang === "auto" ? "en-IN" : sourceLang}
+                      onChange={event => setSourceLang(event.target.value as VoiceLanguageCode)}>
+                      {languages.map(lang => <option key={lang.code} value={lang.code}>{lang.label}</option>)}
+                    </select>
+                  </label>
+                )}
                 <div className="translate-prompt-input-wrap">
                   <Sparkles size={14} className="translate-prompt-icon" aria-hidden="true" />
                   <input
@@ -644,7 +669,7 @@ export function Narration({
                   className="outline btn-sm"
                   disabled={isUpload ? activeReadablePage <= 1 || pageLoading : sectionIndex <= 0}
                   onClick={() => {
-                    if (isUpload) setRequestedPage(Math.max(1, activeReadablePage - 1));
+                    if (isUpload) jumpToPage(String(activeReadablePage - 1));
                     else setSectionIndex((s) => Math.max(0, s - 1));
                   }}
                 >
@@ -664,7 +689,7 @@ export function Narration({
                       : sectionIndex >= curatedSections.length - 1
                   }
                   onClick={() => {
-                    if (isUpload) setRequestedPage(Math.min(pageCount, activeReadablePage + 1));
+                    if (isUpload) jumpToPage(String(activeReadablePage + 1));
                     else setSectionIndex((s) => Math.min(curatedSections.length - 1, s + 1));
                   }}
                 >
@@ -850,7 +875,7 @@ export function Narration({
               <button
                 type="button"
                 className={`outline btn-sm${speech.activeKey === "translated" || speech.busyKey === "translated" ? " narrating-active" : ""}`}
-                disabled={!voiceReady || !translated?.translatedText}
+                disabled={!voiceReady || translateBusy || !translated?.translatedText}
                 title={voiceReady ? "Narrate the translated passage" : "Enable live mode with a Sarvam API key to narrate"}
                 onClick={() => void handleNarrate("translated")}
               >
@@ -887,6 +912,7 @@ export function Narration({
               <button
                 type="button"
                 className="ghost btn-sm"
+                disabled={!passageReady}
                 onClick={handleDebatePassage}
               >
                 Debate this passage <ArrowRight size={14} />

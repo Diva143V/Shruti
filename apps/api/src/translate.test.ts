@@ -16,7 +16,9 @@ import { createNoopAdapter } from "./memory.js";
 import { createMemoryWorkflow } from "./memoryWorkflow.js";
 import { createEphemeralMemoryStore } from "./memoryStore.js";
 import { setUploadStore } from "./uploads.js";
-import type { UploadStore } from "./uploadStore.js";
+import { PGlite } from "@electric-sql/pglite";
+import type pg from "pg";
+import { createPostgresUploadStore, type UploadStore } from "./uploadStore.js";
 
 describe("translateRequestSchema", () => {
   it("accepts mayura:v1 with code-mixed mode", () => {
@@ -34,10 +36,26 @@ describe("translateRequestSchema", () => {
       text: "Liberty requires tolerating dissent.",
       targetLanguageCode: "hi-IN",
       model: "sarvam-translate:v1",
+      sourceLanguageCode: "en-IN",
       mode: "code-mixed",
     });
     assert.equal(parsed.success, false);
     assert.match(parsed.error.issues[0]?.message ?? "", /formal/i);
+  });
+
+  it("requires an explicit source language for formal Sarvam translation", async () => {
+    const input = { text: "Hello", targetLanguageCode: "hi-IN", model: "sarvam-translate:v1" };
+    assert.equal(translateRequestSchema.safeParse(input).success, false);
+    assert.equal(translateRequestSchema.safeParse({ ...input, sourceLanguageCode: "auto" }).success, false);
+    const parsed = translateRequestSchema.parse({ ...input, sourceLanguageCode: "en-IN" });
+    const re = await translateText(parsed, {
+      sarvamMode: "live", apiKey: "test-key",
+      fetchImpl: async (_url, init) => {
+        assert.equal(JSON.parse(String(init?.body)).source_language_code, "en-IN");
+        return Response.json({ translated_text: "नमस्ते" });
+      },
+    });
+    assert.equal(re.translatedText, "नमस्ते");
   });
 
   it("allows sarvam-translate:v1 with customPrompt regardless of mode", () => {
@@ -84,6 +102,12 @@ describe("chunkTextForTranslate", () => {
     const chunks = chunkTextForTranslate(longWord, 950);
     assert.equal(chunks.length, 3);
     assert.equal(chunks.join(""), longWord);
+  });
+
+  it("preserves words and Unicode characters and emits no empty input chunks", () => {
+    assert.equal(chunkTextForTranslate("alpha ".repeat(160), 950).join(" "), "alpha ".repeat(160).trim());
+    assert.deepEqual(chunkTextForTranslate("a" + " ".repeat(1900) + "b", 950), ["a b"]);
+    assert.deepEqual(chunkTextForTranslate("a".repeat(949) + "😀b", 950), ["a".repeat(949), "😀b"]);
   });
 
   it("normalizes CRLF line endings", () => {
@@ -422,4 +446,25 @@ describe("HTTP routes: /api/books/:id/pages and /api/translate", () => {
     assert.equal(trBody.strategy, "translate");
     assert.match(trBody.translatedText, /Demo translation/);
   });
+});
+
+
+it("reads a bounded PostgreSQL page window for the owning reader", async () => {
+  const db = new PGlite();
+  try {
+    const store = await createPostgresUploadStore(db as unknown as pg.Pool);
+    const id = "76c8bea2-3d2c-4c6f-9065-2c13b4639501";
+    const pages = Array.from({ length: 15 }, (_, index) => ({ page: index + 4, text: `Passage ${index + 1}` }));
+    await store.save("reader-a", {
+      book: { id, source: "upload", title: "A test PDF" } as Parameters<typeof store.save>[1]["book"],
+      pages,
+    }, null);
+    assert.deepEqual(await store.getPages?.("reader-a", id, 2, 3), {
+      bookId: id, pageCount: 15, page: 2, pages: pages.slice(1, 4),
+    });
+    assert.deepEqual((await store.getPages?.("reader-a", id, 900, 10))?.pages, pages.slice(-1));
+    assert.equal(await store.getPages?.("reader-b", id, 2, 3), undefined);
+  } finally {
+    await db.close();
+  }
 });

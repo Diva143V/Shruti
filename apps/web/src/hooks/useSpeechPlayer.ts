@@ -122,7 +122,7 @@ export function useSpeechPlayer(): SpeechPlayerState {
               URL.revokeObjectURL(url);
               urlRef.current = null;
             }
-            audioRef.current = null;
+            if (abortRef.current === abort) audioRef.current = null;
           }
         }
         if (abortRef.current === abort) {

@@ -19,13 +19,12 @@ import {
 import type { AppConfig } from "./config.js";
 import { createNoopJournalStore, type JournalStore } from "./journalStore.js";
 import type { createMemoryWorkflow } from "./memoryWorkflow.js";
-import { createUpload, deleteUpload, getUpload, getUploadCover, listUploads, selectPassages, UploadError } from "./uploads.js";
+import { createUpload, deleteUpload, getUpload, getUploadCover, getUploadPages, listUploads, selectPassages, UploadError } from "./uploads.js";
 import { fetchVisvarupaVerses } from "./visvarupa.js";
 import { resolveVoiceSettings, VOICE_OPTIONS, voiceSettingsSchema } from "./voiceCatalog.js";
 import { chunkTextForPro } from "./voiceGateway.js";
 import { clearSarvamKey, getSarvamKeyStatus, hasSessionSarvamKey, resolveSarvamKey, setSarvamKey } from "./userKeys.js";
 import { TranslateError, translateRequestSchema, translateText } from "./translate.js";
-import type { BookPagesResponse } from "@book-tale/shared";
 
 export function createApp(
   config: AppConfig,
@@ -466,25 +465,16 @@ app.get("/api/books/:id/cover", async (req, res) => {
 });
 app.get("/api/books/:id/pages", async (req, res) => {
   const bookId = readBookIdParam(req.params.id);
-  const uploaded = await getUpload(res.locals.owner, bookId);
-  if (!uploaded) {
+  const rawPage = Number.parseInt(typeof req.query.page === "string" ? req.query.page : "1", 10);
+  const rawLimit = Number.parseInt(typeof req.query.limit === "string" ? req.query.limit : "1", 10);
+  const limit = Number.isFinite(rawLimit) ? Math.min(10, Math.max(1, rawLimit)) : 1;
+  const requestedPage = Number.isFinite(rawPage) ? Math.min(2_147_483_647, Math.max(1, rawPage)) : 1;
+  const data = await getUploadPages(res.locals.owner, bookId, requestedPage, limit);
+  if (!data) {
     res.status(404).json({ error: "Uploaded book pages not found." });
     return;
   }
-  const rawPage = Number.parseInt(typeof req.query.page === "string" ? req.query.page : "1", 10);
-  const rawLimit = Number.parseInt(typeof req.query.limit === "string" ? req.query.limit : "1", 10);
-  const pageCount = uploaded.pages.length;
-  const limit = Number.isFinite(rawLimit) ? Math.min(10, Math.max(1, rawLimit)) : 1;
-  const requestedPage = Number.isFinite(rawPage) ? Math.max(1, rawPage) : 1;
-  const page = pageCount > 0 ? Math.min(requestedPage, pageCount) : 1;
-  const start = page - 1;
-  const payload: BookPagesResponse = {
-    bookId,
-    pageCount,
-    page,
-    pages: uploaded.pages.slice(start, start + limit),
-  };
-  res.json(payload);
+  res.json(data);
 });
 app.post("/api/translate", rateLimitByIp(20, "translate"), async (req, res) => {
   const parsed = translateRequestSchema.safeParse(req.body);
