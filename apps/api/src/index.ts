@@ -53,22 +53,27 @@ app.post("/api/debate", async (req, res) => {
   const parsed = requestSchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: "Provide a book and alternating conversation ending with a user message (maximum 24 messages)." }); return; }
   const { bookId, messages, interruptedSegment } = parsed.data;
-  const uploaded = await getUpload(res.locals.owner, bookId);
-  const book = books.find(item => item.id === bookId) || uploaded?.book;
-  if (!book) { res.status(404).json({ error: "Book not found. Choose a book from your library." }); return; }
-  const sources = uploaded ? selectPassages(uploaded.pages, messages.slice(-3).map(message => message.content).join(" ")) : [];
   const abortController = new AbortController();
   const onClose = () => {
     if (!res.writableEnded) abortController.abort();
   };
   res.on("close", onClose);
   try {
-    const result = await debate(book, messages, sources, { interruptedSegment });
-    if (!res.writableEnded && !abortController.signal.aborted) {
+    if (res.destroyed || res.writableEnded) return;
+    const uploaded = await getUpload(res.locals.owner, bookId);
+    if (res.destroyed || res.writableEnded || abortController.signal.aborted) return;
+    const book = books.find(item => item.id === bookId) || uploaded?.book;
+    if (!book) { res.status(404).json({ error: "Book not found. Choose a book from your library." }); return; }
+    const sources = uploaded ? selectPassages(uploaded.pages, messages.slice(-3).map(message => message.content).join(" ")) : [];
+    const result = await debate(book, messages, sources, {
+      interruptedSegment,
+      signal: abortController.signal,
+    });
+    if (!res.destroyed && !res.writableEnded && !abortController.signal.aborted) {
       res.json(result);
     }
   } catch (error) {
-    if (res.writableEnded || abortController.signal.aborted) return;
+    if (res.destroyed || res.writableEnded || res.headersSent || abortController.signal.aborted) return;
     res.status(502).json({ error: error instanceof Error ? error.message : "Unable to generate reply." });
   } finally {
     res.off("close", onClose);

@@ -47,15 +47,19 @@ function stripWavHeaderIfPresent(buf: Buffer): { pcm: Buffer; sampleRate: number
           sampleRate,
         };
       }
-      offset += 8 + chunkSize;
+      offset += 8 + chunkSize + (chunkSize % 2);
     }
   }
   return { pcm: buf, sampleRate: 16000 };
 }
 
 function resampleLinear16Mono(pcm: Buffer, fromRate: number, toRate: number): Buffer {
+  if (fromRate <= 0 || toRate <= 0) {
+    throw new Error(`Invalid sample rate (${fromRate} -> ${toRate}).`);
+  }
   if (fromRate === toRate) return pcm;
   const inSamples = Math.floor(pcm.length / 2);
+  if (inSamples === 0) return Buffer.alloc(0);
   const outSamples = Math.max(1, Math.floor((inSamples * toRate) / fromRate));
   const out = Buffer.alloc(outSamples * 2);
   const ratio = fromRate / toRate;
@@ -134,16 +138,11 @@ async function main(): Promise<void> {
   await new Promise<void>((resolvePromise, reject) => {
     const ws = openSarvamWebSocket(endpoint, apiKey);
     let settled = false;
+    let postFinalTimer: ReturnType<typeof setTimeout> | undefined;
 
     const timer = setTimeout(() => {
       if (!settled) {
-        settled = true;
-        try {
-          ws.close();
-        } catch {
-          // ignore
-        }
-        resolvePromise();
+        done(new Error("Saaras v4 WebSocket timed out after 30s without transcript.final."));
       }
     }, 30_000);
 
@@ -151,6 +150,7 @@ async function main(): Promise<void> {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (postFinalTimer) clearTimeout(postFinalTimer);
       try {
         ws.close();
       } catch {
@@ -181,6 +181,7 @@ async function main(): Promise<void> {
     });
 
     ws.addEventListener("message", (event) => {
+      if (settled) return;
       const text = messageDataToString(event.data);
       const tMs = Math.round(performance.now() - startedAt);
       let parsed: Record<string, unknown>;
@@ -205,7 +206,9 @@ async function main(): Promise<void> {
               ? parsed.text
               : JSON.stringify(parsed);
         finals.push(transcript);
-        setTimeout(() => done(), 300);
+        if (!postFinalTimer) {
+          postFinalTimer = setTimeout(() => done(), 300);
+        }
       } else if (evName === "error") {
         done(new Error(`Saaras v4 error event: ${JSON.stringify(parsed)}`));
       }
@@ -246,7 +249,10 @@ async function main(): Promise<void> {
             ? Math.round(finalReceivedAt - speechEndAt)
             : null,
         eventCount: events.length,
-        sampleEvents: events.slice(0, 10),
+        sampleEvents: [
+          ...events.slice(0, 4),
+          ...events.filter((e) => e.event === "transcript.final"),
+        ],
       },
       null,
       2

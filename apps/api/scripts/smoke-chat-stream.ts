@@ -60,45 +60,61 @@ async function main(): Promise<void> {
   let text = "";
   let firstChunkKeys: string[] | null = null;
 
+  function processLine(rawLine: string): void {
+    const line = rawLine.trim();
+    if (!line.startsWith("data:")) return;
+    const payload = line.slice(5).trim();
+    if (!payload) return;
+    if (payload === "[DONE]") {
+      sawDone = true;
+      return;
+    }
+
+    let parsed: { choices?: { delta?: { content?: string } }[]; usage?: unknown };
+    try {
+      parsed = JSON.parse(payload) as {
+        choices?: { delta?: { content?: string } }[];
+        usage?: unknown;
+      };
+    } catch {
+      return;
+    }
+    if (!firstChunkKeys) {
+      firstChunkKeys = Object.keys(parsed);
+    }
+    chunkCount += 1;
+    if (parsed.usage) usage = parsed.usage;
+    if (!parsed.choices || parsed.choices.length === 0) {
+      emptyChoicesCount += 1;
+      return;
+    }
+    const delta = parsed.choices[0]?.delta?.content;
+    if (delta) {
+      if (ttftMs === null) {
+        ttftMs = Math.round(performance.now() - start);
+      }
+      text += delta;
+    }
+  }
+
   while (true) {
     const { value, done } = await reader.read();
-    if (done) break;
+    if (done) {
+      buffer += decoder.decode();
+      if (buffer.trim()) processLine(buffer);
+      break;
+    }
     buffer += decoder.decode(value, { stream: true });
 
     const lines = buffer.split(/\r?\n/);
     buffer = lines.pop() ?? "";
-
     for (const rawLine of lines) {
-      const line = rawLine.trim();
-      if (!line.startsWith("data:")) continue;
-      const payload = line.slice(5).trim();
-      if (!payload) continue;
-      if (payload === "[DONE]") {
-        sawDone = true;
-        continue;
-      }
-
-      const parsed = JSON.parse(payload) as {
-        choices?: { delta?: { content?: string } }[];
-        usage?: unknown;
-      };
-      if (!firstChunkKeys) {
-        firstChunkKeys = Object.keys(parsed);
-      }
-      chunkCount += 1;
-      if (parsed.usage) usage = parsed.usage;
-      if (!parsed.choices || parsed.choices.length === 0) {
-        emptyChoicesCount += 1;
-        continue;
-      }
-      const delta = parsed.choices[0]?.delta?.content;
-      if (delta) {
-        if (ttftMs === null) {
-          ttftMs = Math.round(performance.now() - start);
-        }
-        text += delta;
-      }
+      processLine(rawLine);
     }
+  }
+
+  if (!sawDone || !text.trim()) {
+    throw new Error(`Sarvam SSE stream incomplete (sawDone=${sawDone}, replyLen=${text.trim().length}).`);
   }
 
   console.log(

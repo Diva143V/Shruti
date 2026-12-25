@@ -173,12 +173,14 @@ export interface ChatModelOptions {
   maxTokens?: number;
   temperature?: number;
   timeoutMs?: number;
+  signal?: AbortSignal;
 }
 
 export interface DebateOptions {
   mode?: "demo" | "live";
   callModel?: (systemPrompt: string, messages: Message[]) => Promise<string>;
   interruptedSegment?: SpokenSegment;
+  signal?: AbortSignal;
 }
 
 export interface DigestOptions {
@@ -196,13 +198,17 @@ export async function callChatModel(
   if (!process.env.SARVAM_API_KEY) {
     throw new Error("Set SARVAM_API_KEY in the root .env to use live mode.");
   }
+  const timeoutSignal = AbortSignal.timeout(options.timeoutMs ?? 30000);
+  const requestSignal = options.signal
+    ? AbortSignal.any([timeoutSignal, options.signal])
+    : timeoutSignal;
   const response = await fetchImpl("https://api.sarvam.ai/v2/chat/completions", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       "api-subscription-key": process.env.SARVAM_API_KEY,
     },
-    signal: AbortSignal.timeout(options.timeoutMs ?? 30000),
+    signal: requestSignal,
     body: JSON.stringify({
       model: "sarvam-105b-conversations",
       max_tokens: options.maxTokens ?? 300,
@@ -232,7 +238,10 @@ export async function debate(
   options: DebateOptions = {}
 ): Promise<DebateResponse> {
   const activeMode = options.mode ?? mode;
-  const invokeModel = options.callModel ?? callChatModel;
+  const invokeModel =
+    options.callModel ??
+    ((systemPrompt: string, nextMessages: Message[]) =>
+      callChatModel(systemPrompt, nextMessages, { signal: options.signal }));
   const isUploadedPdf = book.source === "upload";
   let content: string;
 

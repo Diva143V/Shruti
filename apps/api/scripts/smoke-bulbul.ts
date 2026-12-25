@@ -144,7 +144,7 @@ async function runBulbulSynthesis(
         return;
       }
 
-      if (frameShapes.length < 6) {
+      if (frameShapes.length < 5 || parsed.type === "event") {
         frameShapes.push(summarizeFrame(parsed));
       }
 
@@ -157,7 +157,7 @@ async function runBulbulSynthesis(
       if (type === "error") {
         settled = true;
         clearTimeout(timer);
-        ws.close();
+        try { ws.close(); } catch { /* ignore */ }
         reject(new Error(`Bulbul error frame: ${JSON.stringify(summarizeFrame(parsed))}`));
         return;
       }
@@ -168,7 +168,7 @@ async function runBulbulSynthesis(
         }
         chunks.push(Buffer.from(data.audio, "base64"));
         if (options.closeOnFirstChunk) {
-          ws.close();
+          try { ws.close(); } catch { /* ignore */ }
           finish();
           return;
         }
@@ -176,7 +176,7 @@ async function runBulbulSynthesis(
 
       if (type === "event" && data?.event_type === "final") {
         sawFinal = true;
-        ws.close();
+        try { ws.close(); } catch { /* ignore */ }
         finish();
       }
     });
@@ -191,17 +191,13 @@ async function runBulbulSynthesis(
 
     ws.addEventListener("close", (event) => {
       if (!settled) {
-        if (chunks.length > 0 && (sawFinal || options.closeOnFirstChunk)) {
-          finish();
-        } else {
-          settled = true;
-          clearTimeout(timer);
-          reject(
-            new Error(
-              `Bulbul WebSocket closed early (code=${event.code}, reason=${event.reason || "none"}, chunks=${chunks.length}, sawFinal=${sawFinal}).`
-            )
-          );
-        }
+        settled = true;
+        clearTimeout(timer);
+        reject(
+          new Error(
+            `Bulbul WebSocket closed early (code=${event.code}, reason=${event.reason || "none"}, chunks=${chunks.length}, sawFinal=${sawFinal}).`
+          )
+        );
       }
     });
   });
@@ -278,6 +274,11 @@ async function main(): Promise<void> {
 
   console.log("=== 1. Bulbul v4 Flash WS (full synthesis) ===");
   const full = await runBulbulSynthesis(apiKey, sentences);
+  if (!full.sawFinal || full.audioBytes === 0) {
+    throw new Error(
+      `Bulbul full synthesis incomplete (sawFinal=${full.sawFinal}, audioBytes=${full.audioBytes}).`
+    );
+  }
   await mkdir(dirname(outPath), { recursive: true });
   await writeFile(outPath, full.pcm);
 
@@ -313,6 +314,7 @@ async function main(): Promise<void> {
   const recovery = await runBulbulSynthesis(apiKey, [
     "Mary Shelley's Frankenstein examines what ambition owes to creation.",
   ]);
+  const recoveryOk = recovery.sawFinal && recovery.audioBytes > 0;
   console.log(
     JSON.stringify(
       {
@@ -320,7 +322,7 @@ async function main(): Promise<void> {
         interruptedChunkCount: interrupted.chunkCount,
         interruptedAudioBytes: interrupted.audioBytes,
         interruptedTtfaMs: interrupted.ttfaMs,
-        recoveryOk: recovery.sawFinal && recovery.audioBytes > 0,
+        recoveryOk,
         recoveryTtfaMs: recovery.ttfaMs,
         recoveryTotalMs: recovery.totalMs,
         recoveryAudioBytes: recovery.audioBytes,
@@ -329,6 +331,11 @@ async function main(): Promise<void> {
       2
     )
   );
+  if (!recoveryOk) {
+    throw new Error(
+      `Bulbul barge-in recovery failed (sawFinal=${recovery.sawFinal}, audioBytes=${recovery.audioBytes}).`
+    );
+  }
 
   if (httpCompare) {
     console.log("\n=== 3. Bulbul v4 Flash HTTP /text-to-speech/stream ===");
