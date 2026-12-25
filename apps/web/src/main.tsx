@@ -73,8 +73,8 @@ function App() {
     messages: Message[];
     mode: "demo" | "live";
     recapNote?: string;
-  }) {
-    const { entries } = saveJournalEntry({
+  }): JournalEntry {
+    const { entry, entries } = saveJournalEntry({
       bookId: payload.book.id,
       bookTitle: payload.book.title,
       bookAuthor: payload.book.author,
@@ -86,6 +86,7 @@ function App() {
       recapNote: payload.recapNote,
     });
     setJournalEntries(entries);
+    return entry;
   }
 
   return (
@@ -171,6 +172,7 @@ function App() {
           <Journal
             entries={journalEntries}
             books={books}
+            health={health}
             onUpdateNote={(id, note) => setJournalEntries(updateJournalNote(id, note))}
             onDelete={(id) => setJournalEntries(deleteJournalEntry(id))}
             onStartBook={start}

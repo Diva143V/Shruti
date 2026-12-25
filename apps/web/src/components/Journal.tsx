@@ -1,28 +1,49 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   Bookmark,
+  Brain,
   Check,
   ChevronDown,
   ChevronUp,
   Copy,
+  Loader2,
+  RefreshCw,
   Search,
   Trash2,
+  Users,
   X,
 } from "lucide-react";
-import type { Book, JournalEntry } from "@book-tale/shared";
+import type {
+  Book,
+  GroupMemoryItem,
+  HealthResponse,
+  JournalEntry,
+  MemoryReflectionResponse,
+} from "@book-tale/shared";
+import {
+  ApiError,
+  clearMemory,
+  getGroupQueue,
+  readStoredGroupCode,
+  reflectMemory,
+  reviewGroupMemory,
+  writeStoredGroupCode,
+} from "../api";
 import { BookCover } from "./BookCover";
 import { formatEntryMarkdown } from "../journal";
 
 export function Journal({
   entries,
   books,
+  health,
   onUpdateNote,
   onDelete,
   onStartBook,
 }: {
   entries: JournalEntry[];
   books: Book[];
+  health?: HealthResponse;
   onUpdateNote: (id: string, note: string) => void;
   onDelete: (id: string) => void;
   onStartBook: (book: Book) => void;
@@ -34,6 +55,32 @@ export function Journal({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
+  // Private memory reflection & clear
+  const [reflection, setReflection] = useState<MemoryReflectionResponse | null>(null);
+  const [reflectBusy, setReflectBusy] = useState(false);
+  const [reflectError, setReflectError] = useState("");
+  const [clearConfirm, setClearConfirm] = useState(false);
+  const [clearBusy, setClearBusy] = useState(false);
+  const [clearStatus, setClearStatus] = useState("");
+
+  // Group review queue
+  const curatedBooks = useMemo(() => books.filter((b) => b.source === "sample"), [books]);
+  const [groupCode, setGroupCode] = useState(() => readStoredGroupCode());
+  const [queueBookId, setQueueBookId] = useState(() => curatedBooks[0]?.id ?? "on-liberty");
+  const [queueItems, setQueueItems] = useState<GroupMemoryItem[]>([]);
+  const [queueBusy, setQueueBusy] = useState(false);
+  const [queueError, setQueueError] = useState("");
+  const [reviewingId, setReviewingId] = useState<string | null>(null);
+  const pollTimerRef = useRef<number | null>(null);
+
+  const memoryEnabled = health?.memoryMode !== "off";
+
+  useEffect(() => {
+    return () => {
+      if (pollTimerRef.current !== null) window.clearTimeout(pollTimerRef.current);
+    };
+  }, []);
+
   const filtered = useMemo(() => {
     const q = query.toLowerCase().trim();
     if (!q) return entries;
@@ -43,6 +90,102 @@ export function Journal({
         .includes(q)
     );
   }, [entries, query]);
+
+  async function handleReflect() {
+    setReflectBusy(true);
+    setReflectError("");
+    setClearStatus("");
+    try {
+      const result = await reflectMemory();
+      setReflection(result);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        setReflectError("Memory is still finishing — try again in a moment.");
+      } else {
+        setReflectError(err instanceof Error ? err.message : "Could not synthesize insights.");
+      }
+    } finally {
+      setReflectBusy(false);
+    }
+  }
+
+  async function handleClearMemory() {
+    setClearBusy(true);
+    setReflectError("");
+    setClearStatus("");
+    try {
+      await clearMemory();
+      setReflection(null);
+      setClearConfirm(false);
+      setClearStatus("Private memory bank cleared. Local journal entries were kept.");
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        setReflectError("Wait for pending memory saves to finish before clearing.");
+      } else {
+        setReflectError(err instanceof Error ? err.message : "Could not clear memory right now.");
+      }
+    } finally {
+      setClearBusy(false);
+    }
+  }
+
+  async function loadQueue(codeOverride?: string, bookOverride?: string): Promise<GroupMemoryItem[]> {
+    const code = (codeOverride ?? groupCode).trim();
+    const targetBook = bookOverride ?? queueBookId;
+    if (code.length < 4) {
+      setQueueError("Enter a group invite code (at least 4 characters).");
+      return [];
+    }
+    setQueueBusy(true);
+    setQueueError("");
+    try {
+      const res = await getGroupQueue(targetBook, code);
+      setQueueItems(res.items);
+      return res.items;
+    } catch (err) {
+      setQueueError(err instanceof Error ? err.message : "Unable to load group queue.");
+      return [];
+    } finally {
+      setQueueBusy(false);
+    }
+  }
+
+  function pollUntilSettled(itemId: string, code: string, targetBook: string, attempt = 0) {
+    if (attempt >= 5) return;
+    if (pollTimerRef.current !== null) window.clearTimeout(pollTimerRef.current);
+    pollTimerRef.current = window.setTimeout(async () => {
+      const items = await loadQueue(code, targetBook);
+      const item = items.find((entry) => entry.id === itemId);
+      if (item && item.status === "pending" && item.processing === "pending") {
+        pollUntilSettled(itemId, code, targetBook, attempt + 1);
+      }
+    }, 2000);
+  }
+
+  async function handleReview(itemId: string, decision: "approved" | "rejected") {
+    const code = groupCode.trim();
+    if (code.length < 4) {
+      setQueueError("Enter a group invite code (at least 4 characters).");
+      return;
+    }
+    setReviewingId(itemId);
+    setQueueError("");
+    try {
+      const updated = await reviewGroupMemory(queueBookId, {
+        inviteCode: code,
+        itemId,
+        decision,
+      });
+      setQueueItems((prev) => prev.map((item) => (item.id === itemId ? updated : item)));
+      if (decision === "approved" && updated.status === "pending") {
+        pollUntilSettled(itemId, code, queueBookId);
+      }
+    } catch (err) {
+      setQueueError(err instanceof Error ? err.message : "Unable to review nomination.");
+    } finally {
+      setReviewingId(null);
+    }
+  }
 
   async function handleCopyMarkdown(entry: JournalEntry) {
     try {
@@ -104,6 +247,187 @@ export function Journal({
           </div>
         )}
       </section>
+
+      {memoryEnabled && (
+        <section className="memory-panels-grid" aria-label="Memory and reading groups">
+          <div className="reflection-card">
+            <div className="panel-card-head">
+              <div>
+                <span className="eyebrow">
+                  <Brain size={12} /> Cross-book memory ({health?.memoryMode ?? "demo"})
+                </span>
+                <h2>How your thinking has shifted</h2>
+              </div>
+              <div className="panel-card-actions">
+                <button
+                  type="button"
+                  className="primary btn-sm"
+                  disabled={reflectBusy}
+                  onClick={() => void handleReflect()}
+                >
+                  {reflectBusy ? <Loader2 size={14} className="spin" /> : <Brain size={14} />}
+                  Synthesize insights
+                </button>
+                {clearConfirm ? (
+                  <span className="inline-confirm">
+                    <button
+                      type="button"
+                      className="danger-btn btn-sm"
+                      disabled={clearBusy}
+                      onClick={() => void handleClearMemory()}
+                    >
+                      {clearBusy ? "Clearing…" : "Confirm clear"}
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost btn-sm"
+                      onClick={() => setClearConfirm(false)}
+                    >
+                      Cancel
+                    </button>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="ghost btn-sm"
+                    onClick={() => setClearConfirm(true)}
+                  >
+                    <Trash2 size={14} /> Clear memory
+                  </button>
+                )}
+              </div>
+            </div>
+            {reflectError && (
+              <p className="digest-error" role="alert">
+                {reflectError}
+              </p>
+            )}
+            {clearStatus && (
+              <p className="inline-status-note" role="status">
+                <Check size={14} /> {clearStatus}
+              </p>
+            )}
+            {reflection ? (
+              <div className="reflection-body">
+                <p>{reflection.text}</p>
+                <small>
+                  Based on {reflection.memoryCount}{" "}
+                  {reflection.memoryCount === 1 ? "completed debate" : "completed debates"}
+                </small>
+              </div>
+            ) : (
+              <p className="panel-hint">
+                Synthesize recurring tensions and stances across your saved debates without
+                changing your local journal entries.
+              </p>
+            )}
+          </div>
+
+          <div className="group-queue-panel">
+            <div className="panel-card-head">
+              <div>
+                <span className="eyebrow">
+                  <Users size={12} /> Reading group review queue
+                </span>
+                <h2>Approve shared objections</h2>
+              </div>
+            </div>
+            <div className="group-queue-controls">
+              <input
+                id="journal-group-code"
+                name="journalGroupCode"
+                type="text"
+                maxLength={128}
+                placeholder="Invite code (e.g. sunday-club)"
+                aria-label="Group invite code"
+                value={groupCode}
+                onChange={(event) => {
+                  setGroupCode(event.target.value);
+                  writeStoredGroupCode(event.target.value);
+                }}
+              />
+              <select
+                id="journal-group-book"
+                name="journalGroupBook"
+                aria-label="Curated book for group queue"
+                value={queueBookId}
+                onChange={(event) => setQueueBookId(event.target.value)}
+              >
+                {curatedBooks.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.title}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="outline btn-sm"
+                disabled={queueBusy}
+                onClick={() => void loadQueue()}
+              >
+                {queueBusy ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
+                Load queue
+              </button>
+            </div>
+            {queueError && (
+              <p className="digest-error" role="alert">
+                {queueError}
+              </p>
+            )}
+            {queueItems.length === 0 ? (
+              <p className="panel-hint">
+                Enter your club’s invite code and load a book to review nominated objections.
+              </p>
+            ) : (
+              <ul className="group-queue-list">
+                {queueItems.map((item) => {
+                  const statusLabel =
+                    item.processing === "blocked"
+                      ? "Blocked"
+                      : item.processing === "failed"
+                        ? "Failed"
+                        : item.processing === "pending"
+                          ? "Syncing…"
+                          : item.status;
+                  return (
+                    <li key={item.id} className="group-queue-item">
+                      <div className="group-queue-copy">
+                        <span className={`pill pill-sm queue-pill ${item.processing ?? item.status}`}>
+                          {statusLabel}
+                        </span>
+                        <p>{item.distilledArgument}</p>
+                        {item.counterQuestion && <small>Question: {item.counterQuestion}</small>}
+                      </div>
+                      {(item.status === "pending" && item.processing !== "pending" && item.processing !== "blocked") && (
+                        <div className="group-queue-actions">
+                          <button
+                            type="button"
+                            className="primary btn-sm"
+                            disabled={reviewingId === item.id}
+                            onClick={() => void handleReview(item.id, "approved")}
+                          >
+                            {item.processing === "failed" ? "Retry" : "Approve"}
+                          </button>
+                          {item.processing !== "failed" && (
+                            <button
+                              type="button"
+                              className="ghost btn-sm"
+                              disabled={reviewingId === item.id}
+                              onClick={() => void handleReview(item.id, "rejected")}
+                            >
+                              Reject
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </section>
+      )}
 
       {entries.length === 0 ? (
         <div className="empty-state">

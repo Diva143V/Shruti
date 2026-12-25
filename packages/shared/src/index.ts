@@ -88,7 +88,7 @@ export interface DebateResponse {
 export interface HealthResponse {
   status: "ok";
   mode: "demo" | "live";
-  voiceReady: false;
+  voiceReady: boolean;
   memoryMode?: MemoryMode;
 }
 
@@ -126,13 +126,25 @@ export type VoiceSessionState =
 export type TurnMode = "debate" | "narration" | "digest";
 
 export type VoiceClientEvent =
-  | { type: "turn.start"; turnId: string; language?: string; mode?: TurnMode }
+  | {
+      type: "turn.start";
+      turnId: string;
+      language?: string;
+      mode?: TurnMode;
+      groupCode?: string;
+      useMemory?: boolean;
+      messages?: Message[];
+      interruptedSegment?: SpokenSegment;
+    }
   | { type: "turn.end"; turnId: string }
   | {
       type: "turn.text";
       turnId: string;
       text: string;
       mode?: TurnMode;
+      groupCode?: string;
+      useMemory?: boolean;
+      messages?: Message[];
       interruptedSegment?: SpokenSegment;
     }
   | { type: "reply.stop"; replyId: string }
@@ -216,6 +228,7 @@ export interface GroupMemoryItem {
   claimId?: string;
   counterQuestion?: string;
   status: "pending" | "approved" | "rejected";
+  processing?: "pending" | "failed" | "blocked";
   createdAt: string;
 }
 
