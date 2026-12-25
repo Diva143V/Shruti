@@ -16,9 +16,9 @@ export interface SoundPrefs {
 
 export const DEFAULT_SOUND_PREFS: SoundPrefs = {
   ambienceEnabled: true,
-  ambienceVolume: 0.25,
+  ambienceVolume: 0.18,
   sfxEnabled: true,
-  sfxVolume: 0.45,
+  sfxVolume: 0.32,
 };
 
 const SOUND_PREFS_KEY = "book-tale.sound-prefs.v1";

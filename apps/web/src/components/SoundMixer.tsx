@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { RotateCcw, SlidersHorizontal, Sparkles, Volume2, VolumeX } from "lucide-react";
 import type { Book } from "@book-tale/shared";
 import { audioEngine } from "../audio/audioEngine";
@@ -23,6 +23,8 @@ export function SoundMixer({
 }) {
   const [open, setOpen] = useState(false);
   const [prefs, setPrefs] = useState<SoundPrefs>(() => readSoundPrefs());
+  const [lastTested, setLastTested] = useState<string>("");
+  const testIndexRef = useRef(0);
   const profile = book.audioProfile;
   const bed = profile?.ambience ?? "library-warm";
 
@@ -46,8 +48,11 @@ export function SoundMixer({
 
   function handleTestSfx() {
     const cues = profile?.sfxPalette?.filter((c) => c !== "page-flip") ?? [];
-    const cue = cues[0] ?? "temple-bell";
-    audioEngine.playSfx(cue);
+    const pool = cues.length ? cues : (["temple-bell"] as const);
+    const cue = pool[testIndexRef.current % pool.length];
+    testIndexRef.current = (testIndexRef.current + 1) % pool.length;
+    setLastTested(cue.replace(/-/g, " "));
+    audioEngine.playSfx(cue, { force: true });
   }
 
   return (
@@ -131,9 +136,10 @@ export function SoundMixer({
               className="reader-link-btn"
               disabled={!prefs.sfxEnabled}
               onClick={handleTestSfx}
+              title="Audition the next sound effect in this book’s palette"
             >
               <Sparkles size={11} style={{ verticalAlign: "-1px", marginRight: 4 }} />
-              Test SFX
+              {lastTested ? `Test SFX (${lastTested})` : "Test SFX"}
             </button>
             {onResetBookVoice && !usingBookVoice && (
               <button type="button" className="reader-link-btn" onClick={onResetBookVoice}>
