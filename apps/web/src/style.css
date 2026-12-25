@@ -3691,3 +3691,33 @@ svg {
     width: 100%;
   }
 }
+
+
+/* ===== Plain-English Journal Guidance ===== */
+.club-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 0;
+  font-size: 0.74rem;
+  color: var(--ink-secondary);
+}
+
+.example-callout {
+  background: var(--gold-soft);
+  border-color: #dfd0b0;
+  color: var(--ink-secondary);
+}
+
+.example-callout em {
+  font-family: var(--font-serif);
+  font-size: 0.9rem;
+  color: var(--ink);
+}
+
+.panel-reassure {
+  margin-top: -6px;
+  font-size: 0.74rem;
+  color: var(--muted);
+}

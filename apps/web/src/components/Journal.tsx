@@ -71,6 +71,7 @@ export function Journal({
   const [queueBusy, setQueueBusy] = useState(false);
   const [queueError, setQueueError] = useState("");
   const [reviewingId, setReviewingId] = useState<string | null>(null);
+  const [queueLoaded, setQueueLoaded] = useState(false);
   const pollTimerRef = useRef<number | null>(null);
 
   const memoryEnabled = health?.memoryMode !== "off";
@@ -133,7 +134,7 @@ export function Journal({
     const code = (codeOverride ?? groupCode).trim();
     const targetBook = bookOverride ?? queueBookId;
     if (code.length < 4) {
-      setQueueError("Enter a group invite code (at least 4 characters).");
+      setQueueError("Type a shared group code (at least 4 letters), like sunday-club.");
       return [];
     }
     setQueueBusy(true);
@@ -141,9 +142,10 @@ export function Journal({
     try {
       const res = await getGroupQueue(targetBook, code);
       setQueueItems(res.items);
+      setQueueLoaded(true);
       return res.items;
     } catch (err) {
-      setQueueError(err instanceof Error ? err.message : "Unable to load group queue.");
+      setQueueError(err instanceof Error ? err.message : "Could not check shared ideas.");
       return [];
     } finally {
       setQueueBusy(false);
@@ -210,36 +212,39 @@ export function Journal({
     setDraftNote("");
   }
 
+  const selectedBookTitle =
+    curatedBooks.find((item) => item.id === queueBookId)?.title ?? "this book";
+
   return (
     <main className="journal-page">
       <section className="journal-hero">
         <div className="journal-hero-copy">
           <span className="eyebrow">
-            <Bookmark size={13} /> Private to this browser
+            <Bookmark size={13} /> Saved in this browser
           </span>
           <h1>Debate Journal</h1>
           <p>
-            Revisit your past arguments, capture your sharpest takeaways, and track how
-            your thinking evolves across books.
+            Your past book debates live below. These two optional tools help you spot patterns
+            in your own thinking or share ideas with a book club.
           </p>
         </div>
       </section>
 
       {memoryEnabled && (
-        <section className="memory-panels-grid" aria-label="Memory and reading clubs">
+        <section className="memory-panels-grid" aria-label="Personal patterns and book club ideas">
           <article className="panel-card reflection-card">
             <div className="panel-card-top">
               <div className="panel-card-eyebrow-row">
                 <span className="eyebrow">
-                  <Brain size={12} /> Personal memory
+                  <Brain size={12} /> Only you
                 </span>
                 <span className={`pill pill-sm ${health?.memoryMode === "live" ? "pill-live" : "pill-muted"}`}>
                   {health?.memoryMode === "live" ? "Live" : "Demo"}
                 </span>
               </div>
-              <h2>How your thinking has shifted</h2>
+              <h2>Your reading patterns</h2>
               <p className="panel-lead">
-                Surface recurring tensions and changing positions across the debates you’ve saved.
+                Looks across every debate you’ve saved to spot repeating ideas or places where you changed your mind.
               </p>
             </div>
 
@@ -258,17 +263,18 @@ export function Journal({
                 <div className="reflection-result">
                   <p>{reflection.text}</p>
                   <small>
-                    Based on {reflection.memoryCount}{" "}
+                    From {reflection.memoryCount}{" "}
                     {reflection.memoryCount === 1 ? "saved debate" : "saved debates"}
                   </small>
                 </div>
               ) : (
-                <div className="panel-empty-callout">
+                <div className="panel-empty-callout example-callout">
                   <Brain size={16} strokeWidth={1.6} />
                   <span>
-                    {entries.length > 0
-                      ? "Click Synthesize insights below to generate a cross-book summary of your stances."
-                      : "Save one or more debates, then synthesize a cross-book summary of your stances."}
+                    <strong>What you’ll see:</strong>{" "}
+                    <em>
+                      “You defended free speech in On Liberty, yet argued for stricter limits in The Republic.”
+                    </em>
                   </span>
                 </div>
               )}
@@ -282,7 +288,7 @@ export function Journal({
                 onClick={() => void handleReflect()}
               >
                 {reflectBusy ? <Loader2 size={14} className="spin" /> : <Brain size={14} />}
-                Synthesize insights
+                Summarize my views
               </button>
               {clearConfirm ? (
                 <span className="inline-confirm">
@@ -292,7 +298,7 @@ export function Journal({
                     disabled={clearBusy}
                     onClick={() => void handleClearMemory()}
                   >
-                    {clearBusy ? "Clearing…" : "Confirm clear"}
+                    {clearBusy ? "Resetting…" : "Yes, reset"}
                   </button>
                   <button
                     type="button"
@@ -306,41 +312,53 @@ export function Journal({
                 <button
                   type="button"
                   className="ghost btn-sm panel-muted-action"
+                  title="Clears only the AI's summary memory — your saved debates below stay safe"
                   onClick={() => setClearConfirm(true)}
                 >
-                  <Trash2 size={14} /> Clear memory
+                  <Trash2 size={14} /> Reset AI memory
                 </button>
               )}
             </div>
+            <small className="panel-reassure">
+              Resetting AI memory never deletes your saved debates below.
+            </small>
           </article>
 
           <article className="panel-card group-queue-panel">
             <div className="panel-card-top">
               <div className="panel-card-eyebrow-row">
                 <span className="eyebrow">
-                  <Users size={12} /> Reading club
+                  <Users size={12} /> Optional · Book club
                 </span>
-                <span className="pill pill-sm pill-muted">Moderated</span>
+                <span className="pill pill-sm pill-muted">Approval needed</span>
               </div>
-              <h2>Shared objections queue</h2>
+              <h2>Shared ideas with your group</h2>
               <p className="panel-lead">
-                Review short arguments nominated by your club before they shape future debates.
+                Approve arguments from friends before the AI brings them up in group debates.
+              </p>
+              <p className="club-steps">
+                <span>1. Click <strong>Share</strong> in a debate</span>
+                <span>→</span>
+                <span>2. Approve here</span>
+                <span>→</span>
+                <span>3. Used by your group</span>
               </p>
             </div>
 
             <div className="panel-card-body">
               <div className="group-queue-form">
                 <label className="panel-field" htmlFor="journal-group-code">
-                  <span>Club code</span>
+                  <span>Shared group code</span>
                   <input
                     id="journal-group-code"
                     name="journalGroupCode"
                     type="text"
                     maxLength={128}
-                    placeholder="sunday-club"
+                    placeholder="e.g. sunday-club"
                     value={groupCode}
                     onChange={(event) => {
                       setGroupCode(event.target.value);
+                      setQueueLoaded(false);
                       writeStoredGroupCode(event.target.value);
                     }}
                   />
@@ -351,7 +369,10 @@ export function Journal({
                     id="journal-group-book"
                     name="journalGroupBook"
                     value={queueBookId}
-                    onChange={(event) => setQueueBookId(event.target.value)}
+                    onChange={(event) => {
+                      setQueueBookId(event.target.value);
+                      setQueueLoaded(false);
+                    }}
                   >
                     {curatedBooks.map((item) => (
                       <option key={item.id} value={item.id}>
@@ -377,8 +398,10 @@ export function Journal({
                         : item.processing === "failed"
                           ? "Failed"
                           : item.processing === "pending"
-                            ? "Syncing…"
-                            : item.status;
+                            ? "Saving…"
+                            : item.status === "pending"
+                              ? "Waiting approval"
+                              : item.status;
                     return (
                       <li key={item.id} className="group-queue-item">
                         <div className="group-queue-copy">
@@ -407,7 +430,7 @@ export function Journal({
                                   disabled={reviewingId === item.id}
                                   onClick={() => void handleReview(item.id, "rejected")}
                                 >
-                                  Reject
+                                  Skip
                                 </button>
                               )}
                             </div>
@@ -419,7 +442,11 @@ export function Journal({
               ) : (
                 <div className="panel-empty-callout">
                   <Users size={16} strokeWidth={1.6} />
-                  <span>Enter your club code and pick a book to inspect nominated objections.</span>
+                  <span>
+                    {queueLoaded
+                      ? `No shared ideas yet for ${selectedBookTitle}. Open it and click Share to propose the first one.`
+                      : "Pick any short word your group shares, choose a book, and click Check shared ideas."}
+                  </span>
                 </div>
               )}
             </div>
@@ -432,9 +459,12 @@ export function Journal({
                 onClick={() => void loadQueue()}
               >
                 {queueBusy ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
-                Load queue
+                Check shared ideas
               </button>
             </div>
+            <small className="panel-reassure">
+              Personal chats stay private — only ideas you approve are shared.
+            </small>
           </article>
         </section>
       )}

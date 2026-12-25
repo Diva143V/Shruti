@@ -629,7 +629,7 @@ export function Debate({
         distilledArgument: trimmedArg,
         ...(trimmedQ ? { counterQuestion: trimmedQ } : {}),
       });
-      setShareStatus("Nominated for group review. Approve it in Journal → Reading group.");
+      setShareStatus("Sent to Journal → Shared ideas with your group. Approve it there to activate.");
       setShareArg("");
       setShareQuestion("");
     } catch (err) {
