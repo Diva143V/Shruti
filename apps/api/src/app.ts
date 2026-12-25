@@ -20,6 +20,8 @@ import type { AppConfig } from "./config.js";
 import { createNoopJournalStore, type JournalStore } from "./journalStore.js";
 import type { createMemoryWorkflow } from "./memoryWorkflow.js";
 import { createUpload, deleteUpload, getUpload, getUploadCover, listUploads, selectPassages, UploadError } from "./uploads.js";
+import { VOICE_OPTIONS } from "./voiceCatalog.js";
+import { clearSarvamKey, getSarvamKeyStatus, resolveSarvamKey, setSarvamKey } from "./userKeys.js";
 
 export function createApp(
   config: AppConfig,
@@ -61,6 +63,25 @@ app.use("/api", (req, res, next) => {
 app.get("/api/health", (_req, res) =>
   res.json({ status: "ok", mode, memoryMode: config.hindsightMode, voiceReady, dbReady })
 );
+app.get("/api/voice/options", (_req, res) => res.json(VOICE_OPTIONS));
+
+const sarvamKeySchema = z.object({
+  apiKey: z.string().trim().min(8).max(256).regex(/^\S+$/, "API key must not contain spaces."),
+});
+app.get("/api/settings/sarvam-key", (_req, res) => {
+  res.json(getSarvamKeyStatus(res.locals.owner, config.sarvamApiKey));
+});
+app.post("/api/settings/sarvam-key", rateLimit(10, "sarvam-key"), (req, res) => {
+  const parsed = sarvamKeySchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Enter a valid Sarvam API key (8–256 chars, no spaces)." });
+    return;
+  }
+  res.json(setSarvamKey(res.locals.owner, parsed.data.apiKey));
+});
+app.delete("/api/settings/sarvam-key", (_req, res) => {
+  res.json(clearSarvamKey(res.locals.owner, config.sarvamApiKey));
+});
 
 const journalEntrySchema = z.object({
   id: z.string().trim().min(1).max(128),
@@ -200,6 +221,7 @@ app.post("/api/debate", rateLimit(30, "debate"), async (req, res) => {
         readerMemories,
         groupMemories,
         signal,
+        apiKey: resolveSarvamKey(res.locals.owner, config.sarvamApiKey),
       });
       if (!res.destroyed && !res.writableEnded && !signal.aborted) {
         res.json(result);
@@ -231,7 +253,13 @@ app.post("/api/digest", rateLimit(15, "digest"), async (req, res) => {
       }
       const sources = uploaded ? uploaded.pages.slice(0, 5) : [];
       const groupCode = book.source === "sample" ? parsed.data.groupCode : undefined;
-      const digest = await digestForRequest(book, sources, signal, groupCode);
+      const digest = await digestForRequest(
+      book,
+      sources,
+      signal,
+      groupCode,
+      resolveSarvamKey(res.locals.owner, config.sarvamApiKey)
+    );
       if (!res.destroyed && !res.writableEnded && !signal.aborted) res.json(digest);
     } catch (error) {
       if (signal.aborted) return;
@@ -262,7 +290,11 @@ app.post("/api/recap", rateLimit(15, "recap"), async (req, res) => {
         res.status(404).json({ error: "Book not found. Choose a book from your library." });
         return;
       }
-      const result = await recap(book, messages, { mode: config.sarvamMode, signal });
+      const result = await recap(book, messages, {
+        mode: config.sarvamMode,
+        signal,
+        apiKey: resolveSarvamKey(res.locals.owner, config.sarvamApiKey),
+      });
       if (!res.destroyed && !res.writableEnded && !signal.aborted) res.json(result);
     } catch (error) {
       if (signal.aborted) return;
@@ -361,7 +393,13 @@ app.get("/api/groups/:bookId/digest", rateLimit(15, "group-digest"), async (req,
   deriveGroupBankId(groupCode, bookId);
   await withRequestSignal(res, async signal => {
     try {
-      const digest = await digestForRequest(book, [], signal, groupCode);
+      const digest = await digestForRequest(
+      book,
+      [],
+      signal,
+      groupCode,
+      resolveSarvamKey(res.locals.owner, config.sarvamApiKey)
+    );
       if (!res.destroyed && !res.writableEnded && !signal.aborted) res.json(digest);
     } catch (error) {
       if (signal.aborted) return;
@@ -381,7 +419,8 @@ async function digestForRequest(
   book: Parameters<typeof generateDigest>[0],
   sources: Parameters<typeof generateDigest>[1],
   signal: AbortSignal,
-  groupCode?: string
+  groupCode?: string,
+  apiKey?: string
 ) {
   signal.throwIfAborted();
   const useGroup = Boolean(groupCode && book.source === "sample" && config.hindsightMode !== "off");
@@ -392,6 +431,7 @@ async function digestForRequest(
     mode: config.sarvamMode,
     groupKey,
     groupRevision,
+    apiKey,
     resolveGroupTensions: useGroup
       ? () => workflow.groupTensions(groupCode!, book.id, signal)
       : undefined,

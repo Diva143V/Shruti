@@ -126,6 +126,60 @@ export type VoiceSessionState =
 
 export type TurnMode = "debate" | "narration" | "digest";
 
+export type TtsModel = "bulbul:v4-flash" | "bulbul:v4-pro" | "bulbul:v3";
+
+export type VoiceLanguageCode =
+  | "en-IN"
+  | "hi-IN"
+  | "bn-IN"
+  | "gu-IN"
+  | "kn-IN"
+  | "ml-IN"
+  | "mr-IN"
+  | "od-IN"
+  | "pa-IN"
+  | "ta-IN"
+  | "te-IN";
+
+export interface VoiceSettings {
+  ttsModel: TtsModel;
+  speaker: string;
+  languageCode: VoiceLanguageCode;
+  pace: number;
+  pitch: number;
+  loudness: number;
+  temperature: number;
+}
+
+export interface VoiceSpeakerOption {
+  id: string;
+  label: string;
+  style?: string;
+  languageTag?: string;
+}
+
+export interface VoiceModelOption {
+  id: TtsModel;
+  label: string;
+  defaultSpeaker: string;
+  supportsCustomSpeaker: boolean;
+  supportsTemperature?: boolean;
+  transportNote?: string;
+  speakers: VoiceSpeakerOption[];
+}
+
+export interface VoiceOptionsResponse {
+  defaults: VoiceSettings;
+  models: VoiceModelOption[];
+  languages: { code: VoiceLanguageCode; label: string }[];
+  ranges: {
+    pace: { min: number; max: number; step: number };
+    pitch: { min: number; max: number; step: number };
+    loudness: { min: number; max: number; step: number };
+    temperature: { min: number; max: number; step: number };
+  };
+}
+
 export type VoiceClientEvent =
   | {
       type: "turn.start";
@@ -136,6 +190,7 @@ export type VoiceClientEvent =
       useMemory?: boolean;
       messages?: Message[];
       interruptedSegment?: SpokenSegment;
+      voice?: VoiceSettings;
     }
   | { type: "turn.end"; turnId: string }
   | {
@@ -147,6 +202,7 @@ export type VoiceClientEvent =
       useMemory?: boolean;
       messages?: Message[];
       interruptedSegment?: SpokenSegment;
+      voice?: VoiceSettings;
     }
   | { type: "reply.stop"; replyId: string }
   | { type: "segment.played"; replyId: string; segmentId: string };
@@ -245,4 +301,10 @@ export interface GroupMemoryReviewRequest {
   inviteCode: string;
   itemId: string;
   decision: "approved" | "rejected";
+}
+
+export interface SarvamKeyStatus {
+  configured: boolean;
+  source: "session" | "env" | "none";
+  masked?: string;
 }

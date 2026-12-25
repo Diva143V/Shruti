@@ -3069,6 +3069,122 @@ svg {
   color: var(--muted);
 }
 
+.voice-select-field select {
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--canvas);
+  font-size: 0.8rem;
+}
+
+.voice-finetune-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-warm);
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.voice-finetune-toggle > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.voice-sliders {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.voice-slider-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  align-items: center;
+  font-size: 0.73rem;
+  color: var(--muted);
+}
+
+.voice-slider-row strong {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.voice-slider-row input[type="range"] {
+  grid-column: 1 / -1;
+  width: 100%;
+  accent-color: var(--green);
+  margin: 0;
+}
+
+.voice-reset-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.voice-reset-btn:hover {
+  color: var(--ink);
+  background: var(--surface-warm);
+}
+
+.sarvam-key-section {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+  margin-top: 2px;
+}
+
+.sarvam-key-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.sarvam-key-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.voice-key-btn {
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--green);
+  color: #fff;
+  font-size: 0.76rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.voice-key-btn:hover:not(:disabled) {
+  background: var(--green-hover);
+}
+
+.sarvam-key-ok {
+  color: var(--green) !important;
+  font-weight: 600;
+}
+
+.sarvam-key-err {
+  color: var(--danger) !important;
+  font-weight: 600;
+}
+
 .inline-status-note {
   display: inline-flex;
   align-items: center;

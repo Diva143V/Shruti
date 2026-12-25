@@ -9,6 +9,9 @@ import type {
   MemoryRetainRequest,
   RecapRequest,
   RecapResponse,
+  SarvamKeyStatus,
+  VoiceOptionsResponse,
+  VoiceSettings,
 } from "@book-tale/shared";
 
 export class ApiError extends Error {
@@ -41,6 +44,66 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 const GROUP_CODE_KEY = "book-tale.group-code.v1";
 const USE_MEMORY_KEY = "book-tale.use-memory.v1";
+const VOICE_SETTINGS_KEY = "book-tale.voice-settings.v1";
+
+export const FALLBACK_VOICE_SETTINGS: VoiceSettings = {
+  ttsModel: "bulbul:v4-flash",
+  speaker: "sanchita_en_companion",
+  languageCode: "en-IN",
+  pace: 1.0,
+  pitch: 0.0,
+  loudness: 1.0,
+  temperature: 0.6,
+};
+
+export function readStoredVoiceSettings(): VoiceSettings {
+  try {
+    const raw = window.localStorage.getItem(VOICE_SETTINGS_KEY);
+    if (!raw) return { ...FALLBACK_VOICE_SETTINGS };
+    const parsed = JSON.parse(raw) as Partial<VoiceSettings>;
+    return {
+      ...FALLBACK_VOICE_SETTINGS,
+      ...parsed,
+      pace: typeof parsed.pace === "number" ? parsed.pace : FALLBACK_VOICE_SETTINGS.pace,
+      pitch: typeof parsed.pitch === "number" ? parsed.pitch : FALLBACK_VOICE_SETTINGS.pitch,
+      loudness: typeof parsed.loudness === "number" ? parsed.loudness : FALLBACK_VOICE_SETTINGS.loudness,
+      temperature:
+        typeof parsed.temperature === "number"
+          ? parsed.temperature
+          : FALLBACK_VOICE_SETTINGS.temperature,
+    };
+  } catch {
+    return { ...FALLBACK_VOICE_SETTINGS };
+  }
+}
+
+export function writeStoredVoiceSettings(settings: VoiceSettings): void {
+  try {
+    window.localStorage.setItem(VOICE_SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export function getVoiceOptions(signal?: AbortSignal) {
+  return request<VoiceOptionsResponse>("/api/voice/options", { signal });
+}
+
+export function getSarvamKeyStatus(signal?: AbortSignal) {
+  return request<SarvamKeyStatus>("/api/settings/sarvam-key", { signal });
+}
+
+export function saveSarvamKey(apiKey: string) {
+  return request<SarvamKeyStatus>("/api/settings/sarvam-key", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ apiKey }),
+  });
+}
+
+export function clearSarvamKey() {
+  return request<SarvamKeyStatus>("/api/settings/sarvam-key", { method: "DELETE" });
+}
 
 export function readStoredGroupCode(): string {
   try {

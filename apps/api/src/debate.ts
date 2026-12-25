@@ -329,6 +329,7 @@ export interface ChatModelOptions {
   temperature?: number;
   timeoutMs?: number;
   signal?: AbortSignal;
+  apiKey?: string;
 }
 
 export interface DebateOptions {
@@ -338,6 +339,7 @@ export interface DebateOptions {
   readerMemories?: ReaderMemory[];
   groupMemories?: GroupMemoryItem[];
   signal?: AbortSignal;
+  apiKey?: string;
 }
 
 export interface DigestOptions {
@@ -350,12 +352,14 @@ export interface DigestOptions {
   /** Called only on a cache miss so reflection never runs on hits. Return null on transient failure to skip caching. */
   resolveGroupTensions?: () => Promise<string[] | null>;
   signal?: AbortSignal;
+  apiKey?: string;
 }
 
 export interface RecapOptions {
   mode?: "demo" | "live";
   callModel?: (systemPrompt: string, messages: Message[]) => Promise<string>;
   signal?: AbortSignal;
+  apiKey?: string;
 }
 
 export async function callChatModel(
@@ -364,8 +368,9 @@ export async function callChatModel(
   options: ChatModelOptions = {},
   fetchImpl: typeof fetch = fetch
 ): Promise<string> {
-  if (!process.env.SARVAM_API_KEY) {
-    throw new Error("Set SARVAM_API_KEY in the root .env to use live mode.");
+  const apiKey = options.apiKey?.trim() || process.env.SARVAM_API_KEY;
+  if (!apiKey) {
+    throw new Error("Set SARVAM_API_KEY in the root .env or add your key in Voice settings to use live mode.");
   }
   const timeoutSignal = AbortSignal.timeout(options.timeoutMs ?? 30000);
   const requestSignal = options.signal
@@ -375,7 +380,7 @@ export async function callChatModel(
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "api-subscription-key": process.env.SARVAM_API_KEY,
+      "api-subscription-key": apiKey,
     },
     signal: requestSignal,
     body: JSON.stringify({
@@ -410,7 +415,7 @@ export async function debate(
   const invokeModel =
     options.callModel ??
     ((systemPrompt: string, nextMessages: Message[]) =>
-      callChatModel(systemPrompt, nextMessages, { signal: options.signal }));
+      callChatModel(systemPrompt, nextMessages, { signal: options.signal, apiKey: options.apiKey }));
   const isUploadedPdf = book.source === "upload";
   const readerMemories = normalizeReaderMemories(options.readerMemories);
   const groupMemories = normalizeGroupMemories(options.groupMemories);
@@ -546,7 +551,12 @@ export async function generateDigest(
     const invokeModel =
       options.callModel ??
       ((prompt, messages) =>
-        callChatModel(prompt, messages, { maxTokens: 300, temperature: 0.5, signal: options.signal }));
+        callChatModel(prompt, messages, {
+          maxTokens: 300,
+          temperature: 0.5,
+          signal: options.signal,
+          apiKey: options.apiKey,
+        }));
     script = await invokeModel(buildDigestPrompt(book, sources, groupTensions), [
       { role: "user", content: "Deliver the spoken audio digest now." },
     ]);
@@ -647,7 +657,12 @@ export async function recap(
   const invokeModel =
     options.callModel ??
     ((prompt, nextMessages) =>
-      callChatModel(prompt, nextMessages, { maxTokens: 300, temperature: 0.3, signal: options.signal }));
+      callChatModel(prompt, nextMessages, {
+        maxTokens: 300,
+        temperature: 0.3,
+        signal: options.signal,
+        apiKey: options.apiKey,
+      }));
 
   const transcript = JSON.stringify(
     messages.map((message) => ({ role: message.role, content: message.content }))
