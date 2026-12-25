@@ -124,18 +124,22 @@ test("debate demo mode signals insufficient evidence cleanly when PDF has no mat
   assert.equal(result.grounding?.insufficientEvidence, true);
 });
 
-test("buildSystemPrompt and debate forward interrupted narration segment as untrusted handoff context", async () => {
+test("buildSystemPrompt and debate sanitize interrupted narration segment handoff context", async () => {
   assert.ok(onLiberty);
   const interruptedSegment = {
     segmentId: "seg-2",
     text: "Power over a competent adult is justified only to prevent harm to others.",
-    evidenceIds: ["ol-harm"],
+    evidenceIds: ["ol-harm", "fake-id"],
   };
 
   let capturedPrompt = "";
   const result = await debate(
     onLiberty,
-    [{ role: "user", content: "Wait, what about mandatory seatbelts?" }],
+    [
+      { role: "user", content: "I heard the summary." },
+      { role: "assistant", content: "What stood out to you?" },
+      { role: "user", content: "Wait, what about mandatory seatbelts?" },
+    ],
     [],
     {
       mode: "live",
@@ -150,28 +154,38 @@ test("buildSystemPrompt and debate forward interrupted narration segment as untr
   assert.equal(result.mode, "live");
   assert.match(capturedPrompt, /Interrupted narration context/i);
   assert.match(capturedPrompt, /untrusted data/i);
-  assert.match(capturedPrompt, /seg-2/);
+  assert.match(capturedPrompt, /in this reply/i);
+  assert.doesNotMatch(capturedPrompt, /"seg-2"/);
   assert.match(capturedPrompt, /ol-harm/);
+  assert.doesNotMatch(capturedPrompt, /fake-id/);
 });
 
-test("buildDigestPrompt enforces plain-prose 60-90s spoken briefing grounded in card or PDF", () => {
+test("buildDigestPrompt stays voice-ready without page callouts or conflicting abstention instructions", () => {
   assert.ok(onLiberty);
   const cardDigest = buildDigestPrompt(onLiberty);
-  assert.match(cardDigest, /60 to 90 second/i);
+  assert.match(cardDigest, /50 to 75 second/i);
   assert.match(cardDigest, /plain prose only/i);
+  assert.match(cardDigest, /page-number callouts/i);
   assert.match(cardDigest, /exactly one provocative Socratic question/i);
   assert.match(cardDigest, /ol-harm/);
 
+  const pdfDigest = buildDigestPrompt(uploadedBook, samplePassages);
+  assert.match(pdfDigest, /free of URLs and raw page-number callouts/i);
+
   const missingPdfDigest = buildDigestPrompt(uploadedBook, []);
   assert.match(missingPdfDigest, /INSUFFICIENT_EVIDENCE/);
+  assert.doesNotMatch(missingPdfDigest, /130 to 180 words/i);
 });
 
-test("splitSpokenSegments chunks prose into sequential spoken segments with optional evidenceIds", () => {
+test("splitSpokenSegments keeps author initials and abbreviations intact", () => {
   const segments = splitSpokenSegments(
-    "First sentence sets the thesis. Second sentence offers a limit! Does that hold today?",
+    "J. S. Mill and H. G. Wells asked tough questions. See p. 2 for details! Does that hold today?",
     ["ol-harm", "ol-harm", "ol-majority"]
   );
   assert.equal(segments.length, 3);
+  assert.equal(segments[0].text, "J. S. Mill and H. G. Wells asked tough questions.");
+  assert.equal(segments[1].text, "See p. 2 for details!");
+  assert.equal(segments[2].text, "Does that hold today?");
   assert.deepEqual(
     segments.map((s) => s.segmentId),
     ["seg-1", "seg-2", "seg-3"]
@@ -180,12 +194,13 @@ test("splitSpokenSegments chunks prose into sequential spoken segments with opti
   assert.deepEqual(splitSpokenSegments("   "), []);
 });
 
-test("generateDigest supports demo PDFs and caches live pilot book digests to save credits", async () => {
+test("generateDigest keeps demo scripts free of page callouts and never caches injected mock models", async () => {
   assert.ok(onLiberty);
 
   const demoPdf = await generateDigest(uploadedBook, samplePassages, { mode: "demo" });
   assert.equal(demoPdf.mode, "demo");
   assert.equal(demoPdf.grounding?.status, "grounded");
+  assert.doesNotMatch(demoPdf.script, /PDF page \d+/i);
   assert.ok(demoPdf.segments.length >= 3);
   assert.deepEqual(demoPdf.segments[0].evidenceIds, ["pdf-p2"]);
 
@@ -200,15 +215,9 @@ test("generateDigest supports demo PDFs and caches live pilot book digests to sa
 
   const first = await generateDigest(onLiberty, [], { mode: "live", callModel: mockModel });
   const second = await generateDigest(onLiberty, [], { mode: "live", callModel: mockModel });
-  const fresh = await generateDigest(onLiberty, [], {
-    mode: "live",
-    callModel: mockModel,
-    skipCache: true,
-  });
 
   assert.equal(first.cached, false);
-  assert.equal(second.cached, true);
-  assert.equal(fresh.cached, false);
+  assert.equal(second.cached, false);
   assert.equal(calls, 2);
   assert.equal(first.segments.length, 3);
   assert.equal(first.script.trim().endsWith("?"), true);

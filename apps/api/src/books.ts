@@ -105,7 +105,7 @@ const pilotCards: Partial<Record<string, PilotCardMetadata>> = {
         paraphrase:
           "Mill argues that the sole legitimate reason society may exercise power over a competent adult against their will is to prevent harm to others, rejecting coercion solely for the person's own good.",
         limitNote:
-          "Mill explicitly restricts this principle to mature, competent adults rather than children or people temporarily unable to judge their own interests.",
+          "Mill restricts this principle to mature, competent adults in capable societies—excluding children, people temporarily unable to judge their own interests, and (in a controversial passage) what he calls 'backward states of society'.",
       },
       {
         id: "ol-majority",
@@ -117,19 +117,19 @@ const pilotCards: Partial<Record<string, PilotCardMetadata>> = {
       },
       {
         id: "ol-speech",
-        section: "Chapter II (Of the Liberty of Thought and Discussion)",
+        section: "Chapter II (Of the Liberty of Thought and Discussion) & Chapter III (incitement limit)",
         paraphrase:
-          "Suppressing a dissenting opinion harms everyone: if it is true we lose the truth, and if it is false or partial we lose the sharper understanding forged by defending the truth against challenge.",
+          "In Chapter II, Mill argues that suppressing a dissenting opinion harms everyone: if it is true we lose the truth, and if it is false or partial we lose the sharper understanding forged by defending the truth against challenge.",
         limitNote:
-          "He distinguishes open discussion from incitement delivered in circumstances that make immediate harmful action likely.",
+          "In Chapter III (the corn-dealer example), he distinguishes open discussion from incitement delivered in circumstances that make immediate harmful action likely.",
       },
       {
         id: "ol-individuality",
-        section: "Chapter III (Of Individuality)",
+        section: "Chapter III (Of Individuality) & Chapter IV (duties to others)",
         paraphrase:
-          "Diverse experiments in living allow individuals and societies to discover better ways of thriving instead of copying custom blindly.",
+          "In Chapter III, Mill argues that diverse experiments in living allow individuals and societies to discover better ways of thriving instead of copying custom blindly.",
         limitNote:
-          "Mill acknowledges that when a person's conduct harms definite duties owed to others—such as caring for dependents—it crosses into society's jurisdiction.",
+          "In Chapter IV, he clarifies that when conduct violates definite duties owed to others—such as caring for dependents—it crosses into society's jurisdiction.",
       },
     ],
     claims: [

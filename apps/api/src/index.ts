@@ -42,17 +42,22 @@ app.post("/api/books/upload", upload.single("file"), async (req, res) => {
 });
 const requestSchema = z.object({
   bookId: z.string(),
-  messages: z.array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().trim().min(1).max(4000) })).min(1).max(24)
+  messages: z.array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().trim().min(1).max(4000) })).min(1).max(24),
+  interruptedSegment: z.object({
+    segmentId: z.string().trim().min(1).max(64),
+    text: z.string().trim().min(1).max(500),
+    evidenceIds: z.array(z.string().trim().min(1).max(64)).max(10).optional(),
+  }).optional(),
 }).refine(value => value.messages.every((message, index) => message.role === (index % 2 === 0 ? "user" : "assistant")) && value.messages.at(-1)?.role === "user");
 app.post("/api/debate", async (req, res) => {
   const parsed = requestSchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: "Provide a book and alternating conversation ending with a user message (maximum 24 messages)." }); return; }
-  const { bookId, messages } = parsed.data;
+  const { bookId, messages, interruptedSegment } = parsed.data;
   const uploaded = await getUpload(res.locals.owner, bookId);
   const book = books.find(item => item.id === bookId) || uploaded?.book;
   if (!book) { res.status(404).json({ error: "Book not found. Choose a book from your library." }); return; }
   const sources = uploaded ? selectPassages(uploaded.pages, messages.slice(-3).map(message => message.content).join(" ")) : [];
-  try { res.json(await debate(book, messages, sources)); }
+  try { res.json(await debate(book, messages, sources, { interruptedSegment })); }
   catch (error) { res.status(502).json({ error: error instanceof Error ? error.message : "Unable to generate reply." }); }
 });
 app.use(express.static(fileURLToPath(new URL("../../web/dist", import.meta.url))));

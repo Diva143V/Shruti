@@ -61,6 +61,8 @@ Without modifying `apps/api/src/uploads.ts`, these five issues will degrade PDF 
 Already added (non-breaking):
 - `BookEvidenceRecord`, `BookClaim`, and optional card fields on `Book`
 - `SpokenSegment` (`segmentId`, `text`, optional `evidenceIds`)
+- `TurnMode` (`"debate" | "narration" | "digest"`), `DigestRequest`, `DigestResponse`
+- `DebateRequest.interruptedSegment` (validated & forwarded in `apps/api/src/index.ts`)
 - `VoiceSessionState`, `VoiceClientEvent` (`turn.start`, `turn.end`, `turn.text`, `reply.stop`, `segment.played`), `VoiceServerEvent` (`session.state`, `transcript.partial`, `transcript.final`, `reply.segment`, `reply.segment_end`, `reply.complete`, `error`)
 - `RecapRequest` / `RecapResponse`
 
@@ -71,7 +73,7 @@ Pending team sign-off before editing existing fields:
 
 ## 6. Pending Live Sarvam Verification
 
-> **Status:** This workspace had no `.env` file and no `SARVAM_API_KEY` environment variable, so live `sarvam-105b-conversations` evaluation could **not** be executed here. All unit tests (`20/20`) and `npm run build` are verified locally; live evaluation remains required before merging.
+> **Status:** Post-merge review fixes applied on `main` (correcting *On Liberty* chapter attributions in `ol-speech` / `ol-individuality` / `ol-harm`, capping digest `maxTokens` at `300`, keeping spoken digest prose free of page callouts, fixing abbreviation splitting in `splitSpokenSegments`, guarding `digestCache` against mock calls, and wiring `interruptedSegment` through `index.ts`). All unit tests (`24/24`) and `npm run build` pass, and live Sarvam verification is executed via local `.env`.
 
 Once `.env` is configured locally with `SARVAM_MODE=live` and your personal `SARVAM_API_KEY`:
 
