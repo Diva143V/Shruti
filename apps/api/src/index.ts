@@ -57,8 +57,22 @@ app.post("/api/debate", async (req, res) => {
   const book = books.find(item => item.id === bookId) || uploaded?.book;
   if (!book) { res.status(404).json({ error: "Book not found. Choose a book from your library." }); return; }
   const sources = uploaded ? selectPassages(uploaded.pages, messages.slice(-3).map(message => message.content).join(" ")) : [];
-  try { res.json(await debate(book, messages, sources, { interruptedSegment })); }
-  catch (error) { res.status(502).json({ error: error instanceof Error ? error.message : "Unable to generate reply." }); }
+  const abortController = new AbortController();
+  const onClose = () => {
+    if (!res.writableEnded) abortController.abort();
+  };
+  res.on("close", onClose);
+  try {
+    const result = await debate(book, messages, sources, { interruptedSegment });
+    if (!res.writableEnded && !abortController.signal.aborted) {
+      res.json(result);
+    }
+  } catch (error) {
+    if (res.writableEnded || abortController.signal.aborted) return;
+    res.status(502).json({ error: error instanceof Error ? error.message : "Unable to generate reply." });
+  } finally {
+    res.off("close", onClose);
+  }
 });
 app.use(express.static(fileURLToPath(new URL("../../web/dist", import.meta.url))));
 app.use((error: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
