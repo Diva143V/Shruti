@@ -27,11 +27,11 @@ const PREFERRED_GENRE_ORDER = [
 ];
 const PAGE_SIZE = 24;
 
-type LibraryTab = "modern" | "ai" | "upload";
+type LibraryTab = "modern" | "classics" | "upload";
 
 function bookMatchesTab(book: Book, tab: LibraryTab): boolean {
   if (tab === "upload") return book.source === "upload";
-  if (tab === "ai") return book.source === "sample" && book.coverIndex !== undefined;
+  if (tab === "classics") return book.source === "sample" && book.coverIndex !== undefined;
   return book.source === "sample" && book.coverIndex === undefined;
 }
 
@@ -65,8 +65,8 @@ export function Library({
     () => books.filter((b) => bookMatchesTab(b, "modern")).length,
     [books]
   );
-  const aiCount = useMemo(
-    () => books.filter((b) => bookMatchesTab(b, "ai")).length,
+  const classicsCount = useMemo(
+    () => books.filter((b) => bookMatchesTab(b, "classics")).length,
     [books]
   );
   const uploadCount = useMemo(
@@ -319,16 +319,16 @@ export function Library({
           <button
             type="button"
             role="tab"
-            aria-selected={tab === "ai"}
-            className={tab === "ai" ? "active" : ""}
+            aria-selected={tab === "classics"}
+            className={tab === "classics" ? "active" : ""}
             onClick={() => {
-              setTab("ai");
+              setTab("classics");
               setGenre("All books");
               setPage(1);
             }}
           >
-            AI novels
-            <span className="tab-count">{aiCount}</span>
+            Classics
+            <span className="tab-count">{classicsCount}</span>
           </button>
           <button
             type="button"
