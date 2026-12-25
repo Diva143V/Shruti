@@ -1,38 +1,50 @@
 # Shruti
 
-Socratic Book Debate & Narration Partner (*formerly Book Tale*) for a three-person, five-day Sarvam hackathon.
+Shruti is a Socratic book debate and narration partner, originally built as Book Tale for the Sarvam hackathon. Pick a book, listen to a short digest, and defend your interpretation against an AI that argues from the author's perspective. You can speak or type, then save the debate and your notes in a reading journal.
 
-## Run locally
+## Quick start
 
-Install Node.js 22.12 or later, then run:
+Use Node.js 22.12 or later. From the repository root:
 
 ```sh
-npm install
+npm ci
 npm run dev
 ```
 
-Open http://localhost:5173. The API runs on http://localhost:3001. Demo mode returns a labelled scripted reply and uses no credits.
+Open [the local app](http://localhost:5173). Vite proxies API and WebSocket requests to Express on port 3001. The default demo mode supports scripted debates without Sarvam credentials.
 
-For live text replies, copy `.env.example` to `.env` at the repo root, set `SARVAM_MODE=live`, and enter your own `SARVAM_API_KEY`. Restart the API. Keys stay on the backend. Each member should use their own local key.
+Try **Library → On Liberty**, open the book's digest, and start a debate. The library also accepts text-based PDFs up to 20 MB. Uploaded PDFs are searchable by page, and debate replies can cite the passages they use.
+
+## Live voice and persistence
+
+Copy [`.env.example`](.env.example) to `.env` in the repository root. Set the options you need and restart the API.
+
+| Setting | What it enables |
+| --- | --- |
+| `SARVAM_MODE=live` and `SARVAM_API_KEY` | Live debate and voice. Saaras v4 transcribes speech, Sarvam 105B Conversations generates replies, and Bulbul reads them aloud. The default voice model is Bulbul v4 Flash. Live requests use credits. |
+| `MEMORY_DATABASE_URL` | PostgreSQL persistence for journal entries and uploaded books, plus durable memory operations when memory is enabled. Supabase Postgres can provide this connection. |
+| `HINDSIGHT_MODE=demo` | Demo cross-book memory and group memory review. Use a database connection to preserve memory across restarts. |
+| `HINDSIGHT_MODE=live` | Live Hindsight memory. Configure `HINDSIGHT_API_URL`, `HINDSIGHT_API_KEY`, and `MEMORY_DATABASE_URL`. |
+
+Keep credentials in your local `.env` or deployment secrets. Without PostgreSQL, the journal uses browser storage and uploads are stored on the API server's filesystem. The curated book catalog and voice options are served from code. Group memory is available for curated books and includes a review step before shared arguments enter memory. [Memory setup and operation lifecycle](docs/memory-operations.md)
+
+## Repository layout
+
+| Path | Responsibility |
+| --- | --- |
+| [`apps/web`](apps/web) | React and Vite interface for the library, PDF uploads, voice and text debates, and journal. |
+| [`apps/api`](apps/api) | Express API and WebSocket voice gateway, including PDF extraction, debate grounding, Sarvam calls, and persistence. |
+| [`packages/shared`](packages/shared) | TypeScript contracts shared by the web app and API. |
+| [`docs`](docs) | Architecture, integration research, and operational notes. |
+
+## Verify and run the production build
 
 ```sh
-npm run typecheck
+npm test
 npm run build
 npm start
 ```
 
-After build, http://localhost:3001 serves the website and API together. The server binds to loopback for local development.
+The build runs TypeScript checks and builds the frontend. After startup, Express serves the website and API together at [localhost:3001](http://localhost:3001). Use [`/api/health`](http://localhost:3001/api/health) to check the service. The [Render configuration](render.yaml) defines the build, start, and health check commands for deployment.
 
-## Ownership
-
-- `apps/web` — member 1 owns UI, accessibility, microphone capture and playback.
-- `apps/api` — member 2 owns voice transport, Saaras v4, Bulbul v4 Flash and cancellation.
-- `apps/api/src/debate.ts`, `books.ts`, and `packages/shared` — member 3 owns debate prompts, grounding, shared contracts and integration.
-
-Agree on shared contract changes before merging. Use short feature branches and merge working changes daily. The lockfile is committed. Use `npm ci` after cloning.
-
-## Current scope
-
-Working book selection, typed conversations, demo/live backend adapter, validation, error feedback and conversation reset. Book summaries are starter paraphrases awaiting review. Voice, persistent sessions, citations from passages and recap generation remain scheduled work. Live provider calls require credentials and have not been tested. This local starter needs authentication and request limiting before public exposure.
-
-See [five-day plan](docs/hackathon-plan.md), [architecture](docs/architecture-plan.md) and [API research](docs/sarvam-api-research.md).
+Built by a three-person team during a five-day Sarvam hackathon. [Architecture notes](docs/architecture-plan.md) · [Sarvam integration notes](docs/sarvam-api-research.md)
