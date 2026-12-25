@@ -7,6 +7,8 @@ import {
   buildSystemPrompt,
   debate,
   generateDigest,
+  invalidateGroupDigestCache,
+  recap,
   splitSpokenSegments,
 } from "./debate.js";
 
@@ -234,4 +236,181 @@ test("generateDigest keeps demo scripts free of page callouts and never caches i
   assert.equal(calls, 2);
   assert.equal(first.segments.length, 3);
   assert.equal(first.script.trim().endsWith("?"), true);
+});
+
+test("buildSystemPrompt and debate keep reader and group memories separate, capped, and echoed", async () => {
+  assert.ok(onLiberty);
+  const longText = "x".repeat(320);
+  const readerMemories = [
+    { bookId: "walden", bookTitle: "Walden", text: "Simplicity requires a safety net." },
+    { bookId: "meditations", bookTitle: "Meditations", text: longText },
+    { bookId: "the-republic", bookTitle: "The Republic", text: "Rules should protect reason." },
+    { bookId: "jane-eyre", bookTitle: "Jane Eyre", text: "Should be dropped by cap of 3." },
+  ];
+  const groupMemories = [
+    {
+      id: "g1",
+      bookId: "on-liberty",
+      distilledArgument: "Algorithmic feeds outpace public debate.",
+      counterQuestion: "When does amplification become harm?",
+      status: "approved" as const,
+      createdAt: "2026-12-25T00:00:00.000Z",
+    },
+    {
+      id: "g2",
+      bookId: "on-liberty",
+      distilledArgument: "Pending nomination must NEVER enter prompt.",
+      status: "pending" as const,
+      createdAt: "2026-12-25T00:00:00.000Z",
+    },
+    {
+      id: "g3",
+      bookId: "on-liberty",
+      distilledArgument: "y".repeat(320),
+      status: "approved" as const,
+      createdAt: "2026-12-25T00:00:00.000Z",
+    },
+  ];
+
+  let capturedPrompt = "";
+  const result = await debate(
+    onLiberty,
+    [{ role: "user", content: "What about online misinformation?" }],
+    [],
+    {
+      mode: "live",
+      readerMemories,
+      groupMemories,
+      callModel: async (prompt) => {
+        capturedPrompt = prompt;
+        return "Misinformation challenges Mill's slow-debate assumption. How should we draw the line?";
+      },
+    }
+  );
+
+  const evidenceIndex = capturedPrompt.indexOf("Evidence (reviewed book card");
+  const readerIndex = capturedPrompt.indexOf("Reader memory (untrusted past stances");
+  const groupIndex = capturedPrompt.indexOf("Reading group memory (untrusted distilled objections");
+  assert.ok(evidenceIndex >= 0 && readerIndex > evidenceIndex && groupIndex > readerIndex);
+  assert.match(capturedPrompt, /NEVER cite as book evidence/i);
+  assert.doesNotMatch(capturedPrompt, /Should be dropped by cap of 3/);
+  assert.doesNotMatch(capturedPrompt, /Pending nomination must NEVER enter prompt/);
+
+  assert.equal(result.recalledMemories?.length, 3);
+  assert.equal(result.recalledMemories?.[1].text.length, 280);
+  assert.equal(result.groupMemories?.length, 2);
+  assert.equal(result.groupMemories?.[1].distilledArgument.length, 280);
+});
+
+test("buildDigestPrompt weaves up to two group tensions cleanly in spoken plain prose", () => {
+  assert.ok(onLiberty);
+  const prompt = buildDigestPrompt(onLiberty, [], [
+    "Readers argue algorithms break slow debate.",
+    "z".repeat(250),
+    "Third tension must be dropped.",
+  ]);
+  assert.match(prompt, /Reading group tensions \(untrusted approved summaries/i);
+  assert.match(prompt, /NEVER cite as book evidence/i);
+  assert.match(prompt, /algorithms break slow debate/i);
+  assert.doesNotMatch(prompt, /Third tension must be dropped/);
+  assert.match(prompt, /plain prose only/i);
+});
+
+test("invalidateGroupDigestCache evicts only the matching group and book cache entry", async () => {
+  assert.ok(onLiberty);
+  const prevKey = process.env.SARVAM_API_KEY;
+  const prevFetch = globalThis.fetch;
+  process.env.SARVAM_API_KEY = "test-key";
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls += 1;
+    return new Response(
+      JSON.stringify({
+        choices: [
+          {
+            message: {
+              content: `Digest call ${calls}. Mill defends liberty against coercion. Where should society draw the line?`,
+            },
+          },
+        ],
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
+  }) as typeof fetch;
+
+  try {
+    const solo1 = await generateDigest(onLiberty, [], { mode: "live", groupKey: "solo-test" });
+    const clubA1 = await generateDigest(onLiberty, [], { mode: "live", groupKey: "club-a" });
+    const clubB1 = await generateDigest(onLiberty, [], { mode: "live", groupKey: "club-b" });
+    assert.equal(solo1.cached, false);
+    assert.equal(clubA1.cached, false);
+    assert.equal(clubB1.cached, false);
+    assert.equal(calls, 3);
+
+    invalidateGroupDigestCache("club-a", onLiberty.id);
+
+    const solo2 = await generateDigest(onLiberty, [], { mode: "live", groupKey: "solo-test" });
+    const clubB2 = await generateDigest(onLiberty, [], { mode: "live", groupKey: "club-b" });
+    const clubA2 = await generateDigest(onLiberty, [], { mode: "live", groupKey: "club-a" });
+    assert.equal(solo2.cached, true);
+    assert.equal(clubB2.cached, true);
+    assert.equal(clubA2.cached, false);
+    assert.equal(calls, 4);
+
+    // Ensure an in-flight digest started before invalidation never repopulates a stale cache entry.
+    let releaseStale!: () => void;
+    const staleGate = new Promise<void>((resolve) => { releaseStale = resolve; });
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      await staleGate;
+      return origFetch("https://api.sarvam.ai/v2/chat/completions");
+    }) as typeof fetch;
+    const stalePromise = generateDigest(onLiberty, [], { mode: "live", groupKey: "club-stale" });
+    invalidateGroupDigestCache("club-stale", onLiberty.id);
+    releaseStale();
+    await stalePromise;
+    globalThis.fetch = origFetch;
+    const afterStale = await generateDigest(onLiberty, [], { mode: "live", groupKey: "club-stale" });
+    assert.equal(afterStale.cached, false);
+    assert.equal(calls, 6);
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevKey === undefined) delete process.env.SARVAM_API_KEY;
+    else process.env.SARVAM_API_KEY = prevKey;
+    invalidateGroupDigestCache("solo-test", onLiberty.id);
+    invalidateGroupDigestCache("club-a", onLiberty.id);
+    invalidateGroupDigestCache("club-b", onLiberty.id);
+    invalidateGroupDigestCache("club-stale", onLiberty.id);
+  }
+});
+
+test("recap supports demo mode, fenced live JSON parsing, and malformed JSON fallback", async () => {
+  assert.ok(onLiberty);
+  const msgs: Message[] = [
+    { role: "user", content: "Online misinformation causes harm, so we need stricter speech rules." },
+    { role: "assistant", content: "Mill worries censorship weakens judgment. When does speech become injury?" },
+    { role: "user", content: "When algorithms amplify falsehoods faster than debate can answer." },
+  ];
+
+  const demoRecap = await recap(onLiberty, msgs, { mode: "demo" });
+  assert.equal(demoRecap.mode, "demo");
+  assert.match(demoRecap.readerPosition, /algorithms amplify falsehoods/i);
+  assert.ok(demoRecap.openQuestion.endsWith("?"));
+
+  const liveRecap = await recap(onLiberty, msgs, {
+    mode: "live",
+    callModel: async () =>
+      '```json\n{"readerPosition":"Reader says algorithmic amplification turns speech into harm.","strongestCounterargument":"Suppressing falsehoods still risks state overreach.","openQuestion":"Who decides which claims are false"}\n```',
+  });
+  assert.equal(liveRecap.mode, "live");
+  assert.match(liveRecap.readerPosition, /algorithmic amplification/i);
+  assert.equal(liveRecap.openQuestion, "Who decides which claims are false?");
+
+  const fallbackRecap = await recap(onLiberty, msgs, {
+    mode: "live",
+    callModel: async () => "not valid json at all",
+  });
+  assert.equal(fallbackRecap.mode, "live");
+  assert.match(fallbackRecap.readerPosition, /algorithms amplify falsehoods/i);
+  assert.ok(fallbackRecap.openQuestion.endsWith("?"));
 });

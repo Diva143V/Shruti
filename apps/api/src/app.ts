@@ -4,8 +4,19 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { fileURLToPath } from "node:url";
 import { books } from "./books.js";
-import { debate, generateDigest, callChatModel, mode } from "./debate.js";
-import { GroupMemoryError, deriveGroupBankId, recallReaderMemory, recallGroupMemory, reflectReaderJourney, logMemoryError } from "./memory.js";
+import { debate, generateDigest, recap, mode } from "./debate.js";
+import {
+  GroupMemoryError,
+  deriveGroupBankId,
+  deriveGroupHash,
+  recallReaderMemory,
+  recallGroupMemory,
+  reflectGroupTensions,
+  reflectReaderJourney,
+  logMemoryError,
+  type GroupMemoryItem,
+  type ReaderMemory,
+} from "./memory.js";
 import type { AppConfig } from "./config.js";
 import type { createMemoryWorkflow } from "./memoryWorkflow.js";
 import { createUpload, deleteUpload, getUpload, getUploadCover, listUploads, selectPassages, UploadError } from "./uploads.js";
@@ -95,18 +106,20 @@ app.post("/api/debate", rateLimit(30, "debate"), async (req, res) => {
     if (!book) { res.status(404).json({ error: "Book not found. Choose a book from your library." }); return; }
     const userOnlyQuery = messages.filter(m => m.role === "user").slice(-3).map(m => m.content).join(" ");
     const sources = uploaded ? selectPassages(uploaded.pages, userOnlyQuery) : [];
+    let readerMemories: ReaderMemory[] = [];
+    let groupMemories: GroupMemoryItem[] = [];
     if (config.hindsightMode !== "off" && parsed.data.useMemory !== false) {
       const query = messages.at(-1)!.content;
-      const [readerMemories, groupMemories] = await Promise.all([
+      [readerMemories, groupMemories] = await Promise.all([
         recallReaderMemory(res.locals.owner, bookId, query, memoryAdapter, abortController.signal),
         book.source === "sample" && parsed.data.groupCode ? recallGroupMemory(parsed.data.groupCode, bookId, query, memoryAdapter, abortController.signal) : Promise.resolve([]),
       ]);
-      // TODO(phase-2): pass readerMemories/groupMemories to debate and its response.
-      void readerMemories; void groupMemories;
     }
     if (abortController.signal.aborted) return;
     const result = await debate(book, messages, sources, {
       interruptedSegment,
+      readerMemories,
+      groupMemories,
       signal: abortController.signal,
     });
     if (!res.destroyed && !res.writableEnded && !abortController.signal.aborted) {
@@ -138,11 +151,40 @@ app.post("/api/digest", rateLimit(15, "digest"), async (req, res) => {
   }
   const sources = uploaded ? uploaded.pages.slice(0, 5) : [];
   try {
-    const digest = await digestForRequest(book, sources, res);
+    const groupCode = book.source === "sample" ? parsed.data.groupCode : undefined;
+    const digest = await digestForRequest(book, sources, res, groupCode);
     if (!res.destroyed) res.json(digest);
   } catch (error) {
     logMemoryError("digest", error);
     if (!res.destroyed) res.status(502).json({ error: "Unable to generate digest." });
+  }
+});
+
+const recapRequestSchema = z.object({
+  bookId: z.string().trim().min(1).max(160),
+  messages: z.array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().trim().min(1).max(4000) })).min(1).max(24),
+});
+app.post("/api/recap", rateLimit(15, "recap"), async (req, res) => {
+  const parsed = recapRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Provide a bookId and conversation messages for the recap." });
+    return;
+  }
+  const { bookId, messages } = parsed.data;
+  const uploaded = await getUpload(res.locals.owner, bookId);
+  const book = books.find(item => item.id === bookId) || uploaded?.book;
+  if (!book) {
+    res.status(404).json({ error: "Book not found. Choose a book from your library." });
+    return;
+  }
+  try {
+    await withRequestSignal(res, async signal => {
+      const result = await recap(book, messages, { mode: config.sarvamMode, signal });
+      if (!res.destroyed) res.json(result);
+    });
+  } catch (error) {
+    logMemoryError("recap", error);
+    if (!res.destroyed) res.status(502).json({ error: "Unable to generate recap." });
   }
 });
 
@@ -222,7 +264,6 @@ app.post("/api/groups/:bookId/review", rateLimit(20, "group-review"), async (req
     parsed.data.itemId,
     parsed.data.decision
   );
-  // TODO(phase-2): invalidate group digest after durable worker confirms completion.
   res.status(updated.status === "pending" ? 202 : 200).json(updated);
 });
 
@@ -236,7 +277,7 @@ app.get("/api/groups/:bookId/digest", rateLimit(15, "group-digest"), async (req,
   if (!book) { res.status(404).json({ error: "Curated book not found." }); return; }
   deriveGroupBankId(groupCode, bookId);
   try {
-    const digest = await digestForRequest(book, [], res);
+    const digest = await digestForRequest(book, [], res, groupCode);
     if (!res.destroyed) res.json(digest);
   } catch (error) {
     logMemoryError("group-digest", error);
@@ -251,14 +292,25 @@ async function withRequestSignal<T>(res: express.Response, work: (signal: AbortS
   if (res.destroyed) controller.abort();
   try { return await work(controller.signal); } finally { res.off("close", onClose); }
 }
-function digestForRequest(book: Parameters<typeof generateDigest>[0], sources: Parameters<typeof generateDigest>[1], res: express.Response) {
-  // TODO(phase-2): reflect tensions BEFORE generating a digest that uses them.
-  // The current DigestOptions has no signal. Use its existing model injection seam.
-  return withRequestSignal(res, signal => {
+function digestForRequest(
+  book: Parameters<typeof generateDigest>[0],
+  sources: Parameters<typeof generateDigest>[1],
+  res: express.Response,
+  groupCode?: string
+) {
+  return withRequestSignal(res, async signal => {
+    signal.throwIfAborted();
+    const groupKey = groupCode && book.source === "sample" ? deriveGroupHash(groupCode) : undefined;
+    const groupTensions =
+      groupCode && book.source === "sample" && config.hindsightMode !== "off"
+        ? await reflectGroupTensions(groupCode, book.id, memoryAdapter, signal)
+        : [];
     signal.throwIfAborted();
     return generateDigest(book, sources, {
       mode: config.sarvamMode,
-      callModel: (prompt, messages) => callChatModel(prompt, messages, { maxTokens: 300, temperature: 0.5, signal }),
+      groupKey,
+      groupTensions,
+      signal,
     });
   });
 }

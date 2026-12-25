@@ -1,10 +1,16 @@
 import { createHash, randomUUID } from "node:crypto";
+import { invalidateGroupDigestCache } from "./debate.js";
 import {
   createGroupQueueStore, createInMemoryAdapter, deriveBankId, deriveGroupBankId,
   formatRetainedStance, GroupMemoryError, MemoryOperationIdentityError, logMemoryError, nominateGroupMemory, recalledRecord,
   type GroupMemoryNominateRequest, type MemoryAdapter, type MemoryRetainRequest,
 } from "./memory.js";
 import type { MemoryStore, MemoryWork } from "./memoryStore.js";
+
+function extractGroupKey(bankId: string): string | undefined {
+  const match = bankId.match(/^book-tale-grp-([a-f0-9]+)-/);
+  return match?.[1];
+}
 
 export function createMemoryWorkflow(store: MemoryStore, provider: MemoryAdapter) {
   const enabled = () => { if (provider.mode === "off") throw new GroupMemoryError("Group memory is disabled.", 503); };
@@ -78,13 +84,22 @@ export function createMemoryWorkflow(store: MemoryStore, provider: MemoryAdapter
             if (status === "failed" || status === "cancelled") result = "failed";
             // Missing status after acceptance is unresolved, never a new submission.
           }
-          if (result) await store.change(bank, current => {
-            const work = current.items.find(entry => entry.id === item.id);
-            if (!work || work.operationId !== item.operationId || (work.state !== "queued" && work.state !== "submitted")) return;
-            work.state = result;
-            if (work.group && result === "completed") work.group.status = "approved";
-            // TODO(phase-2): publish an idempotent digest invalidation after this commit.
-          });
+          if (result) {
+            let approvedBookId: string | undefined;
+            await store.change(bank, current => {
+              const work = current.items.find(entry => entry.id === item.id);
+              if (!work || work.operationId !== item.operationId || (work.state !== "queued" && work.state !== "submitted")) return;
+              work.state = result;
+              if (work.group && result === "completed") {
+                work.group.status = "approved";
+                approvedBookId = work.group.bookId;
+              }
+            });
+            const groupKey = extractGroupKey(bank);
+            if (approvedBookId && groupKey) {
+              invalidateGroupDigestCache(groupKey, approvedBookId);
+            }
+          }
         } catch (error) {
           logMemoryError("reconcile", error);
           if (error instanceof MemoryOperationIdentityError) await store.change(bank, current => {

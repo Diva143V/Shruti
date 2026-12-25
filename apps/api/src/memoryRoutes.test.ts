@@ -69,3 +69,37 @@ test("HTTP off mode, empty retain and safe deletion errors", async t => {
   assert.equal(cleared.status, 502);
   assert.ok(!(await cleared.text()).includes("PRIVATE"));
 });
+
+test("HTTP debate echoes recalled reader/group memories and POST /api/recap validates input", async t => {
+  const f = await fixture(t);
+  await f.request("/api/memory/retain", save);
+  const item = await (await f.request("/api/groups/nominate", nomination)).json();
+  await f.request("/api/groups/on-liberty/review", {
+    inviteCode: nomination.inviteCode,
+    itemId: item.id,
+    decision: "approved",
+  });
+  await f.workflow.tick();
+
+  const debateRes = await f.request("/api/debate", {
+    bookId: "on-liberty",
+    groupCode: nomination.inviteCode,
+    messages: [{ role: "user", content: "Why does freedom require dissent?" }],
+  });
+  assert.equal(debateRes.status, 200);
+  const debateBody = await debateRes.json();
+  assert.ok(Array.isArray(debateBody.recalledMemories) && debateBody.recalledMemories.length >= 1);
+  assert.ok(Array.isArray(debateBody.groupMemories) && debateBody.groupMemories.length >= 1);
+
+  assert.equal((await f.request("/api/recap", { bookId: "on-liberty", messages: [] })).status, 400);
+  assert.equal(
+    (await f.request("/api/recap", { bookId: "unknown-slug", messages: save.messages })).status,
+    404
+  );
+  const recapRes = await f.request("/api/recap", { bookId: "on-liberty", messages: save.messages });
+  assert.equal(recapRes.status, 200);
+  const recapBody = await recapRes.json();
+  assert.equal(recapBody.mode, "demo");
+  assert.match(recapBody.readerPosition, /Freedom requires dissent/i);
+  assert.ok(recapBody.openQuestion.endsWith("?"));
+});

@@ -1,57 +1,25 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { Message } from "@book-tale/shared";
+import type {
+  GroupMemoryItem,
+  GroupMemoryNominateRequest,
+  GroupMemoryReviewRequest,
+  MemoryMode,
+  MemoryReflectionResponse,
+  MemoryRetainRequest,
+  ReaderMemory,
+} from "@book-tale/shared";
 import { books } from "./books.js";
-import type { AppConfig, MemoryMode } from "./config.js";
+import type { AppConfig } from "./config.js";
 
-/**
- * Local structural copies matching docs/diva_phase2_plan.md verbatim so Phase 3
- * stays conflict-free until Diva's Phase 2 PR lands in packages/shared/src/index.ts.
- */
-export interface ReaderMemory {
-  id?: string;
-  bookId?: string;
-  bookTitle?: string;
-  text: string;
-}
-
-export interface MemoryReflectionResponse {
-  mode: MemoryMode;
-  text: string;
-  memoryCount: number;
-  generatedAt: string;
-}
-
-export interface MemoryRetainRequest {
-  bookId: string;
-  bookTitle: string;
-  thesis: string;
-  messages: Message[];
-  recapNote?: string;
-}
-
-export interface GroupMemoryItem {
-  id: string;
-  bookId: string;
-  distilledArgument: string;
-  claimId?: string;
-  counterQuestion?: string;
-  status: "pending" | "approved" | "rejected";
-  createdAt: string;
-}
-
-export interface GroupMemoryNominateRequest {
-  inviteCode: string;
-  bookId: string;
-  distilledArgument: string;
-  claimId?: string;
-  counterQuestion?: string;
-}
-
-export interface GroupMemoryReviewRequest {
-  inviteCode: string;
-  itemId: string;
-  decision: "approved" | "rejected";
-}
+export type {
+  GroupMemoryItem,
+  GroupMemoryNominateRequest,
+  GroupMemoryReviewRequest,
+  MemoryMode,
+  MemoryReflectionResponse,
+  MemoryRetainRequest,
+  ReaderMemory,
+};
 
 export class GroupMemoryError extends Error {
   constructor(
