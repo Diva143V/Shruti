@@ -1,15 +1,17 @@
 import { useEffect, useRef } from "react";
-import { ArrowRight, BookOpen, FileText, Info, X } from "lucide-react";
+import { ArrowRight, BookOpen, FileText, GitFork, Info, X } from "lucide-react";
 import type { Book } from "@book-tale/shared";
 import { BookCover } from "./BookCover";
 
 export function BookDialog({
   book,
+  books = [],
   onClose,
   onStart,
   inDebate = false,
 }: {
   book: Book;
+  books?: Book[];
   onClose: () => void;
   onStart: (book: Book) => void;
   inDebate?: boolean;
@@ -22,6 +24,13 @@ export function BookDialog({
       el.showModal();
     }
   }, []);
+
+  const connected = (book.connections ?? [])
+    .map((conn) => {
+      const target = books.find((item) => item.id === conn.bookId);
+      return target ? { book: target, theme: conn.theme } : null;
+    })
+    .filter((item): item is { book: Book; theme: string } => item !== null);
 
   return (
     <dialog
@@ -50,11 +59,7 @@ export function BookDialog({
         <div className="book-detail-body">
           <div className="meta-pills">
             <span className="pill pill-genre">
-              {book.source === "upload" ? (
-                <FileText size={13} />
-              ) : (
-                <BookOpen size={13} />
-              )}
+              {book.source === "upload" ? <FileText size={13} /> : <BookOpen size={13} />}
               {book.genre}
             </span>
             {book.pageCount && (
@@ -80,6 +85,30 @@ export function BookDialog({
             <Info size={15} />
             <span>{book.reference}</span>
           </p>
+
+          {connected.length > 0 && (
+            <div className="connected-section">
+              <span className="eyebrow connected-eyebrow">
+                <GitFork size={12} /> Connected ideas
+              </span>
+              <div className="connected-grid">
+                {connected.map(({ book: related, theme }) => (
+                  <button
+                    type="button"
+                    key={related.id}
+                    className="connected-card"
+                    onClick={() => {
+                      onClose();
+                      onStart(related);
+                    }}
+                  >
+                    <strong>{related.title}</strong>
+                    <small>{theme}</small>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="dialog-actions">
             {inDebate ? (

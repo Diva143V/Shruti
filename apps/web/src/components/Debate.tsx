@@ -1,16 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowUp,
+  Bookmark,
+  BookmarkCheck,
   BookOpen,
   Check,
   ChevronDown,
   ChevronUp,
   Copy,
   FileText,
+  GitFork,
   Info,
   Mic,
   RotateCcw,
+  ShieldCheck,
   Sparkles,
   Square,
   UserRound,
@@ -18,6 +23,7 @@ import {
 } from "lucide-react";
 import type {
   Book,
+  CitationCheck,
   DebateResponse,
   HealthResponse,
   Message,
@@ -29,6 +35,7 @@ import { BookDialog } from "./BookDialog";
 
 interface Turn extends Message {
   sources?: SourcePassage[];
+  grounding?: CitationCheck;
 }
 
 const MAX_MESSAGES = 24;
@@ -69,12 +76,19 @@ export function Debate({
   health,
   onSelect,
   onEnd,
+  onSaveJournal,
 }: {
   book: Book;
   books: Book[];
   health?: HealthResponse;
   onSelect: (book: Book) => void;
   onEnd: () => void;
+  onSaveJournal: (payload: {
+    book: Book;
+    messages: Message[];
+    mode: "demo" | "live";
+    recapNote?: string;
+  }) => void;
 }) {
   const [messages, setMessages] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
@@ -83,15 +97,33 @@ export function Debate({
   const [context, setContext] = useState(false);
   const [thesisCollapsed, setThesisCollapsed] = useState(false);
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
+  const [savedAtLength, setSavedAtLength] = useState<number | null>(null);
+  const [recapOpen, setRecapOpen] = useState(false);
+  const [recapNote, setRecapNote] = useState("");
+  const [exitAfterRecap, setExitAfterRecap] = useState(false);
 
   const controller = useRef<AbortController | null>(null);
   const threadEnd = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const recapInputRef = useRef<HTMLTextAreaElement>(null);
 
   const starterPrompts = useMemo(() => getStarterPrompts(book), [book]);
   const userTurnCount = Math.ceil(messages.length / 2);
   const isComplete = messages.length >= MAX_MESSAGES;
   const remainingChars = 4000 - draft.length;
+  const isSavedCurrent = savedAtLength === messages.length && messages.length > 0;
+  const activeMode: "demo" | "live" = health?.mode === "live" ? "live" : "demo";
+
+  const connected = useMemo(
+    () =>
+      (book.connections ?? [])
+        .map((conn) => {
+          const target = books.find((item) => item.id === conn.bookId);
+          return target ? { book: target, theme: conn.theme } : null;
+        })
+        .filter((item): item is { book: Book; theme: string } => item !== null),
+    [book, books]
+  );
 
   useEffect(() => () => controller.current?.abort(), []);
 
@@ -107,6 +139,16 @@ export function Debate({
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
   }, [draft]);
+
+  useEffect(() => {
+    if (!recapOpen) return;
+    recapInputRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setRecapOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [recapOpen]);
 
   async function sendText(rawText: string) {
     const text = rawText.trim();
@@ -132,7 +174,11 @@ export function Debate({
       setMessages((previous) => [
         ...previous,
         next[next.length - 1],
-        { ...result.message, sources: result.sources },
+        {
+          ...result.message,
+          sources: result.sources,
+          grounding: result.grounding,
+        },
       ]);
       setDraft("");
     } catch (err) {
@@ -174,8 +220,31 @@ export function Debate({
     setMessages([]);
     setDraft("");
     setError("");
+    setSavedAtLength(null);
+    setRecapNote("");
+    setRecapOpen(false);
     setThesisCollapsed(false);
     textareaRef.current?.focus();
+  }
+
+  function saveCurrent(noteOverride?: string) {
+    if (messages.length === 0) return;
+    onSaveJournal({
+      book,
+      messages: messages.map(({ role, content }) => ({ role, content })),
+      mode: activeMode,
+      recapNote: (noteOverride ?? recapNote).trim() || undefined,
+    });
+    setSavedAtLength(messages.length);
+  }
+
+  function handleEndClick() {
+    if (messages.length >= 2 && !isSavedCurrent) {
+      setExitAfterRecap(true);
+      setRecapOpen(true);
+      return;
+    }
+    onEnd();
   }
 
   async function handleCopy(content: string, index: number) {
@@ -225,6 +294,28 @@ export function Debate({
             />
           </div>
         </div>
+
+        {connected.length > 0 && (
+          <div className="sidebar-connected">
+            <span className="eyebrow shelf-eyebrow">
+              <GitFork size={11} /> Connected ideas
+            </span>
+            <div className="sidebar-connected-list">
+              {connected.map(({ book: related, theme }) => (
+                <button
+                  type="button"
+                  key={related.id}
+                  className="connected-mini-link"
+                  disabled={busy}
+                  onClick={() => onSelect(related)}
+                >
+                  <strong>{related.title}</strong>
+                  <small>{theme}</small>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="shelf-section">
           <span className="eyebrow shelf-eyebrow">Switch book</span>
@@ -278,20 +369,33 @@ export function Debate({
               onClick={() => setContext(true)}
               aria-label="View book context"
             >
-              <Info size={16} /> Context
+              <Info size={16} />
             </button>
             {messages.length > 0 && (
-              <button
-                type="button"
-                className="ghost btn-sm"
-                onClick={handleReset}
-                title="Start conversation over"
-              >
-                <RotateCcw size={15} />
-                <span className="hide-xs">Restart</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  className={`ghost btn-sm${isSavedCurrent ? " saved-btn" : ""}`}
+                  onClick={() => {
+                    if (!isSavedCurrent) saveCurrent();
+                  }}
+                  title="Save conversation to your local Debate Journal"
+                >
+                  {isSavedCurrent ? <BookmarkCheck size={15} /> : <Bookmark size={15} />}
+                  <span className="hide-xs">{isSavedCurrent ? "Saved" : "Save"}</span>
+                </button>
+                <button
+                  type="button"
+                  className="ghost btn-sm"
+                  onClick={handleReset}
+                  title="Start conversation over"
+                >
+                  <RotateCcw size={15} />
+                  <span className="hide-xs">Restart</span>
+                </button>
+              </>
             )}
-            <button type="button" className="outline btn-sm" onClick={onEnd}>
+            <button type="button" className="outline btn-sm" onClick={handleEndClick}>
               End debate
             </button>
           </div>
@@ -324,11 +428,7 @@ export function Debate({
                       aria-expanded={!thesisCollapsed}
                       onClick={() => setThesisCollapsed((prev) => !prev)}
                     >
-                      {thesisCollapsed ? (
-                        <ChevronDown size={16} />
-                      ) : (
-                        <ChevronUp size={16} />
-                      )}
+                      {thesisCollapsed ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
                     </button>
                   )}
                 </div>
@@ -370,6 +470,12 @@ export function Debate({
                 messages.map((message, index) => {
                   const isUser = message.role === "user";
                   const turnNumber = Math.floor(index / 2) + 1;
+                  const grounding = message.grounding;
+                  const hasWarning = grounding?.status === "unverified_citations";
+                  const isGrounded = grounding?.status === "grounded";
+                  const isInsufficient = grounding?.status === "insufficient_evidence";
+                  const sycophancy = grounding?.sycophancyFlags ?? [];
+
                   return (
                     <article
                       className={`message ${message.role}`}
@@ -386,6 +492,40 @@ export function Debate({
                         <div className="message-meta">
                           <h3>{isUser ? "You" : "AI debate partner"}</h3>
                           <span className="turn-tag">Turn {turnNumber}</span>
+                          {!isUser && isGrounded && (
+                            <span
+                              className="grounding-badge verified"
+                              title="All cited PDF pages and quotes matched retrieved passages"
+                            >
+                              <ShieldCheck size={12} />
+                              {grounding.verifiedPages.length > 0
+                                ? `Verified p. ${grounding.verifiedPages.join(", ")}`
+                                : "Verified PDF refs"}
+                            </span>
+                          )}
+                          {!isUser && hasWarning && (
+                            <span
+                              className="grounding-badge warning"
+                              title="One or more citations or quotes could not be verified in the retrieved passages"
+                            >
+                              <AlertTriangle size={12} />
+                              Check citations
+                            </span>
+                          )}
+                          {!isUser && isInsufficient && (
+                            <span className="grounding-badge muted">
+                              <Info size={12} />
+                              Limited PDF evidence
+                            </span>
+                          )}
+                          {!isUser && sycophancy.length > 0 && (
+                            <span
+                              className="grounding-badge sycophancy"
+                              title={`Soft-agreement phrasing detected: ${sycophancy.join(", ")}`}
+                            >
+                              Soft agreement
+                            </span>
+                          )}
                           {!isUser && (
                             <button
                               type="button"
@@ -407,6 +547,31 @@ export function Debate({
                         </div>
                         <div className="message-bubble">
                           <p>{message.content}</p>
+
+                          {hasWarning && grounding && (
+                            <details className="citation-warning-detail">
+                              <summary>
+                                <AlertTriangle size={13} />
+                                Unverified reference details
+                              </summary>
+                              <div className="warning-detail-body">
+                                {grounding.unverifiedPages.length > 0 && (
+                                  <p>
+                                    <strong>Unverified page refs:</strong>{" "}
+                                    {grounding.unverifiedPages.map((p) => `p. ${p}`).join(", ")}{" "}
+                                    (not in the retrieved passage packet).
+                                  </p>
+                                )}
+                                {grounding.flaggedQuotes.length > 0 && (
+                                  <p>
+                                    <strong>Quotes not matched verbatim:</strong>{" "}
+                                    {grounding.flaggedQuotes.map((q) => `“${q}”`).join(" · ")}
+                                  </p>
+                                )}
+                              </div>
+                            </details>
+                          )}
+
                           {!!message.sources?.length && (
                             <details className="sources">
                               <summary>
@@ -459,15 +624,22 @@ export function Debate({
                 <div className="session-complete-card">
                   <h3>That’s a full 12-turn debate.</h3>
                   <p>
-                    You’ve explored {book.title} thoroughly. Start a fresh round
-                    or switch to another book on your shelf.
+                    Capture your takeaway and save this debate to your local journal,
+                    or start a fresh round.
                   </p>
                   <div className="session-complete-actions">
-                    <button type="button" className="primary btn-sm" onClick={handleReset}>
-                      <RotateCcw size={15} /> Start a new debate
+                    <button
+                      type="button"
+                      className="primary btn-sm"
+                      onClick={() => {
+                        setExitAfterRecap(false);
+                        setRecapOpen(true);
+                      }}
+                    >
+                      <Bookmark size={15} /> {isSavedCurrent ? "Saved to journal" : "Save to journal"}
                     </button>
-                    <button type="button" className="outline btn-sm" onClick={onEnd}>
-                      Browse library
+                    <button type="button" className="outline btn-sm" onClick={handleReset}>
+                      <RotateCcw size={15} /> Start a new debate
                     </button>
                   </div>
                 </div>
@@ -501,6 +673,7 @@ export function Debate({
               <textarea
                 ref={textareaRef}
                 id="argument"
+                name="argument"
                 placeholder={
                   isComplete
                     ? "Session complete — restart above to continue debating."
@@ -531,9 +704,7 @@ export function Debate({
                     Voice is coming next. You can debate by typing.
                   </span>
                   {draft.length > 3000 && (
-                    <span
-                      className={`char-counter${remainingChars < 200 ? " low" : ""}`}
-                    >
+                    <span className={`char-counter${remainingChars < 200 ? " low" : ""}`}>
                       {remainingChars} left
                     </span>
                   )}
@@ -565,7 +736,7 @@ export function Debate({
 
             <div className="debate-footer">
               <small>
-                {health?.mode === "live"
+                {activeMode === "live"
                   ? "Live AI debate · Check interpretations against the book."
                   : "Demo mode · Scripted replies · No credits used."}
               </small>
@@ -577,12 +748,85 @@ export function Debate({
         </div>
       </section>
 
+      {recapOpen && (
+        <div
+          className="recap-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="recap-dialog-title"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setRecapOpen(false);
+          }}
+        >
+          <div className="recap-modal">
+            <button
+              type="button"
+              className="icon-button dialog-close"
+              aria-label="Close recap"
+              onClick={() => setRecapOpen(false)}
+            >
+              <X size={18} />
+            </button>
+            <span className="eyebrow">
+              <Bookmark size={12} /> Debate recap
+            </span>
+            <h2 id="recap-dialog-title">Save this conversation?</h2>
+            <p>
+              Keep your {userTurnCount}-turn debate on <strong>{book.title}</strong> in
+              your local journal (saved privately in this browser).
+            </p>
+            <label htmlFor="recap-note-input" className="recap-label">
+              Personal takeaway <span>(optional)</span>
+            </label>
+            <textarea
+              ref={recapInputRef}
+              id="recap-note-input"
+              name="recapNote"
+              rows={3}
+              placeholder="What shifted in your thinking, or what question is still open?"
+              value={recapNote}
+              onChange={(event) => setRecapNote(event.target.value)}
+            />
+            <div className="recap-actions">
+              <button
+                type="button"
+                className="primary"
+                onClick={() => {
+                  saveCurrent(recapNote);
+                  setRecapOpen(false);
+                  if (exitAfterRecap) onEnd();
+                }}
+              >
+                <BookmarkCheck size={16} />
+                {exitAfterRecap ? "Save & return to library" : "Save to journal"}
+              </button>
+              {exitAfterRecap && (
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={() => {
+                    setRecapOpen(false);
+                    onEnd();
+                  }}
+                >
+                  Exit without saving
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {context && (
         <BookDialog
           book={book}
+          books={books}
           inDebate
           onClose={() => setContext(false)}
-          onStart={() => setContext(false)}
+          onStart={(nextBook) => {
+            setContext(false);
+            if (nextBook.id !== book.id) onSelect(nextBook);
+          }}
         />
       )}
     </main>

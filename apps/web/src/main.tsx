@@ -1,11 +1,18 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ArrowRight, BookOpen, MessageSquare, Radio } from "lucide-react";
-import type { Book, HealthResponse } from "@book-tale/shared";
+import type { Book, HealthResponse, JournalEntry, Message } from "@book-tale/shared";
 import { request } from "./api";
 import { Library } from "./components/Library";
 import { Debate } from "./components/Debate";
+import { Journal } from "./components/Journal";
 import { BookCover } from "./components/BookCover";
+import {
+  deleteJournalEntry,
+  listJournal,
+  saveJournalEntry,
+  updateJournalNote,
+} from "./journal";
 import "./style.css";
 
 function App() {
@@ -15,6 +22,7 @@ function App() {
   const [lastBook, setLastBook] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [journalEntries, setJournalEntries] = useState<JournalEntry[]>(() => listJournal());
 
   useEffect(() => {
     const update = () => setRoute(location.hash);
@@ -29,9 +37,7 @@ function App() {
         setBooks(await request<Book[]>("/api/books"));
         setHealth(await request<HealthResponse>("/api/health"));
       } catch (err) {
-        setError(
-          err instanceof Error ? err.message : "Unable to load the library."
-        );
+        setError(err instanceof Error ? err.message : "Unable to load the library.");
       } finally {
         setLoading(false);
       }
@@ -40,6 +46,8 @@ function App() {
   }, []);
 
   const isDebate = route.startsWith("#/debate/");
+  const isJournal = route === "#/journal";
+  const isLibrary = !isDebate && !isJournal;
   const bookId = isDebate ? route.slice("#/debate/".length) : "";
   const book = books.find((item) => item.id === bookId);
 
@@ -47,6 +55,26 @@ function App() {
     setLastBook(selectedBook.id);
     location.hash = "/debate/" + selectedBook.id;
     window.scrollTo({ top: 0 });
+  }
+
+  function handleSaveJournal(payload: {
+    book: Book;
+    messages: Message[];
+    mode: "demo" | "live";
+    recapNote?: string;
+  }) {
+    const { entries } = saveJournalEntry({
+      bookId: payload.book.id,
+      bookTitle: payload.book.title,
+      bookAuthor: payload.book.author,
+      bookGenre: payload.book.genre,
+      thesis: payload.book.thesis,
+      mode: payload.mode,
+      turnCount: Math.ceil(payload.messages.length / 2),
+      messages: payload.messages,
+      recapNote: payload.recapNote,
+    });
+    setJournalEntries(entries);
   }
 
   return (
@@ -66,8 +94,8 @@ function App() {
 
           <nav className="main-nav" aria-label="Main navigation">
             <a
-              className={!isDebate ? "active" : ""}
-              aria-current={!isDebate ? "page" : undefined}
+              className={isLibrary ? "active" : ""}
+              aria-current={isLibrary ? "page" : undefined}
               href="#/library"
             >
               Library
@@ -78,6 +106,16 @@ function App() {
               href={lastBook ? "#/debate/" + lastBook : "#/debate/"}
             >
               Debate
+            </a>
+            <a
+              className={isJournal ? "active" : ""}
+              aria-current={isJournal ? "page" : undefined}
+              href="#/journal"
+            >
+              Journal
+              {journalEntries.length > 0 && (
+                <span className="nav-count">{journalEntries.length}</span>
+              )}
             </a>
           </nav>
 
@@ -114,14 +152,18 @@ function App() {
             </div>
             <h1>We couldn’t open the library.</h1>
             <p role="alert">{error}</p>
-            <button
-              type="button"
-              className="primary"
-              onClick={() => location.reload()}
-            >
+            <button type="button" className="primary" onClick={() => location.reload()}>
               Try again
             </button>
           </div>
+        ) : isJournal ? (
+          <Journal
+            entries={journalEntries}
+            books={books}
+            onUpdateNote={(id, note) => setJournalEntries(updateJournalNote(id, note))}
+            onDelete={(id) => setJournalEntries(deleteJournalEntry(id))}
+            onStartBook={start}
+          />
         ) : isDebate ? (
           book ? (
             <Debate
@@ -133,6 +175,7 @@ function App() {
               onEnd={() => {
                 location.hash = "/library";
               }}
+              onSaveJournal={handleSaveJournal}
             />
           ) : (
             <main className="choose-book-state">
@@ -141,8 +184,8 @@ function App() {
               </div>
               <h1>Choose a book to debate</h1>
               <p>
-                Pick one of these featured titles to jump straight into a
-                Socratic conversation, or explore the full library.
+                Pick one of these featured titles to jump straight into a Socratic
+                conversation, or explore the full library.
               </p>
               <div className="quick-pick-grid">
                 {books.slice(0, 4).map((item) => (
@@ -166,9 +209,7 @@ function App() {
         ) : (
           <Library
             books={books}
-            onUploaded={(uploaded) =>
-              setBooks((previous) => [uploaded, ...previous])
-            }
+            onUploaded={(uploaded) => setBooks((previous) => [uploaded, ...previous])}
             onStart={start}
           />
         )}

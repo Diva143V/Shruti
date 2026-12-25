@@ -61,15 +61,36 @@ export async function createUpload(owner: string, file: Express.Multer.File): Pr
   }
   return record.book;
 }
+const STOPWORDS = new Set([
+  "the", "and", "for", "that", "this", "with", "from", "are", "was", "were",
+  "have", "has", "had", "not", "but", "what", "which", "who", "when", "where",
+  "why", "how", "about", "into", "their", "there", "they", "them", "these",
+  "those", "your", "you", "our", "should", "would", "could", "does", "did",
+  "can", "will", "just", "more", "some", "any", "than", "then", "also", "been",
+]);
+
 export function selectPassages(pages: SourcePassage[], query: string): SourcePassage[] {
-  const terms = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || [])];
-  const chunks = pages.flatMap(page => {
+  const rawTerms = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || [])];
+  const terms = rawTerms.filter((term) => !STOPWORDS.has(term));
+  const activeTerms = terms.length > 0 ? terms : rawTerms;
+  const chunks = pages.flatMap((page) => {
     const sections: SourcePassage[] = [];
-    for (let start = 0; start < page.text.length; start += 1000) sections.push({ page: page.page, text: page.text.slice(start, start + 1200) });
+    for (let start = 0; start < page.text.length; start += 1000) {
+      sections.push({ page: page.page, text: page.text.slice(start, start + 1200) });
+    }
     return sections;
   });
-  return chunks.map((chunk, index) => ({
-    chunk, index, score: terms.reduce((sum, term) => sum + (chunk.text.toLowerCase().includes(term) ? 1 : 0), 0)
-  })).sort((a, b) => b.score - a.score || a.index - b.index).slice(0, 5).map(item => item.chunk);
+  const scored = chunks
+    .map((chunk, index) => {
+      const lower = chunk.text.toLowerCase();
+      const score = activeTerms.reduce((sum, term) => sum + (lower.includes(term) ? 1 : 0), 0);
+      return { chunk, index, score };
+    })
+    .sort((a, b) => b.score - a.score || a.index - b.index);
+
+  if (activeTerms.length > 0 && (scored[0]?.score ?? 0) === 0) {
+    return [];
+  }
+  return scored.filter((item) => item.score > 0 || activeTerms.length === 0).slice(0, 5).map((item) => item.chunk);
 }
 

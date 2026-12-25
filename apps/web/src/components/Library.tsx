@@ -170,6 +170,8 @@ export function Library({
 
       <input
         ref={input}
+        id="pdf-upload-input"
+        name="file"
         className="visually-hidden"
         type="file"
         accept=".pdf,application/pdf"
@@ -298,6 +300,8 @@ export function Library({
           <div className="search-box">
             <Search size={17} />
             <input
+              id="library-search"
+              name="search"
               aria-label="Search by title or author"
               placeholder="Search title or author…"
               value={query}
@@ -322,6 +326,8 @@ export function Library({
           </div>
 
           <select
+            id="library-sort"
+            name="sort"
             aria-label="Sort books"
             value={sort}
             onChange={(event) => {
@@ -471,6 +477,7 @@ export function Library({
       {selected && (
         <BookDialog
           book={selected}
+          books={books}
           onClose={() => setSelected(undefined)}
           onStart={onStart}
         />

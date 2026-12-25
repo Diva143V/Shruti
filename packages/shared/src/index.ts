@@ -1,3 +1,8 @@
+export interface BookConnection {
+  bookId: string;
+  theme: string;
+}
+
 export interface Book {
   id: string;
   title: string;
@@ -9,10 +14,63 @@ export interface Book {
   coverIndex?: number;
   pageCount?: number;
   createdAt?: string;
+  connections?: BookConnection[];
 }
-export interface Message { role: "user" | "assistant"; content: string }
-export interface SourcePassage { page: number; text: string }
-export interface DebateRequest { bookId: string; messages: Message[] }
-export interface DebateResponse { message: Message; mode: "demo" | "live"; sources: SourcePassage[] }
-export interface HealthResponse { status: "ok"; mode: "demo" | "live"; voiceReady: false }
 
+export interface Message {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface SourcePassage {
+  page: number;
+  text: string;
+}
+
+export type GroundingStatus =
+  | "grounded"
+  | "unverified_citations"
+  | "insufficient_evidence"
+  | "no_source_pdf";
+
+export interface CitationCheck {
+  citedPages: number[];
+  verifiedPages: number[];
+  unverifiedPages: number[];
+  flaggedQuotes: string[];
+  insufficientEvidence: boolean;
+  sycophancyFlags: string[];
+  status: GroundingStatus;
+}
+
+export interface DebateRequest {
+  bookId: string;
+  messages: Message[];
+}
+
+export interface DebateResponse {
+  message: Message;
+  mode: "demo" | "live";
+  sources: SourcePassage[];
+  grounding?: CitationCheck;
+}
+
+export interface HealthResponse {
+  status: "ok";
+  mode: "demo" | "live";
+  voiceReady: false;
+}
+
+export interface JournalEntry {
+  id: string;
+  bookId: string;
+  bookTitle: string;
+  bookAuthor: string;
+  bookGenre: string;
+  thesis: string;
+  savedAt: string;
+  mode: "demo" | "live";
+  turnCount: number;
+  messages: Message[];
+  recapNote?: string;
+}
