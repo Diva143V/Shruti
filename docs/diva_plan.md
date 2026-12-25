@@ -1,12 +1,13 @@
-# Day 1 Execution Plan — Diva (Debate Prompts, Grounding & Integration)
+# Execution Plan — Diva (Narration, Debate Prompts, Grounding & Integration)
 
-**Role:** Member 3 — Debate Reasoning, Book Cards, Evidence Grounding, Shared Contracts & Quality Evaluation  
+**Role:** Member 3 — Debate & Narration Prompts, Book Cards, Evidence Grounding, Shared Contracts & Quality Evaluation  
 **Owned files:** `apps/api/src/debate.ts`, `apps/api/src/books.ts`, `packages/shared/src/index.ts`  
 **Repo:** https://github.com/chvnagarjunababu14-boop/Socratic-BookTale  
-**Day 1 Goal:** Activate live Sarvam API first, evaluate real `sarvam-105b-conversations` replies on the Book Tale website, review and sharpen the first curated book card(s) and Socratic debate prompt, test PDF passage grounding live, and prepare clean shared contracts for Day 2.
+**Primary User:** Active readers & students who want to listen, challenge ideas aloud, and keep notes  
+**Updated Product Goal:** Turn Book Tale into a focused **Listen → Digest → Pause & Push Back** companion — short narrated audio digests and interruptible narration that flow straight into grounded Socratic debate, keeping extra ideas cleanly parked in a V2/Stretch backlog. See [docs/ideas/narration-and-debate.md](ideas/narration-and-debate.md) for the full `/idea-refine` one-pager.
 
 > **Rule #1 — Always test with live Sarvam API.**  
-> Do **not** evaluate debate quality in `demo` mode. Every time you test the website today, confirm the header badge reads **Live AI**, terminal shows `(live)`, and `/api/health` returns `"mode":"live"`. Never commit `.env` or share your `SARVAM_API_KEY`.
+> Do **not** evaluate debate or narration quality in `demo` mode. Every time you test the website, confirm the header badge reads **Live AI**, terminal shows `(live)`, and `/api/health` returns `"mode":"live"`. Never commit `.env` or share your `SARVAM_API_KEY`.
 
 ---
 
@@ -137,11 +138,60 @@ Based on your baseline live test scores, make targeted improvements inside your 
 
 ---
 
+## Day 2 Expansion: Narration, Audio Digests & "Pause & Push Back"
+
+Keep hackathon scope tight: **one killer narration → debate loop first**, built on the same `bulbul:v4-flash` streaming pipeline, `SpokenSegment` contract, and `reply.stop` barge-in state machine already defined for voice debate.
+
+1. **Add a Narration / Audio Digest prompt builder in `apps/api/src/debate.ts`:**
+   - Generate a crisp **60–90 second** spoken-friendly digest (~140–210 words, plain prose only — zero markdown, lists, emojis, or URLs).
+   - For curated pilot cards (starting with **On Liberty**, `v1-day1`), summarize the core thesis, strongest supporting argument, and key limit/concession from `claims` + `evidence`.
+   - For uploaded PDFs, ground strictly in supplied passages and cite only supplied PDF page numbers; flag thin coverage honestly.
+   - Always end with **one provocative Socratic question** that invites the reader to tap push-to-talk and push back.
+
+2. **Support interrupted narration → debate handoff ("Pause & Push Back"):**
+   - When the reader interrupts narration via push-to-talk (`reply.stop` + `turn.start`), pass the **last played / interrupted `SpokenSegment`** (text + optional `evidenceIds` / PDF page) into the debate prompt so the first reply responds directly to what the reader just heard.
+   - Add an optional **one-tap "Challenge this point"** prompt chip if the reader pauses narration without speaking (coordinate UI with Billi Billa).
+
+3. **Coordinate shared contracts (`packages/shared/src/index.ts`) with Billi Billa & Rajesh:**
+   - Reuse existing `SpokenSegment`, `VoiceClientEvent`, `VoiceServerEvent`, and `RecapResponse` added on Day 1.
+   - Agree before adding:
+     - `mode?: "debate" | "narration" | "digest"` on voice turn / session events
+     - `interruptedSegment?: SpokenSegment` handoff payload from narration → debate
+     - Flipping `HealthResponse.voiceReady` from literal `false` to `boolean`
+
+4. **Protect Sarvam credits & latency (coordinate with Rajesh):**
+   - Measure live `bulbul:v4-flash` credit burn on one 60–90s *On Liberty* digest before scaling to more books.
+   - Cache narrated digests for the 3 pilot books server-side (zero repeat TTS cost); generate uploaded PDF digests on demand.
+
+5. **Narration + Digest Rubric (Evaluate Live):**
+   - **Natural spoken pacing:** Reads smoothly aloud via `bulbul:v4-flash` with zero markdown artifacts, lists, or URLs.
+   - **Faithful grounding:** Stays inside the pilot card or supplied PDF pages; labels inferences as interpretations.
+   - **Sharp ending hook:** Ends with exactly one clear question that naturally triggers debate.
+   - **Clean barge-in handoff:** Interrupting mid-sentence drops queued audio immediately and anchors the very next debate turn to the interrupted passage.
+
+### V2 / Stretch Backlog (Not Doing Until Core Loop Ships)
+- **Full audiobook scrubbing / chapter library / background controls** — adds UI complexity before the core loop is proven.
+- **Two-voice "Author vs. Critic" narration** — doubles TTS credit burn and complicates speaker switching.
+- **Cross-book "Author vs. Author" arena** (using existing `connections` in `apps/api/src/books.ts`) — fun stretch demo once single-book narration + debate is rock-solid.
+- **Hindi / code-switched narration & debate (`en-IN` / `hi-IN`)** — validate English end-to-end first.
+- **Word-by-word synced PDF highlighting** — keep page/segment-level citations first while Rajesh stabilizes `selectPassages`.
+- **Narrated Journal audio recaps** — keep text recaps saved in `apps/web/src/journal.ts` first; add audio playback later if credits allow.
+
+---
+
 ## Day 1 Definition of Done
 
-- [ ] `.env` configured locally with `SARVAM_MODE=live` and personal `SARVAM_API_KEY` (not committed)
-- [ ] Confirmed **Live AI** badge and tested real `sarvam-105b-conversations` replies across 3 curated books + 1 uploaded PDF + 2 edge cases
-- [ ] Refined Socratic system prompt in `apps/api/src/debate.ts` and re-tested improvements live
-- [ ] Reviewed `apps/api/src/books.ts` theses and selected the #1 pilot book card to expand on Day 2
-- [ ] Shared Day 2 contract proposal + Sarvam credit usage + quality notes with Billi Billa & Rajesh
-- [ ] `npm run build` passes cleanly
+- [ ] `.env` configured locally with `SARVAM_MODE=live` and personal `SARVAM_API_KEY` (not committed) *(pending local `.env`)*
+- [ ] Confirmed **Live AI** badge and tested real `sarvam-105b-conversations` replies across 3 curated books + 1 uploaded PDF + 2 edge cases *(pending local `.env`)*
+- [x] Refined Socratic system prompt and testable seam in `apps/api/src/debate.ts` *(live re-test pending local `.env`)*
+- [x] Reviewed `apps/api/src/books.ts` theses and shipped **On Liberty** (`v1-day1`) as the #1 pilot book card
+- [x] Shared Day 2 contract proposal + `selectPassages` audit + quality notes in `docs/day1-debate-grounding-notes.md`
+- [x] Updated plan for Narration + Debate + Audio Digest with `/idea-refine` one-pager in `docs/ideas/narration-and-debate.md`
+- [x] `npm test` (20/20) and `npm run build` pass cleanly
+
+## Day 2 Definition of Done (Narration + Debate MVP)
+
+- [x] Narration / 60–90s audio digest prompt builder (`buildDigestPrompt`), `splitSpokenSegments`, `generateDigest` (with pilot-book caching), and `interruptedSegment` handoff shipped in `apps/api/src/debate.ts` with unit tests
+- [x] Additive Day 2 narration/barge-in handoff fields (`TurnMode`, `DigestRequest`, `DigestResponse`, `interruptedSegment`) added in `packages/shared/src/index.ts` *(coordinate `HealthResponse.voiceReady` flip with Billi Billa & Rajesh)*
+- [ ] Live end-to-end **Digest → Listen → Pause & Push Back** test completed on *On Liberty* + 1 uploaded PDF *(pending local `.env` + Rajesh's `/api/digest` / voice gateway route)*
+- [ ] Measured Sarvam TTS + LLM credit usage and confirmed digest caching strategy with Rajesh *(pending local `.env`)*
