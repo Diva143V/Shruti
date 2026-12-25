@@ -32,7 +32,7 @@ const samplePassages: SourcePassage[] = [
   },
 ];
 
-test("curated books catalog and On Liberty pilot card stay internally consistent", () => {
+test("curated books catalog and all three pilot cards stay internally consistent", () => {
   assert.equal(books.length, 24);
   const validIds = new Set(books.map((book) => book.id));
   const distinctGenres = new Set(books.map((book) => book.genre));

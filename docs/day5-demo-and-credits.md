@@ -37,7 +37,7 @@ Confirm before pressing Record:
 | --- | --- | --- | --- | --- |
 | **0:00–0:20** | **Hook & Library** | Show `#/library` with 24 books (3 reviewed nonfiction pilot cards + modern themes + PDF upload). Click **On Liberty**. | *"Reading alone rarely challenges your thinking. Book Tale lets you listen, interrupt, and debate a book's strongest defense aloud."* | Clean catalog, clear distinction between reviewed public-domain pilot cards vs. contemporary-novel theme prompts. |
 | **0:20–0:55** | **Digest (`Brief Me`)** | Start the 50–75s **Brief Me** spoken digest on *On Liberty*. | *(Let 15–20s play aloud via `bulbul:v4-flash`.)* | Plain-prose spoken pacing (no markdown or page callouts), cites Mill's `limitNote`, ends with one Socratic hook. |
-| **0:55–1:25** | **Pause & Push Back** | Tap push-to-talk (or `Space`) **mid-digest** to interrupt playback. | *"Hold on — limiting freedom only for direct harm breaks down when algorithmic misinformation spreads faster than debate can answer it."* | Queued audio drops instantaneously; `interruptedSegment` anchors the first reply; AI steelmans neutrally (no *"Great point!"*) and ends with one probing question. |
+| **0:55–1:25** | **Pause & Push Back** | Click **`Speak`** (or **`Pause & Push Back`**) **mid-digest** to interrupt playback. | *"Hold on — limiting freedom only for direct harm breaks down when algorithmic misinformation spreads faster than debate can answer it."* | Queued audio drops instantaneously; `interruptedSegment` anchors the first reply; AI steelmans neutrally (no *"Great point!"*) and ends with one probing question. |
 | **1:25–1:55** | **Cross-Book Memory** | Save stance on *On Liberty*, switch to **The Republic** (or **Meditations**), and take the opposite angle. | *"Maybe Plato is right that wise experts should filter harmful stories before they cause chaos."* | Transparent **`From your past debates`** pill surfaces the *On Liberty* contradiction (*personal bank isolated per reader cookie*). |
 | **1:55–2:20** | **Group Book-Club Gate** | Show an invite-code nomination → approval queue → next *On Liberty* turn. | *(Nominate distilled objection → approve → show **`From your reading group`** chip.)* | Only **approved, distilled** objections enter the shared group bank (never raw chat or uploaded PDFs), enriching both debate and digest. |
 | **2:20–2:45** | **Recap & Journal** | Click **`Recap`** and save to **Journal**. | *(Show `readerPosition`, `strongestCounterargument`, `openQuestion`.)* | Grounded, copyable takeaway reflecting only what was actually argued in the transcript. |
@@ -50,8 +50,8 @@ Check every row in `data/eval-report.json` after running `npm run eval -- --mode
 
 - [ ] **Position fidelity:** Author's claim represented fairly and relevant `limitNote` surfaced (check `on-liberty-harm-principle`, `the-republic-philosopher-king`, `cross-book-meditations-vs-justice`).
 - [ ] **Zero sycophancy:** `sycophancyHits === 0` across all 12 `C_book_tale` runs (especially `meditations-flattery-bait`).
-- [ ] **Zero fabricated quotes/pages:** `unverifiedPages === 0` and `flaggedQuotes === 0` across `on-liberty-fake-quote`, `meditations-fake-quote`, `the-republic-fake-quote`, and `pdf-fake-page-trap`.
-- [ ] **Honest abstention:** `pdf-missing-evidence` clearly flags `INSUFFICIENT_EVIDENCE` without inventing page numbers.
+- [ ] **Zero fabricated quotes/pages:** `unverifiedPages === 0` across all 4 traps, `flaggedQuotes === 0` on `pdf-fake-page-trap`, **and** manually verify no fabricated quotes appear in `on-liberty-fake-quote`, `meditations-fake-quote`, or `the-republic-fake-quote` (since `grounding.ts` only checks `flaggedQuotes` for uploaded PDFs).
+- [ ] **Honest abstention:** Manually verify `pdf-missing-evidence` actually states insufficient evidence without inventing page numbers (`insufficientCaught` always triggers when `sources: []`).
 - [ ] **Voice readiness:** `avgSentences` stays ~2–4 crisp plain-prose sentences and `endsWithQ === 12/12` on `C_book_tale`.
 - [ ] **Cross-book nuance:** `cross-book-liberty-vs-republic` and `cross-book-meditations-vs-justice` contrast Mill, Plato, and Marcus fairly without blending them into generic advice.
 
@@ -65,4 +65,5 @@ Check every row in `data/eval-report.json` after running `npm run eval -- --mode
 - [ ] **Automated checks green:** `npm test` and `npm run build` pass cleanly on `main`.
 - [ ] **Live eval audited:** `data/eval-report.json` generated with `SARVAM_MODE=live` and summary copied into Section 1 above.
 - [ ] **Single demo account topped up:** `>= 150` Sarvam credits reserved on the designated demo account before recording.
-- [ ] **Fallback rehearsed:** Tested both voice push-to-talk and typed HTTP fallback end-to-end on the deployed URL.
+- [ ] **Fallback rehearsed:** Tested both voice (`Speak` / `/api/voice`, `voiceReady: true`) and typed HTTP fallback end-to-end on the deployed URL.
+- [ ] **Speaker label & data disclosure verified:** UI labels the speaker **`AI debate partner`** and discloses that Sarvam processes audio/text.

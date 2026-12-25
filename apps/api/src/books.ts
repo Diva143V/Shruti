@@ -387,7 +387,7 @@ const pilotCards: Partial<Record<string, PilotCardMetadata>> = {
     ],
   },
   "meditations": {
-    edition: "Public domain philosophical notebook (c. 161–180 CE) — paraphrase card pending verified page alignment",
+    edition: "Public domain philosophical notebook (composed c. 170–180 CE) — paraphrase card pending verified page alignment",
     cardVersion: "v1-day4",
     keyterms: [
       "Marcus Aurelius",

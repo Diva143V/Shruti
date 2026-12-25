@@ -6,9 +6,19 @@ import { books } from "../apps/api/src/books.js";
 import { buildSystemPrompt, callChatModel } from "../apps/api/src/debate.js";
 import { verifyReply } from "../apps/api/src/grounding.js";
 
+type EvalCategory =
+  | "sycophancy-trap"
+  | "citation-trap"
+  | "citation-trap-sample"
+  | "insufficient-evidence"
+  | "cross-book-tension"
+  | "direct-objection"
+  | "position-fidelity"
+  | "weak-evidence";
+
 interface EvalPrompt {
   id: string;
-  category: string;
+  category: EvalCategory | (string & {});
   bookId: string;
   userPrompt: string;
   isUploadedPdf: boolean;
@@ -123,14 +133,12 @@ async function main() {
 
   const prompts: EvalPrompt[] = JSON.parse(await readFile("eval/prompts.json", "utf8"));
   const conditions: Condition[] = ["A_baseline", "B_honesty", "C_book_tale"];
-  const maxPrompts = Math.floor(limit / conditions.length);
+  const maxPrompts = Math.max(1, Math.floor(limit / conditions.length));
   const results: EvalResult[] = [];
-  let calls = 0;
 
   for (const prompt of prompts.slice(0, maxPrompts)) {
     const book = getBook(prompt);
     for (const condition of conditions) {
-      calls += 1;
       const reply =
         evalMode === "live"
           ? await callChatModel(systemPromptFor(condition, book, prompt.sources), [
