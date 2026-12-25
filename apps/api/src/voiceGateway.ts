@@ -11,6 +11,7 @@ import type {
   SpokenSegment,
   TurnMode,
   VoiceServerEvent,
+  VoiceSettings,
 } from "@book-tale/shared";
 import { books } from "./books.js";
 import type { AppConfig } from "./config.js";
@@ -25,6 +26,8 @@ import {
 import type { createMemoryWorkflow } from "./memoryWorkflow.js";
 import { getUpload, selectPassages } from "./uploads.js";
 import { fetchVisvarupaVerses } from "./visvarupa.js";
+import { DEFAULT_VOICE_SETTINGS, resolveVoiceSettings, voiceSettingsSchema } from "./voiceCatalog.js";
+import { hasSessionSarvamKey, resolveSarvamKey } from "./userKeys.js";
 
 const MAX_AUDIO_FRAME_BYTES = 16_000; // 500 ms of 16 kHz mono linear16 PCM
 const MAX_UTTERANCE_MS = 45_000;
@@ -56,6 +59,7 @@ const clientEventSchema = z.discriminatedUnion("type", [
     useMemory: z.boolean().optional(),
     messages: z.array(messageSchema).max(24).optional(),
     interruptedSegment: interruptedSegmentSchema.optional(),
+    voice: voiceSettingsSchema.optional(),
   }),
   z.object({
     type: z.literal("turn.end"),
@@ -70,6 +74,7 @@ const clientEventSchema = z.discriminatedUnion("type", [
     useMemory: z.boolean().optional(),
     messages: z.array(messageSchema).max(24).optional(),
     interruptedSegment: interruptedSegmentSchema.optional(),
+    voice: voiceSettingsSchema.optional(),
   }),
   z.object({
     type: z.literal("reply.stop"),
@@ -96,6 +101,7 @@ export interface SttHandlers {
 
 export interface TtsSynthesizeOptions {
   signal: AbortSignal;
+  voice?: VoiceSettings;
   onAudio(pcm24k: Buffer): void;
 }
 
@@ -201,6 +207,146 @@ function rejectUpgrade(socket: Duplex, status: number, text: string): void {
     // ignore broken pipe
   }
   socket.destroy();
+}
+
+export function chunkTextForPro(text: string, maxChars = 480): string[] {
+  const cleaned = text.replace(/\s+/g, " ").trim();
+  if (!cleaned) return [];
+  if (cleaned.length <= maxChars) return [cleaned];
+
+  const rawParts = cleaned.split(/(?<=[.!?])\s+(?=[A-Z0-9"“'‘<\[])/);
+  const sentences: string[] = [];
+  for (const part of rawParts) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const prev = sentences.at(-1);
+    if (prev) {
+      const prevWord = prev.match(/(?:^|\s)([A-Za-z]+)\.$/)?.[1] ?? "";
+      if (prevWord.length === 1 || ABBREVIATIONS.has(prevWord.toLowerCase())) {
+        sentences[sentences.length - 1] = `${prev} ${trimmed}`;
+        continue;
+      }
+    }
+    sentences.push(trimmed);
+  }
+
+  const pushLongSentence = (sentence: string, target: string[]) => {
+    let remaining = sentence.trim();
+    while (remaining.length > maxChars) {
+      const window = remaining.slice(0, maxChars + 1);
+      const lastSpace = window.lastIndexOf(" ");
+      const splitAt = lastSpace > Math.floor(maxChars * 0.4) ? lastSpace : maxChars;
+      const piece = remaining.slice(0, splitAt).trim();
+      if (piece) target.push(piece);
+      remaining = remaining.slice(splitAt).trim();
+    }
+    if (remaining) target.push(remaining);
+  };
+
+  const chunks: string[] = [];
+  let current = "";
+  for (const sentence of sentences) {
+    if (sentence.length > maxChars) {
+      if (current) {
+        chunks.push(current);
+        current = "";
+      }
+      pushLongSentence(sentence, chunks);
+      continue;
+    }
+    const candidate = current ? `${current} ${sentence}` : sentence;
+    if (candidate.length > maxChars) {
+      chunks.push(current);
+      current = sentence;
+    } else {
+      current = candidate;
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks;
+}
+
+export function stripWavHeaderIfPresent(audio: Buffer): Buffer {
+  // Defensively strip a RIFF...WAVE header so Web Audio never plays header bytes as a click.
+  if (
+    audio.length > 44 &&
+    audio.toString("ascii", 0, 4) === "RIFF" &&
+    audio.toString("ascii", 8, 12) === "WAVE"
+  ) {
+    let offset = 12;
+    while (offset + 8 <= audio.length) {
+      const chunkId = audio.toString("ascii", offset, offset + 4);
+      const chunkSize = audio.readUInt32LE(offset + 4);
+      offset += 8;
+      if (chunkId === "data") {
+        return audio.subarray(offset);
+      }
+      offset += chunkSize + (chunkSize % 2);
+    }
+    return audio.subarray(44);
+  }
+  return audio;
+}
+
+async function synthesizeV4ProRest(
+  text: string,
+  apiKey: string,
+  voice: VoiceSettings,
+  options: TtsSynthesizeOptions
+): Promise<void> {
+  const chunks = chunkTextForPro(text, 480);
+  const aggregateDeadline = AbortSignal.timeout(120_000);
+  for (const chunk of chunks) {
+    options.signal.throwIfAborted();
+    aggregateDeadline.throwIfAborted();
+    const timeoutSignal = AbortSignal.timeout(90_000);
+    const signal = AbortSignal.any([timeoutSignal, aggregateDeadline, options.signal]);
+    const response = await fetch("https://api.sarvam.ai/text-to-speech", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "api-subscription-key": apiKey,
+      },
+      signal,
+      body: JSON.stringify({
+        text: chunk,
+        language_code: voice.languageCode,
+        model: "bulbul:v4-pro",
+        speaker: voice.speaker,
+        pace: voice.pace,
+        pitch: voice.pitch,
+        loudness: voice.loudness,
+        output_audio_codec: "linear16",
+        speech_sample_rate: 24000,
+      }),
+    });
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        throw new Error(
+          "TTS_CONFIG_ERROR: Sarvam rejected this API key for Bulbul v4 Pro. Check your key in Voice settings."
+        );
+      }
+      if (response.status === 422) {
+        throw new Error(
+          "TTS_CONFIG_ERROR: Bulbul v4 Pro is not enabled on this Sarvam account yet (422). Switch to Bulbul v4 Flash or request Pro access."
+        );
+      }
+      if (response.status === 400) {
+        throw new Error(
+          "TTS_CONFIG_ERROR: Bulbul v4 Pro rejected this voice, language, or text (400). Try another v4 speaker."
+        );
+      }
+      throw new Error(`Bulbul v4 Pro REST failed (${response.status})`);
+    }
+    const data = (await response.json()) as { audios?: unknown[] };
+    const b64 = data.audios?.[0];
+    if (typeof b64 !== "string" || !b64.trim()) {
+      throw new Error("Bulbul v4 Pro returned empty audio.");
+    }
+    if (!options.signal.aborted) {
+      options.onAudio(stripWavHeaderIfPresent(Buffer.from(b64, "base64")));
+    }
+  }
 }
 
 function createSarvamProviders(): VoiceProviders {
@@ -385,8 +531,12 @@ function createSarvamProviders(): VoiceProviders {
     synthesizeSegment(text, apiKey, options) {
       const cleaned = text.trim();
       if (!cleaned || options.signal.aborted) return Promise.resolve();
+      const voice = resolveVoiceSettings(options.voice);
+      if (voice.ttsModel === "bulbul:v4-pro") {
+        return synthesizeV4ProRest(cleaned, apiKey, voice, options);
+      }
       const endpoint =
-        "wss://api.sarvam.ai/text-to-speech/ws?model=bulbul:v4-flash&send_completion_event=true";
+        `wss://api.sarvam.ai/text-to-speech/ws?model=${encodeURIComponent(voice.ttsModel)}&send_completion_event=true`;
 
       return new Promise<void>((resolve, reject) => {
         const ws = openSarvamWebSocket(endpoint, apiKey);
@@ -428,8 +578,12 @@ function createSarvamProviders(): VoiceProviders {
             JSON.stringify({
               type: "config",
               data: {
-                language_code: "en-IN",
-                speaker: "sanchita_en_companion",
+                language_code: voice.languageCode,
+                speaker: voice.speaker,
+                pace: voice.pace,
+                pitch: voice.pitch,
+                loudness: voice.loudness,
+                temperature: voice.temperature,
                 output_audio_codec: "linear16",
                 speech_sample_rate: 24000,
               },
@@ -454,7 +608,25 @@ function createSarvamProviders(): VoiceProviders {
               : undefined;
 
           if (type === "error") {
-            finish(new Error("Bulbul TTS returned an error"));
+            const rawMsg =
+              typeof data?.message === "string"
+                ? data.message
+                : typeof parsed.message === "string"
+                  ? parsed.message
+                  : "";
+            const isLikelyConfig = /speaker|voice|language|model|invalid|unsupported|access|permission/i.test(
+              rawMsg
+            );
+            if (isLikelyConfig) {
+              const safeMsg = rawMsg.replace(/\s+/g, " ").trim().slice(0, 140);
+              finish(
+                new Error(
+                  `TTS_CONFIG_ERROR: ${safeMsg || "Voice settings were rejected by Bulbul TTS."}`
+                )
+              );
+            } else {
+              finish(new Error("Bulbul TTS returned an error"));
+            }
             return;
           }
           if (type === "audio" && typeof data?.audio === "string") {
@@ -535,6 +707,7 @@ interface TurnContext {
   useMemory?: boolean;
   messages: Message[];
   interruptedSegment?: SpokenSegment;
+  voice: VoiceSettings;
 }
 
 export function attachVoiceGateway(
@@ -688,6 +861,7 @@ export function attachVoiceGateway(
       stopActiveReply(false);
       const replyId = randomUUID();
       const abort = new AbortController();
+      let failedWithTtsError = false;
       activeReplyId = replyId;
       activeReplyAbort = abort;
       sendEvent({ type: "session.state", state: "responding" });
@@ -700,6 +874,12 @@ export function attachVoiceGateway(
         let assembledText = "";
         let grounding: CitationCheck | undefined;
 
+        const activeApiKey = resolveSarvamKey(owner, config.sarvamApiKey);
+        if (config.sarvamMode === "live" && !activeApiKey) {
+          throw new Error(
+            "TTS_CONFIG_ERROR: Add a Sarvam API key in Voice settings or .env to use live voice."
+          );
+        }
         if (ctx.mode === "digest") {
           const useGroup = Boolean(
             ctx.groupCode && book.source === "sample" && config.hindsightMode !== "off"
@@ -714,6 +894,8 @@ export function attachVoiceGateway(
             mode: config.sarvamMode,
             groupKey,
             groupRevision,
+            apiKey: activeApiKey,
+            skipCache: hasSessionSarvamKey(owner),
             resolveGroupTensions: useGroup
               ? () => workflow.groupTensions(ctx.groupCode!, book.id, abort.signal)
               : undefined,
@@ -726,8 +908,9 @@ export function attachVoiceGateway(
           for (const segment of digest.segments) {
             if (!isCurrent()) return;
             sendEvent({ type: "reply.segment", replyId, segment });
-            await providers.synthesizeSegment(segment.text, config.sarvamApiKey, {
+            await providers.synthesizeSegment(segment.text, activeApiKey, {
               signal: abort.signal,
+              voice: ctx.voice,
               onAudio: (pcm) => {
                 if (isCurrent()) sendBinary(pcm);
               },
@@ -770,6 +953,7 @@ export function attachVoiceGateway(
 
           let sentenceBuf = "";
           let segIndex = 0;
+          let ttsError: unknown = null;
           let ttsQueue = Promise.resolve();
 
           const enqueueSegment = (segmentText: string) => {
@@ -781,18 +965,27 @@ export function attachVoiceGateway(
               text: clean,
               ...(defaultEvidenceIds ? { evidenceIds: defaultEvidenceIds } : {}),
             };
-            ttsQueue = ttsQueue.then(async () => {
-              if (!isCurrent()) return;
-              sendEvent({ type: "reply.segment", replyId, segment });
-              await providers.synthesizeSegment(segment.text, config.sarvamApiKey, {
-                signal: abort.signal,
-                onAudio: (pcm) => {
-                  if (isCurrent()) sendBinary(pcm);
-                },
+            ttsQueue = ttsQueue
+              .then(async () => {
+                if (!isCurrent()) return;
+                sendEvent({ type: "reply.segment", replyId, segment });
+                await providers.synthesizeSegment(segment.text, activeApiKey, {
+                  signal: abort.signal,
+                  voice: ctx.voice,
+                  onAudio: (pcm) => {
+                    if (isCurrent()) sendBinary(pcm);
+                  },
+                });
+                if (!isCurrent()) return;
+                sendEvent({ type: "reply.segment_end", replyId, segmentId: segment.segmentId });
+              })
+              .catch((err) => {
+                if (!ttsError) {
+                  ttsError = err;
+                  failedWithTtsError = true;
+                  abort.abort();
+                }
               });
-              if (!isCurrent()) return;
-              sendEvent({ type: "reply.segment_end", replyId, segmentId: segment.segmentId });
-            });
           };
 
           await providers.streamChat(
@@ -800,7 +993,7 @@ export function attachVoiceGateway(
               systemPrompt,
               messages: nextMessages,
               signal: abort.signal,
-              apiKey: config.sarvamApiKey,
+              apiKey: activeApiKey,
             },
             (delta) => {
               if (!isCurrent()) return;
@@ -813,8 +1006,12 @@ export function attachVoiceGateway(
                 extracted = extractCompleteSentence(sentenceBuf);
               }
             }
-          );
+          ).catch((err) => {
+            if (ttsError) return;
+            throw err;
+          });
 
+          if (ttsError) throw ttsError;
           if (!isCurrent()) return;
           if (sentenceBuf.trim()) {
             const tailSegments = splitSpokenSegments(sentenceBuf, defaultEvidenceIds);
@@ -822,6 +1019,7 @@ export function attachVoiceGateway(
           }
 
           await ttsQueue;
+          if (ttsError) throw ttsError;
           if (!isCurrent()) return;
           grounding = verifyReply(assembledText, sources, book.source === "upload");
         }
@@ -837,14 +1035,22 @@ export function attachVoiceGateway(
         });
         sendEvent({ type: "session.state", state: "ready" });
       } catch (error) {
-        if (abort.signal.aborted || activeReplyId !== replyId) return;
+        if (activeReplyId !== replyId) return;
+        const isConfigError =
+          error instanceof Error && error.message.startsWith("TTS_CONFIG_ERROR:");
+        if (abort.signal.aborted && !isConfigError && !failedWithTtsError) return;
         logMemoryError("voice-reply", error);
         activeReplyId = null;
         activeReplyAbort = null;
+        const configDetail = isConfigError
+          ? error.message.slice("TTS_CONFIG_ERROR:".length).trim()
+          : "";
         sendEvent({
           type: "error",
-          code: "REPLY_ERROR",
-          message: "Unable to complete spoken reply. You can retry or keep typing.",
+          code: isConfigError ? "TTS_CONFIG_ERROR" : "REPLY_ERROR",
+          message: isConfigError
+            ? configDetail || "Voice model or speaker rejected by Sarvam. Check your Voice settings and try again."
+            : "Unable to complete spoken reply. You can retry or keep typing.",
           replyId,
         });
         sendEvent({ type: "session.state", state: "ready" });
@@ -904,6 +1110,9 @@ export function attachVoiceGateway(
         if (activeReplyId) stopActiveReply(true);
         clearTurn();
 
+        const resolvedVoice = event.voice
+          ? resolveVoiceSettings(event.voice)
+          : { ...DEFAULT_VOICE_SETTINGS };
         const ctx: TurnContext = {
           turnId: event.turnId,
           mode: event.mode ?? "debate",
@@ -911,6 +1120,7 @@ export function attachVoiceGateway(
           useMemory: event.useMemory,
           messages: event.messages ?? [],
           interruptedSegment: event.interruptedSegment,
+          voice: resolvedVoice,
         };
         activeTurn = ctx;
         turnEndSent = false;
@@ -918,9 +1128,9 @@ export function attachVoiceGateway(
 
         activeStt = providers.openStt(
           {
-            languageCode: event.language ?? "en-IN",
+            languageCode: event.voice?.languageCode ?? event.language ?? resolvedVoice.languageCode,
             keyterms: defaultKeyterms(book),
-            apiKey: config.sarvamApiKey,
+            apiKey: resolveSarvamKey(owner, config.sarvamApiKey),
           },
           {
             onPartial(text) {
@@ -987,6 +1197,7 @@ export function attachVoiceGateway(
           useMemory: event.useMemory,
           messages: event.messages ?? [],
           interruptedSegment: event.interruptedSegment,
+          voice: event.voice ? resolveVoiceSettings(event.voice) : { ...DEFAULT_VOICE_SETTINGS },
         };
         sendEvent({ type: "transcript.final", turnId: ctx.turnId, text: event.text });
         void runReply(ctx, event.text);

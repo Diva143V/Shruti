@@ -16,6 +16,7 @@ import {
   GitFork,
   Headphones,
   Info,
+  KeyRound,
   Loader2,
   Mic,
   MicOff,
@@ -24,10 +25,12 @@ import {
   RotateCcw,
   Share2,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Square,
   UserRound,
   Users,
+  Volume2,
   X,
 } from "lucide-react";
 import type {
@@ -42,20 +45,32 @@ import type {
   Message,
   ReaderMemory,
   RecapResponse,
+  SarvamKeyStatus,
   SourcePassage,
   SpokenSegment,
+  TtsModel,
+  VoiceLanguageCode,
+  VoiceOptionsResponse,
   VoiceSessionState,
+  VoiceSettings,
 } from "@book-tale/shared";
 import {
+  FALLBACK_VOICE_SETTINGS,
+  clearSarvamKey,
+  getSarvamKeyStatus,
+  getVoiceOptions,
   nominateGroupMemory,
   postDigest,
   postRecap,
   readStoredGroupCode,
   readStoredUseMemory,
+  readStoredVoiceSettings,
   request,
   retainMemory,
+  saveSarvamKey,
   writeStoredGroupCode,
   writeStoredUseMemory,
+  writeStoredVoiceSettings,
 } from "../api";
 import { createVoiceClient, type VoiceClient } from "../voice";
 import { BookCover } from "./BookCover";
@@ -169,6 +184,18 @@ export function Debate({
   const [partialCaption, setPartialCaption] = useState("");
   const [micBlocked, setMicBlocked] = useState(false);
   const [voiceStreamText, setVoiceStreamText] = useState("");
+  const [voiceOptions, setVoiceOptions] = useState<VoiceOptionsResponse | null>(null);
+  const [voiceSettings, setVoiceSettings] = useState<VoiceSettings>(() => readStoredVoiceSettings());
+  const [voicePanelOpen, setVoicePanelOpen] = useState(false);
+  const [voiceFineTuneOpen, setVoiceFineTuneOpen] = useState(false);
+  const [customSpeakerMode, setCustomSpeakerMode] = useState(false);
+  const [customSpeakerDraft, setCustomSpeakerDraft] = useState(() => readStoredVoiceSettings().speaker);
+  const [sarvamKeyStatus, setSarvamKeyStatus] = useState<SarvamKeyStatus | null>(null);
+  const [sarvamKeyDraft, setSarvamKeyDraft] = useState("");
+  const [sarvamKeyBusy, setSarvamKeyBusy] = useState(false);
+  const [sarvamKeyMsg, setSarvamKeyMsg] = useState("");
+  const [sarvamKeyErr, setSarvamKeyErr] = useState("");
+  const keyMutatedRef = useRef(false);
 
   const controller = useRef<AbortController | null>(null);
   const digestController = useRef<AbortController | null>(null);
@@ -278,6 +305,93 @@ export function Debate({
       voiceClientRef.current = null;
     };
   }, [book.id]);
+
+  useEffect(() => {
+    const abort = new AbortController();
+    void getVoiceOptions(abort.signal)
+      .then((catalog) => {
+        setVoiceOptions(catalog);
+        const activeModel = catalog.models.find((m) => m.id === voiceSettings.ttsModel);
+        if (
+          activeModel &&
+          activeModel.supportsCustomSpeaker &&
+          !activeModel.speakers.some((s) => s.id === voiceSettings.speaker)
+        ) {
+          setCustomSpeakerMode(true);
+        }
+      })
+      .catch(() => {
+        // Keep safe local fallback settings when offline.
+      });
+    void getSarvamKeyStatus(abort.signal)
+      .then((status) => {
+        if (!keyMutatedRef.current) setSarvamKeyStatus(status);
+      })
+      .catch(() => {
+        // Ignore if unavailable.
+      });
+    return () => abort.abort();
+  }, []);
+
+  const handleSaveSarvamKey = async () => {
+    const trimmed = sarvamKeyDraft.trim();
+    if (!trimmed) return;
+    keyMutatedRef.current = true;
+    setSarvamKeyBusy(true);
+    setSarvamKeyErr("");
+    setSarvamKeyMsg("");
+    try {
+      const next = await saveSarvamKey(trimmed);
+      setSarvamKeyStatus(next);
+      setSarvamKeyDraft("");
+      setSarvamKeyMsg(`Saved for this session (${next.masked ?? "active"}).`);
+    } catch (err) {
+      setSarvamKeyErr(err instanceof Error ? err.message : "Could not save API key.");
+    } finally {
+      setSarvamKeyBusy(false);
+    }
+  };
+
+  const handleClearSarvamKey = async () => {
+    keyMutatedRef.current = true;
+    setSarvamKeyBusy(true);
+    setSarvamKeyErr("");
+    setSarvamKeyMsg("");
+    try {
+      const next = await clearSarvamKey();
+      setSarvamKeyStatus(next);
+      setSarvamKeyMsg(
+        next.source === "env" ? "Cleared session key (using server .env key)." : "Cleared session key."
+      );
+    } catch (err) {
+      setSarvamKeyErr(err instanceof Error ? err.message : "Could not clear API key.");
+    } finally {
+      setSarvamKeyBusy(false);
+    }
+  };
+
+  const updateVoiceSettings = (patch: Partial<VoiceSettings>) => {
+    setVoiceSettings((prev) => {
+      const next = { ...prev, ...patch };
+      writeStoredVoiceSettings(next);
+      return next;
+    });
+  };
+
+  const handleVoiceModelChange = (nextModelId: TtsModel) => {
+    const model = voiceOptions?.models.find((m) => m.id === nextModelId);
+    const defaultSpeaker =
+      model?.defaultSpeaker ?? (nextModelId === "bulbul:v3" ? "shubh" : "sanchita_en_companion");
+    setCustomSpeakerMode(false);
+    updateVoiceSettings({ ttsModel: nextModelId, speaker: defaultSpeaker });
+  };
+
+  const handleResetVoiceSettings = () => {
+    const defaults = voiceOptions?.defaults ?? FALLBACK_VOICE_SETTINGS;
+    setCustomSpeakerMode(false);
+    setVoiceSettings({ ...defaults });
+    writeStoredVoiceSettings(defaults);
+  };
 
   useEffect(() => {
     return () => {
@@ -411,6 +525,7 @@ export function Debate({
         groupCode: validGroupCode,
         messages: messagesRef.current.map(({ role, content }) => ({ role, content })),
         interruptedSegment,
+        voice: voiceSettings,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Unable to start microphone.";
@@ -460,6 +575,7 @@ export function Debate({
       await client.startDigest({
         groupCode: validGroupCode,
         useMemory: memoryEnabled ? useMemory : false,
+        voice: voiceSettings,
       });
     } catch (err) {
       pendingVoiceModeRef.current = "debate";
@@ -747,6 +863,276 @@ export function Debate({
                 )}
               </div>
             )}
+          </div>
+        )}
+
+        {health?.voiceReady && (
+          <div className="sidebar-memory-box">
+            <button
+              type="button"
+              className="memory-accordion-toggle"
+              aria-expanded={voicePanelOpen}
+              onClick={() => setVoicePanelOpen((prev) => !prev)}
+            >
+              <span className="memory-accordion-label">
+                <Volume2 size={13} /> Voice settings
+              </span>
+              {voicePanelOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            </button>
+            {voicePanelOpen && (() => {
+              const models = voiceOptions?.models ?? [
+                {
+                  id: "bulbul:v4-flash" as const,
+                  label: "Bulbul v4 Flash (200+ personas)",
+                  defaultSpeaker: "sanchita_en_companion",
+                  supportsCustomSpeaker: true,
+                  speakers: [
+                    { id: "sanchita_en_companion", label: "Sanchita — Companion (EN)" },
+                    { id: "simran_en_customer", label: "Simran — Customer (EN)" },
+                    { id: "simran_enhi_customer", label: "Simran — Customer (EN/HI)" },
+                    { id: "shubh_enhi_ads", label: "Shubh — Ads (EN/HI)" },
+                  ],
+                },
+              ];
+              const languages = voiceOptions?.languages ?? [
+                { code: "en-IN" as const, label: "English (India)" },
+                { code: "hi-IN" as const, label: "Hindi" },
+              ];
+              const ranges = voiceOptions?.ranges ?? {
+                pace: { min: 0.5, max: 2.0, step: 0.05 },
+                pitch: { min: -0.5, max: 0.5, step: 0.05 },
+                loudness: { min: 0.1, max: 2.5, step: 0.1 },
+                temperature: { min: 0.01, max: 1.0, step: 0.05 },
+              };
+              const activeModel = models.find((m) => m.id === voiceSettings.ttsModel) ?? models[0];
+              return (
+                <div className="memory-controls voice-controls">
+                  <div className="group-code-field voice-select-field">
+                    <label htmlFor="voice-model-select">Model</label>
+                    <select
+                      id="voice-model-select"
+                      value={voiceSettings.ttsModel}
+                      onChange={(event) => handleVoiceModelChange(event.target.value as TtsModel)}
+                    >
+                      {models.map((model) => (
+                        <option key={model.id} value={model.id}>
+                          {model.label}
+                        </option>
+                      ))}
+                    </select>
+                    {activeModel.transportNote && <small>{activeModel.transportNote}</small>}
+                  </div>
+
+                  <div className="group-code-field voice-select-field">
+                    <label htmlFor="voice-speaker-select">Speaker / persona</label>
+                    <select
+                      id="voice-speaker-select"
+                      value={customSpeakerMode ? "__custom__" : voiceSettings.speaker}
+                      onChange={(event) => {
+                        if (event.target.value === "__custom__") {
+                          setCustomSpeakerDraft(voiceSettings.speaker);
+                          setCustomSpeakerMode(true);
+                          return;
+                        }
+                        setCustomSpeakerMode(false);
+                        setCustomSpeakerDraft(event.target.value);
+                        updateVoiceSettings({ speaker: event.target.value });
+                      }}
+                    >
+                      {activeModel.speakers.map((speaker) => (
+                        <option key={speaker.id} value={speaker.id}>
+                          {speaker.label}
+                        </option>
+                      ))}
+                      {activeModel.supportsCustomSpeaker && (
+                        <option value="__custom__">Custom persona ID…</option>
+                      )}
+                    </select>
+                    {activeModel.supportsCustomSpeaker && customSpeakerMode && (
+                      <input
+                        id="voice-custom-speaker"
+                        aria-label="Custom speaker persona ID"
+                        type="text"
+                        maxLength={64}
+                        placeholder="e.g. sanchita_en_companion"
+                        value={customSpeakerDraft}
+                        onChange={(event) => {
+                          const sanitized = event.target.value
+                            .toLowerCase()
+                            .replace(/[^a-z0-9_]/g, "");
+                          setCustomSpeakerDraft(sanitized);
+                          if (sanitized.length >= 2) {
+                            updateVoiceSettings({ speaker: sanitized });
+                          }
+                        }}
+                      />
+                    )}
+                  </div>
+
+                  <div className="group-code-field voice-select-field">
+                    <label htmlFor="voice-language-select">Language (STT &amp; TTS)</label>
+                    <select
+                      id="voice-language-select"
+                      value={voiceSettings.languageCode}
+                      onChange={(event) =>
+                        updateVoiceSettings({
+                          languageCode: event.target.value as VoiceLanguageCode,
+                        })
+                      }
+                    >
+                      {languages.map((lang) => (
+                        <option key={lang.code} value={lang.code}>
+                          {lang.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="voice-finetune-toggle"
+                    aria-expanded={voiceFineTuneOpen}
+                    onClick={() => setVoiceFineTuneOpen((prev) => !prev)}
+                  >
+                    <span>
+                      <SlidersHorizontal size={12} /> Fine-tune
+                    </span>
+                    {voiceFineTuneOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                  </button>
+
+                  {voiceFineTuneOpen && (
+                    <div className="voice-sliders">
+                      <label className="voice-slider-row">
+                        <span>Pace</span>
+                        <strong>{voiceSettings.pace.toFixed(2)}×</strong>
+                        <input
+                          type="range"
+                          min={ranges.pace.min}
+                          max={ranges.pace.max}
+                          step={ranges.pace.step}
+                          value={voiceSettings.pace}
+                          onChange={(event) =>
+                            updateVoiceSettings({ pace: Number(event.target.value) })
+                          }
+                        />
+                      </label>
+                      <label className="voice-slider-row">
+                        <span>Pitch</span>
+                        <strong>{voiceSettings.pitch.toFixed(2)}</strong>
+                        <input
+                          type="range"
+                          min={ranges.pitch.min}
+                          max={ranges.pitch.max}
+                          step={ranges.pitch.step}
+                          value={voiceSettings.pitch}
+                          onChange={(event) =>
+                            updateVoiceSettings({ pitch: Number(event.target.value) })
+                          }
+                        />
+                      </label>
+                      <label className="voice-slider-row">
+                        <span>Loudness</span>
+                        <strong>{voiceSettings.loudness.toFixed(1)}</strong>
+                        <input
+                          type="range"
+                          min={ranges.loudness.min}
+                          max={ranges.loudness.max}
+                          step={ranges.loudness.step}
+                          value={voiceSettings.loudness}
+                          onChange={(event) =>
+                            updateVoiceSettings({ loudness: Number(event.target.value) })
+                          }
+                        />
+                      </label>
+                      {activeModel.supportsTemperature !== false && (
+                        <label className="voice-slider-row">
+                          <span>Expressiveness</span>
+                          <strong>{voiceSettings.temperature.toFixed(2)}</strong>
+                          <input
+                            type="range"
+                            min={ranges.temperature.min}
+                            max={ranges.temperature.max}
+                            step={ranges.temperature.step}
+                            value={voiceSettings.temperature}
+                            onChange={(event) =>
+                              updateVoiceSettings({ temperature: Number(event.target.value) })
+                            }
+                          />
+                        </label>
+                      )}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    className="voice-reset-btn"
+                    onClick={handleResetVoiceSettings}
+                  >
+                    <RotateCcw size={12} /> Reset defaults
+                  </button>
+
+                  <form
+                    className="group-code-field sarvam-key-section"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void handleSaveSarvamKey();
+                    }}
+                  >
+                    <label htmlFor="sarvam-key-input">
+                      <KeyRound size={12} /> Sarvam API key
+                    </label>
+                    <small>
+                      {activeMode === "demo"
+                        ? "Server is in demo mode — session keys are stored, but live Sarvam calls require SARVAM_MODE=live."
+                        : sarvamKeyStatus?.source === "session"
+                          ? `Using session key (${sarvamKeyStatus.masked ?? "active"}).`
+                          : sarvamKeyStatus?.source === "env"
+                            ? "Using server .env key."
+                            : "No key configured — add your own for this session."}
+                    </small>
+                    <div className="sarvam-key-row">
+                      <input
+                        id="sarvam-key-input"
+                        type="password"
+                        autoComplete="off"
+                        placeholder="sk_…"
+                        value={sarvamKeyDraft}
+                        disabled={sarvamKeyBusy}
+                        onChange={(event) => setSarvamKeyDraft(event.target.value)}
+                      />
+                      <button
+                        type="submit"
+                        className="voice-key-btn"
+                        disabled={sarvamKeyBusy || !sarvamKeyDraft.trim()}
+                      >
+                        Save
+                      </button>
+                    </div>
+                    {sarvamKeyStatus?.source === "session" && (
+                      <button
+                        type="button"
+                        className="voice-reset-btn"
+                        disabled={sarvamKeyBusy}
+                        onClick={() => void handleClearSarvamKey()}
+                      >
+                        Clear session key
+                      </button>
+                    )}
+                    {sarvamKeyMsg && (
+                      <small className="sarvam-key-ok" role="status">
+                        {sarvamKeyMsg}
+                      </small>
+                    )}
+                    {sarvamKeyErr && (
+                      <small className="sarvam-key-err" role="alert">
+                        {sarvamKeyErr}
+                      </small>
+                    )}
+                    <small>Held in server memory for your session only — never logged or saved to disk.</small>
+                  </form>
+                </div>
+              );
+            })()}
           </div>
         )}
 

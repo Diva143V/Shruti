@@ -9,6 +9,9 @@ import type {
   MemoryRetainRequest,
   RecapRequest,
   RecapResponse,
+  SarvamKeyStatus,
+  VoiceOptionsResponse,
+  VoiceSettings,
 } from "@book-tale/shared";
 
 export class ApiError extends Error {
@@ -41,6 +44,94 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 const GROUP_CODE_KEY = "book-tale.group-code.v1";
 const USE_MEMORY_KEY = "book-tale.use-memory.v1";
+const VOICE_SETTINGS_KEY = "book-tale.voice-settings.v1";
+
+export const FALLBACK_VOICE_SETTINGS: VoiceSettings = {
+  ttsModel: "bulbul:v4-flash",
+  speaker: "sanchita_en_companion",
+  languageCode: "en-IN",
+  pace: 1.0,
+  pitch: 0.0,
+  loudness: 1.0,
+  temperature: 0.6,
+};
+
+const VALID_TTS_MODELS = new Set(["bulbul:v4-flash", "bulbul:v4-pro", "bulbul:v3"]);
+const VALID_LANG_CODES = new Set([
+  "en-IN", "hi-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN",
+  "mr-IN", "od-IN", "pa-IN", "ta-IN", "te-IN",
+]);
+const SAFE_SPEAKER_RE = /^[a-z0-9_]{2,64}$/;
+
+function clampFinite(value: unknown, fallback: number, min: number, max: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, value));
+}
+
+export function readStoredVoiceSettings(): VoiceSettings {
+  try {
+    const raw = window.localStorage.getItem(VOICE_SETTINGS_KEY);
+    if (!raw) return { ...FALLBACK_VOICE_SETTINGS };
+    const parsed = JSON.parse(raw) as Partial<VoiceSettings>;
+    const ttsModel =
+      typeof parsed.ttsModel === "string" && VALID_TTS_MODELS.has(parsed.ttsModel)
+        ? (parsed.ttsModel as VoiceSettings["ttsModel"])
+        : FALLBACK_VOICE_SETTINGS.ttsModel;
+    const defaultSpeaker =
+      ttsModel === "bulbul:v4-pro"
+        ? "aparna_en_companion"
+        : ttsModel === "bulbul:v3"
+          ? "shubh"
+          : FALLBACK_VOICE_SETTINGS.speaker;
+    const speaker =
+      typeof parsed.speaker === "string" && SAFE_SPEAKER_RE.test(parsed.speaker.trim())
+        ? parsed.speaker.trim()
+        : defaultSpeaker;
+    const languageCode =
+      typeof parsed.languageCode === "string" && VALID_LANG_CODES.has(parsed.languageCode)
+        ? (parsed.languageCode as VoiceSettings["languageCode"])
+        : FALLBACK_VOICE_SETTINGS.languageCode;
+    return {
+      ttsModel,
+      speaker,
+      languageCode,
+      pace: clampFinite(parsed.pace, FALLBACK_VOICE_SETTINGS.pace, 0.5, 2.0),
+      pitch: clampFinite(parsed.pitch, FALLBACK_VOICE_SETTINGS.pitch, -0.5, 0.5),
+      loudness: clampFinite(parsed.loudness, FALLBACK_VOICE_SETTINGS.loudness, 0.1, 2.5),
+      temperature: clampFinite(parsed.temperature, FALLBACK_VOICE_SETTINGS.temperature, 0.01, 1.0),
+    };
+  } catch {
+    return { ...FALLBACK_VOICE_SETTINGS };
+  }
+}
+
+export function writeStoredVoiceSettings(settings: VoiceSettings): void {
+  try {
+    window.localStorage.setItem(VOICE_SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export function getVoiceOptions(signal?: AbortSignal) {
+  return request<VoiceOptionsResponse>("/api/voice/options", { signal });
+}
+
+export function getSarvamKeyStatus(signal?: AbortSignal) {
+  return request<SarvamKeyStatus>("/api/settings/sarvam-key", { signal });
+}
+
+export function saveSarvamKey(apiKey: string) {
+  return request<SarvamKeyStatus>("/api/settings/sarvam-key", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ apiKey }),
+  });
+}
+
+export function clearSarvamKey() {
+  return request<SarvamKeyStatus>("/api/settings/sarvam-key", { method: "DELETE" });
+}
 
 export function readStoredGroupCode(): string {
   try {

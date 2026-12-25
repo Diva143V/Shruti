@@ -6,6 +6,7 @@ import type {
   VoiceClientEvent,
   VoiceServerEvent,
   VoiceSessionState,
+  VoiceSettings,
 } from "@book-tale/shared";
 
 export interface VoiceTurnContext {
@@ -14,6 +15,7 @@ export interface VoiceTurnContext {
   useMemory?: boolean;
   messages?: Message[];
   interruptedSegment?: SpokenSegment;
+  voice?: VoiceSettings;
 }
 
 export interface VoiceClientCallbacks {
@@ -308,12 +310,13 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
         sendJson(socket, {
           type: "turn.start",
           turnId,
-          language: "en-IN",
+          language: context.voice?.languageCode ?? "en-IN",
           mode: context.mode ?? "debate",
           ...(context.groupCode ? { groupCode: context.groupCode } : {}),
           ...(context.useMemory !== undefined ? { useMemory: context.useMemory } : {}),
           ...(context.messages ? { messages: context.messages } : {}),
           ...(context.interruptedSegment ? { interruptedSegment: context.interruptedSegment } : {}),
+          ...(context.voice ? { voice: context.voice } : {}),
         });
 
         node.port.onmessage = (event) => {
@@ -357,6 +360,7 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
         mode: "digest",
         ...(context.groupCode ? { groupCode: context.groupCode } : {}),
         ...(context.useMemory !== undefined ? { useMemory: context.useMemory } : {}),
+        ...(context.voice ? { voice: context.voice } : {}),
       });
     },
 
