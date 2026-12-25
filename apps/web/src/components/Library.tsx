@@ -27,6 +27,14 @@ const PREFERRED_GENRE_ORDER = [
 ];
 const PAGE_SIZE = 24;
 
+type LibraryTab = "modern" | "ai" | "upload";
+
+function bookMatchesTab(book: Book, tab: LibraryTab): boolean {
+  if (tab === "upload") return book.source === "upload";
+  if (tab === "ai") return book.source === "sample" && book.coverIndex !== undefined;
+  return book.source === "sample" && book.coverIndex === undefined;
+}
+
 export function Library({
   books,
   onUploaded,
@@ -38,7 +46,7 @@ export function Library({
   onDeleted: (book: Book) => Promise<void>;
   onStart: (book: Book) => void;
 }) {
-  const [tab, setTab] = useState<"sample" | "upload">("sample");
+  const [tab, setTab] = useState<LibraryTab>("modern");
   const [query, setQuery] = useState("");
   const [genre, setGenre] = useState<string>("All books");
   const [sort, setSort] = useState<"featured" | "title" | "author">("featured");
@@ -53,17 +61,21 @@ export function Library({
   const uploadLock = useRef(false);
   const dragDepth = useRef(0);
 
-  const sampleCount = useMemo(
-    () => books.filter((b) => b.source === "sample").length,
+  const modernCount = useMemo(
+    () => books.filter((b) => bookMatchesTab(b, "modern")).length,
+    [books]
+  );
+  const aiCount = useMemo(
+    () => books.filter((b) => bookMatchesTab(b, "ai")).length,
     [books]
   );
   const uploadCount = useMemo(
-    () => books.filter((b) => b.source === "upload").length,
+    () => books.filter((b) => bookMatchesTab(b, "upload")).length,
     [books]
   );
 
-  const sampleGenres = useMemo(() => {
-    const present = [...new Set(books.filter((b) => b.source === "sample").map((b) => b.genre))];
+  const activeGenres = useMemo(() => {
+    const present = [...new Set(books.filter((b) => bookMatchesTab(b, tab)).map((b) => b.genre))];
     present.sort((a, b) => {
       const idxA = PREFERRED_GENRE_ORDER.indexOf(a);
       const idxB = PREFERRED_GENRE_ORDER.indexOf(b);
@@ -73,31 +85,23 @@ export function Library({
       return idxA - idxB;
     });
     return ["All books", ...present];
-  }, [books]);
-
-  const uploadGenres = useMemo(() => {
-    const unique = new Set(books.filter((b) => b.source === "upload").map((b) => b.genre));
-    return ["All books", ...[...unique].sort((a, b) => a.localeCompare(b))];
-  }, [books]);
-
-  const activeGenres = tab === "sample" ? sampleGenres : uploadGenres;
+  }, [books, tab]);
 
   const genreCounts = useMemo(() => {
+    const tabBooks = books.filter((b) => bookMatchesTab(b, tab));
     const counts: Record<string, number> = {
-      "All books": tab === "sample" ? sampleCount : uploadCount,
+      "All books": tabBooks.length,
     };
-    for (const book of books) {
-      if (book.source === tab) {
-        counts[book.genre] = (counts[book.genre] || 0) + 1;
-      }
+    for (const book of tabBooks) {
+      counts[book.genre] = (counts[book.genre] || 0) + 1;
     }
     return counts;
-  }, [books, tab, sampleCount, uploadCount]);
+  }, [books, tab]);
 
   const filtered = useMemo(() => {
     const q = query.toLowerCase().trim();
     const list = books.filter((book) => {
-      if (book.source !== tab) return false;
+      if (!bookMatchesTab(book, tab)) return false;
       if (genre !== "All books" && book.genre !== genre) return false;
       if (!q) return true;
       return `${book.title} ${book.author} ${book.genre}`.toLowerCase().includes(q);
@@ -301,16 +305,30 @@ export function Library({
           <button
             type="button"
             role="tab"
-            aria-selected={tab === "sample"}
-            className={tab === "sample" ? "active" : ""}
+            aria-selected={tab === "modern"}
+            className={tab === "modern" ? "active" : ""}
             onClick={() => {
-              setTab("sample");
+              setTab("modern");
               setGenre("All books");
               setPage(1);
             }}
           >
-            Sample library
-            <span className="tab-count">{sampleCount}</span>
+            Modern novels
+            <span className="tab-count">{modernCount}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "ai"}
+            className={tab === "ai" ? "active" : ""}
+            onClick={() => {
+              setTab("ai");
+              setGenre("All books");
+              setPage(1);
+            }}
+          >
+            AI novels
+            <span className="tab-count">{aiCount}</span>
           </button>
           <button
             type="button"
