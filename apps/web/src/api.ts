@@ -133,6 +133,26 @@ export function clearSarvamKey() {
   return request<SarvamKeyStatus>("/api/settings/sarvam-key", { method: "DELETE" });
 }
 
+export async function previewVoice(voice: VoiceSettings, signal?: AbortSignal): Promise<Blob> {
+  const response = await fetch("/api/voice/preview", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ voice }),
+    signal,
+  });
+  if (!response.ok) {
+    let message = "Unable to preview voice right now.";
+    try {
+      const data = (await response.json()) as { error?: string };
+      if (typeof data.error === "string" && data.error) message = data.error;
+    } catch {
+      // ignore non-JSON body
+    }
+    throw new ApiError(message, response.status);
+  }
+  return response.blob();
+}
+
 export function readStoredGroupCode(): string {
   try {
     return window.localStorage.getItem(GROUP_CODE_KEY) ?? "";

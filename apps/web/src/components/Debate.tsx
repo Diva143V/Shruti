@@ -62,6 +62,7 @@ import {
   nominateGroupMemory,
   postDigest,
   postRecap,
+  previewVoice,
   readStoredGroupCode,
   readStoredUseMemory,
   readStoredVoiceSettings,
@@ -196,6 +197,12 @@ export function Debate({
   const [sarvamKeyMsg, setSarvamKeyMsg] = useState("");
   const [sarvamKeyErr, setSarvamKeyErr] = useState("");
   const keyMutatedRef = useRef(false);
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const [previewPlaying, setPreviewPlaying] = useState(false);
+  const [previewError, setPreviewError] = useState("");
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+  const previewUrlRef = useRef<string | null>(null);
+  const previewAbortRef = useRef<AbortController | null>(null);
 
   const controller = useRef<AbortController | null>(null);
   const digestController = useRef<AbortController | null>(null);
@@ -393,8 +400,55 @@ export function Debate({
     writeStoredVoiceSettings(defaults);
   };
 
+  const stopVoicePreview = () => {
+    previewAbortRef.current?.abort();
+    previewAbortRef.current = null;
+    if (previewAudioRef.current) {
+      previewAudioRef.current.pause();
+      previewAudioRef.current = null;
+    }
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+      previewUrlRef.current = null;
+    }
+    setPreviewBusy(false);
+    setPreviewPlaying(false);
+  };
+
+  const handlePreviewVoice = async () => {
+    if (previewPlaying || previewBusy) {
+      stopVoicePreview();
+      return;
+    }
+    setPreviewError("");
+    setPreviewBusy(true);
+    const abort = new AbortController();
+    previewAbortRef.current = abort;
+    try {
+      const blob = await previewVoice(voiceSettings, abort.signal);
+      if (abort.signal.aborted) return;
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      previewUrlRef.current = url;
+      previewAudioRef.current = audio;
+      audio.onended = () => stopVoicePreview();
+      audio.onerror = () => {
+        stopVoicePreview();
+        setPreviewError("Could not play preview audio.");
+      };
+      setPreviewBusy(false);
+      setPreviewPlaying(true);
+      await audio.play();
+    } catch (err) {
+      if (abort.signal.aborted) return;
+      stopVoicePreview();
+      setPreviewError(err instanceof Error ? err.message : "Could not preview voice.");
+    }
+  };
+
   useEffect(() => {
     return () => {
+      stopVoicePreview();
       controller.current?.abort();
       digestController.current?.abort();
       recapController.current?.abort();
@@ -966,6 +1020,31 @@ export function Debate({
                           }
                         }}
                       />
+                    )}
+                    <button
+                      type="button"
+                      className="voice-preview-btn"
+                      disabled={isAnyBusy}
+                      onClick={() => void handlePreviewVoice()}
+                    >
+                      {previewBusy ? (
+                        <>
+                          <Loader2 size={12} className="spin" /> Loading preview…
+                        </>
+                      ) : previewPlaying ? (
+                        <>
+                          <Square size={11} fill="currentColor" /> Stop preview
+                        </>
+                      ) : (
+                        <>
+                          <Play size={12} /> Preview voice
+                        </>
+                      )}
+                    </button>
+                    {previewError && (
+                      <small className="sarvam-key-err" role="alert">
+                        {previewError}
+                      </small>
                     )}
                   </div>
 

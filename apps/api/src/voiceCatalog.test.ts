@@ -21,11 +21,11 @@ test("DEFAULT_VOICE_SETTINGS passes voiceSettingsSchema and catalog shape is com
   assert.equal(VOICE_OPTIONS.models.length, 3);
   assert.equal(VOICE_OPTIONS.languages.length, 11);
   const v4Flash = VOICE_OPTIONS.models.find((m) => m.id === "bulbul:v4-flash");
-  assert.equal(v4Flash?.speakers.length, 25);
-  assert.equal(new Set(v4Flash?.speakers.map((s) => s.id)).size, 25);
+  assert.equal(v4Flash?.speakers.length, 123);
+  assert.equal(new Set(v4Flash?.speakers.map((s) => s.id)).size, 123);
   const v4Pro = VOICE_OPTIONS.models.find((m) => m.id === "bulbul:v4-pro");
-  assert.equal(v4Pro?.speakers.length, 22);
-  assert.equal(new Set(v4Pro?.speakers.map((s) => s.id)).size, 22);
+  assert.equal(v4Pro?.speakers.length, 120);
+  assert.equal(new Set(v4Pro?.speakers.map((s) => s.id)).size, 120);
   assert.equal(v4Pro?.defaultSpeaker, "aparna_en_companion");
   assert.equal(v4Pro?.supportsTemperature, false);
   assert.equal(v4Pro?.supportsCustomSpeaker, true);
