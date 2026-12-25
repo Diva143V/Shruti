@@ -9,6 +9,7 @@ import {
   saveJournalRemote,
   updateJournalNoteRemote,
 } from "./api";
+import { Home } from "./components/Home";
 import { Library } from "./components/Library";
 import { Debate } from "./components/Debate";
 import { Journal } from "./components/Journal";
@@ -31,7 +32,10 @@ function App() {
   const [journalEntries, setJournalEntries] = useState<JournalEntry[]>(() => listJournal());
 
   useEffect(() => {
-    const update = () => setRoute(location.hash);
+    const update = () => {
+      setRoute(location.hash);
+      window.scrollTo({ top: 0 });
+    };
     window.addEventListener("hashchange", update);
     return () => window.removeEventListener("hashchange", update);
   }, []);
@@ -76,7 +80,8 @@ function App() {
 
   const isDebate = route.startsWith("#/debate/");
   const isJournal = route === "#/journal";
-  const isLibrary = !isDebate && !isJournal;
+  const isLibrary = route === "#/library";
+  const isHome = !isDebate && !isJournal && !isLibrary;
   const bookId = isDebate ? route.slice("#/debate/".length) : "";
   const book = books.find((item) => item.id === bookId);
 
@@ -129,7 +134,7 @@ function App() {
 
       <header className="site-header">
         <div className="header-inner">
-          <a className="brand" href="#/library">
+          <a className="brand" href="#/">
             <span className="brand-mark" aria-hidden="true">
               <BookOpen size={20} strokeWidth={1.9} />
             </span>
@@ -137,6 +142,13 @@ function App() {
           </a>
 
           <nav className="main-nav" aria-label="Main navigation">
+            <a
+              className={isHome ? "active" : ""}
+              aria-current={isHome ? "page" : undefined}
+              href="#/"
+            >
+              Home
+            </a>
             <a
               className={isLibrary ? "active" : ""}
               aria-current={isLibrary ? "page" : undefined}
@@ -258,6 +270,8 @@ function App() {
               </a>
             </main>
           )
+        ) : isHome ? (
+          <Home books={books} health={health} onStart={start} />
         ) : (
           <Library
             books={books}
