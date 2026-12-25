@@ -1393,7 +1393,7 @@ export function Debate({
             <div className="debate-footer">
               <small>
                 {activeMode === "live"
-                  ? "Live AI debate · Check interpretations against the book."
+                  ? "Live AI via Sarvam (audio & text processed) · Verify against book."
                   : "Demo mode · Scripted replies · No credits used."}
               </small>
               <small className="kbd-hint">

@@ -429,7 +429,7 @@ export function Library({
           <div className="library-footer">
             <span className="library-count">
               Showing {visible.length} of {filtered.length}{" "}
-              {filtered.length === 1 ? "book" : "books"}
+              {filtered.length === 1 ? "book" : "books"} · Contemporary titles include theme prompts only (no copyrighted text).
             </span>
             {totalPages > 1 && (
               <nav className="pagination" aria-label="Book pages">

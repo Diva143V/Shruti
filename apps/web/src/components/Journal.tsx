@@ -213,24 +213,245 @@ export function Journal({
   return (
     <main className="journal-page">
       <section className="journal-hero">
-        <div>
+        <div className="journal-hero-copy">
           <span className="eyebrow">
-            <Bookmark size={13} /> Stored privately in your browser
+            <Bookmark size={13} /> Private to this browser
           </span>
           <h1>Debate Journal</h1>
           <p>
-            Saved conversations and personal takeaways stay on this device in{" "}
-            <code>localStorage</code> — no account or cloud database required.
+            Revisit your past arguments, capture your sharpest takeaways, and track how
+            your thinking evolves across books.
           </p>
         </div>
-        {entries.length > 0 && (
+      </section>
+
+      {memoryEnabled && (
+        <section className="memory-panels-grid" aria-label="Memory and reading clubs">
+          <article className="panel-card reflection-card">
+            <div className="panel-card-top">
+              <div className="panel-card-eyebrow-row">
+                <span className="eyebrow">
+                  <Brain size={12} /> Personal memory
+                </span>
+                <span className={`pill pill-sm ${health?.memoryMode === "live" ? "pill-live" : "pill-muted"}`}>
+                  {health?.memoryMode === "live" ? "Live" : "Demo"}
+                </span>
+              </div>
+              <h2>How your thinking has shifted</h2>
+              <p className="panel-lead">
+                Surface recurring tensions and changing positions across the debates you’ve saved.
+              </p>
+            </div>
+
+            <div className="panel-card-body">
+              {reflectError && (
+                <p className="panel-alert" role="alert">
+                  {reflectError}
+                </p>
+              )}
+              {clearStatus && (
+                <p className="panel-success" role="status">
+                  <Check size={14} /> {clearStatus}
+                </p>
+              )}
+              {reflection ? (
+                <div className="reflection-result">
+                  <p>{reflection.text}</p>
+                  <small>
+                    Based on {reflection.memoryCount}{" "}
+                    {reflection.memoryCount === 1 ? "saved debate" : "saved debates"}
+                  </small>
+                </div>
+              ) : (
+                <div className="panel-empty-callout">
+                  <Brain size={16} strokeWidth={1.6} />
+                  <span>
+                    {entries.length > 0
+                      ? "Click Synthesize insights below to generate a cross-book summary of your stances."
+                      : "Save one or more debates, then synthesize a cross-book summary of your stances."}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className="panel-card-footer">
+              <button
+                type="button"
+                className="primary btn-sm"
+                disabled={reflectBusy}
+                onClick={() => void handleReflect()}
+              >
+                {reflectBusy ? <Loader2 size={14} className="spin" /> : <Brain size={14} />}
+                Synthesize insights
+              </button>
+              {clearConfirm ? (
+                <span className="inline-confirm">
+                  <button
+                    type="button"
+                    className="danger-btn btn-sm"
+                    disabled={clearBusy}
+                    onClick={() => void handleClearMemory()}
+                  >
+                    {clearBusy ? "Clearing…" : "Confirm clear"}
+                  </button>
+                  <button
+                    type="button"
+                    className="ghost btn-sm"
+                    onClick={() => setClearConfirm(false)}
+                  >
+                    Cancel
+                  </button>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="ghost btn-sm panel-muted-action"
+                  onClick={() => setClearConfirm(true)}
+                >
+                  <Trash2 size={14} /> Clear memory
+                </button>
+              )}
+            </div>
+          </article>
+
+          <article className="panel-card group-queue-panel">
+            <div className="panel-card-top">
+              <div className="panel-card-eyebrow-row">
+                <span className="eyebrow">
+                  <Users size={12} /> Reading club
+                </span>
+                <span className="pill pill-sm pill-muted">Moderated</span>
+              </div>
+              <h2>Shared objections queue</h2>
+              <p className="panel-lead">
+                Review short arguments nominated by your club before they shape future debates.
+              </p>
+            </div>
+
+            <div className="panel-card-body">
+              <div className="group-queue-form">
+                <label className="panel-field" htmlFor="journal-group-code">
+                  <span>Club code</span>
+                  <input
+                    id="journal-group-code"
+                    name="journalGroupCode"
+                    type="text"
+                    maxLength={128}
+                    placeholder="sunday-club"
+                    value={groupCode}
+                    onChange={(event) => {
+                      setGroupCode(event.target.value);
+                      writeStoredGroupCode(event.target.value);
+                    }}
+                  />
+                </label>
+                <label className="panel-field" htmlFor="journal-group-book">
+                  <span>Book</span>
+                  <select
+                    id="journal-group-book"
+                    name="journalGroupBook"
+                    value={queueBookId}
+                    onChange={(event) => setQueueBookId(event.target.value)}
+                  >
+                    {curatedBooks.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              {queueError && (
+                <p className="panel-alert" role="alert">
+                  {queueError}
+                </p>
+              )}
+
+              {queueItems.length > 0 ? (
+                <ul className="group-queue-list">
+                  {queueItems.map((item) => {
+                    const statusLabel =
+                      item.processing === "blocked"
+                        ? "Blocked"
+                        : item.processing === "failed"
+                          ? "Failed"
+                          : item.processing === "pending"
+                            ? "Syncing…"
+                            : item.status;
+                    return (
+                      <li key={item.id} className="group-queue-item">
+                        <div className="group-queue-copy">
+                          <span className={`pill pill-sm queue-pill ${item.processing ?? item.status}`}>
+                            {statusLabel}
+                          </span>
+                          <p>{item.distilledArgument}</p>
+                          {item.counterQuestion && <small>Question: {item.counterQuestion}</small>}
+                        </div>
+                        {item.status === "pending" &&
+                          item.processing !== "pending" &&
+                          item.processing !== "blocked" && (
+                            <div className="group-queue-actions">
+                              <button
+                                type="button"
+                                className="primary btn-sm"
+                                disabled={reviewingId === item.id}
+                                onClick={() => void handleReview(item.id, "approved")}
+                              >
+                                {item.processing === "failed" ? "Retry" : "Approve"}
+                              </button>
+                              {item.processing !== "failed" && (
+                                <button
+                                  type="button"
+                                  className="ghost btn-sm"
+                                  disabled={reviewingId === item.id}
+                                  onClick={() => void handleReview(item.id, "rejected")}
+                                >
+                                  Reject
+                                </button>
+                              )}
+                            </div>
+                          )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <div className="panel-empty-callout">
+                  <Users size={16} strokeWidth={1.6} />
+                  <span>Enter your club code and pick a book to inspect nominated objections.</span>
+                </div>
+              )}
+            </div>
+
+            <div className="panel-card-footer">
+              <button
+                type="button"
+                className="outline btn-sm"
+                disabled={queueBusy}
+                onClick={() => void loadQueue()}
+              >
+                {queueBusy ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
+                Load queue
+              </button>
+            </div>
+          </article>
+        </section>
+      )}
+
+      {entries.length > 0 && (
+        <div className="journal-section-bar">
+          <div className="journal-section-title">
+            <h2>Saved debates</h2>
+            <span className="tab-count">{filtered.length}</span>
+          </div>
           <div className="search-box journal-search">
-            <Search size={17} />
+            <Search size={16} />
             <input
               id="journal-search"
               name="journalSearch"
               aria-label="Search journal entries"
-              placeholder="Search book or takeaway…"
+              placeholder="Search title, author, or note…"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
@@ -245,188 +466,7 @@ export function Journal({
               </button>
             )}
           </div>
-        )}
-      </section>
-
-      {memoryEnabled && (
-        <section className="memory-panels-grid" aria-label="Memory and reading groups">
-          <div className="reflection-card">
-            <div className="panel-card-head">
-              <div>
-                <span className="eyebrow">
-                  <Brain size={12} /> Cross-book memory ({health?.memoryMode ?? "demo"})
-                </span>
-                <h2>How your thinking has shifted</h2>
-              </div>
-              <div className="panel-card-actions">
-                <button
-                  type="button"
-                  className="primary btn-sm"
-                  disabled={reflectBusy}
-                  onClick={() => void handleReflect()}
-                >
-                  {reflectBusy ? <Loader2 size={14} className="spin" /> : <Brain size={14} />}
-                  Synthesize insights
-                </button>
-                {clearConfirm ? (
-                  <span className="inline-confirm">
-                    <button
-                      type="button"
-                      className="danger-btn btn-sm"
-                      disabled={clearBusy}
-                      onClick={() => void handleClearMemory()}
-                    >
-                      {clearBusy ? "Clearing…" : "Confirm clear"}
-                    </button>
-                    <button
-                      type="button"
-                      className="ghost btn-sm"
-                      onClick={() => setClearConfirm(false)}
-                    >
-                      Cancel
-                    </button>
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    className="ghost btn-sm"
-                    onClick={() => setClearConfirm(true)}
-                  >
-                    <Trash2 size={14} /> Clear memory
-                  </button>
-                )}
-              </div>
-            </div>
-            {reflectError && (
-              <p className="digest-error" role="alert">
-                {reflectError}
-              </p>
-            )}
-            {clearStatus && (
-              <p className="inline-status-note" role="status">
-                <Check size={14} /> {clearStatus}
-              </p>
-            )}
-            {reflection ? (
-              <div className="reflection-body">
-                <p>{reflection.text}</p>
-                <small>
-                  Based on {reflection.memoryCount}{" "}
-                  {reflection.memoryCount === 1 ? "completed debate" : "completed debates"}
-                </small>
-              </div>
-            ) : (
-              <p className="panel-hint">
-                Synthesize recurring tensions and stances across your saved debates without
-                changing your local journal entries.
-              </p>
-            )}
-          </div>
-
-          <div className="group-queue-panel">
-            <div className="panel-card-head">
-              <div>
-                <span className="eyebrow">
-                  <Users size={12} /> Reading group review queue
-                </span>
-                <h2>Approve shared objections</h2>
-              </div>
-            </div>
-            <div className="group-queue-controls">
-              <input
-                id="journal-group-code"
-                name="journalGroupCode"
-                type="text"
-                maxLength={128}
-                placeholder="Invite code (e.g. sunday-club)"
-                aria-label="Group invite code"
-                value={groupCode}
-                onChange={(event) => {
-                  setGroupCode(event.target.value);
-                  writeStoredGroupCode(event.target.value);
-                }}
-              />
-              <select
-                id="journal-group-book"
-                name="journalGroupBook"
-                aria-label="Curated book for group queue"
-                value={queueBookId}
-                onChange={(event) => setQueueBookId(event.target.value)}
-              >
-                {curatedBooks.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.title}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                className="outline btn-sm"
-                disabled={queueBusy}
-                onClick={() => void loadQueue()}
-              >
-                {queueBusy ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
-                Load queue
-              </button>
-            </div>
-            {queueError && (
-              <p className="digest-error" role="alert">
-                {queueError}
-              </p>
-            )}
-            {queueItems.length === 0 ? (
-              <p className="panel-hint">
-                Enter your club’s invite code and load a book to review nominated objections.
-              </p>
-            ) : (
-              <ul className="group-queue-list">
-                {queueItems.map((item) => {
-                  const statusLabel =
-                    item.processing === "blocked"
-                      ? "Blocked"
-                      : item.processing === "failed"
-                        ? "Failed"
-                        : item.processing === "pending"
-                          ? "Syncing…"
-                          : item.status;
-                  return (
-                    <li key={item.id} className="group-queue-item">
-                      <div className="group-queue-copy">
-                        <span className={`pill pill-sm queue-pill ${item.processing ?? item.status}`}>
-                          {statusLabel}
-                        </span>
-                        <p>{item.distilledArgument}</p>
-                        {item.counterQuestion && <small>Question: {item.counterQuestion}</small>}
-                      </div>
-                      {(item.status === "pending" && item.processing !== "pending" && item.processing !== "blocked") && (
-                        <div className="group-queue-actions">
-                          <button
-                            type="button"
-                            className="primary btn-sm"
-                            disabled={reviewingId === item.id}
-                            onClick={() => void handleReview(item.id, "approved")}
-                          >
-                            {item.processing === "failed" ? "Retry" : "Approve"}
-                          </button>
-                          {item.processing !== "failed" && (
-                            <button
-                              type="button"
-                              className="ghost btn-sm"
-                              disabled={reviewingId === item.id}
-                              onClick={() => void handleReview(item.id, "rejected")}
-                            >
-                              Reject
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
-        </section>
+        </div>
       )}
 
       {entries.length === 0 ? (
