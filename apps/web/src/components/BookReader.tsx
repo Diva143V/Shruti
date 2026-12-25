@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, LoaderCircle, Square, Volume2 } from "lucide-react";
 import type { Book } from "@book-tale/shared";
 import { readStoredVoiceSettings, request, speakMessage } from "../api";
@@ -7,11 +7,16 @@ import "./BookReader.css";
 
 function playChunk(chunk: string, signal: AbortSignal): Promise<void> {
   signal.throwIfAborted();
-  const audio = new Audio("data:audio/mpeg;base64," + chunk);
+  const binary = window.atob(chunk);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  const url = URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" }));
+  const audio = new Audio(url);
   return new Promise((resolve, reject) => {
     function finish(error?: unknown) {
       signal.removeEventListener("abort", stop);
       audio.onended = audio.onerror = null;
+      URL.revokeObjectURL(url);
       if (error) reject(error);
       else resolve();
     }
@@ -59,14 +64,15 @@ export function BookReader({ book, live, onDebate }: {
   onDebate: () => void;
 }) {
   const isUpload = book.source === "upload";
-  const story = isUpload ? undefined : getBookStory(book.id);
+  const story = useMemo(() => (isUpload ? undefined : getBookStory(book.id)), [book.id, isUpload]);
   const [excerpts, setExcerpts] = useState<StoryPage[]>();
   const [loadError, setLoadError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [index, setIndex] = useState(0);
-  const [turn, setTurn] = useState<{ page: StoryPage; direction: "next" | "previous" }>();
+  const [turn, setTurn] = useState<{ page: StoryPage; isLast: boolean; direction: "next" | "previous" }>();
   const [audioState, setAudioState] = useState<"idle" | "loading" | "playing">("idle");
   const [audioError, setAudioError] = useState("");
+  const [fallbackNotice, setFallbackNotice] = useState("");
   const narration = useRef<AbortController | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -100,7 +106,8 @@ export function BookReader({ book, live, onDebate }: {
     if (!page || !pages?.[next]) return;
     stopNarration();
     setAudioError("");
-    setTurn({ page, direction: direction === 1 ? "next" : "previous" });
+    setFallbackNotice("");
+    setTurn({ page, isLast: last, direction: direction === 1 ? "next" : "previous" });
     setIndex(next);
   }
 
@@ -114,38 +121,51 @@ export function BookReader({ book, live, onDebate }: {
     narration.current = controller;
     const { signal } = controller;
     setAudioError("");
+    setFallbackNotice("");
     try {
       const voice = live ? readStoredVoiceSettings() : undefined;
       for (let current = index; current < pages.length; current++) {
         const reading = pages[current];
+        const isCurrentLast = current === pages.length - 1;
         const text = `${reading.title}. ${reading.text}`;
         let chunks: string[] = [];
         if (voice) {
           setAudioState("loading");
           try {
             ({ chunks } = await speakMessage(text, voice, signal));
-          } catch {
+          } catch (err) {
             signal.throwIfAborted();
+            const detail = err instanceof Error && err.message ? err.message : "Sarvam voice unavailable";
+            setFallbackNotice(`${detail} — using browser narration instead.`);
           }
           signal.throwIfAborted();
         }
         setAudioState("playing");
         if (chunks.length) {
+          setFallbackNotice("");
           for (const chunk of chunks) {
             await playChunk(chunk, signal);
             signal.throwIfAborted();
           }
         } else {
+          if (!voice) {
+            setFallbackNotice("Using browser narration (enable live mode with a Sarvam key for Sarvam voices).");
+          } else {
+            setFallbackNotice((prev) => prev || "Sarvam voice returned empty audio — using browser narration instead.");
+          }
           await speakInBrowser(text, signal);
           signal.throwIfAborted();
         }
         if (current + 1 < pages.length) {
-          setTurn({ page: reading, direction: "next" });
+          setTurn({ page: reading, isLast: isCurrentLast, direction: "next" });
           setIndex(current + 1);
         }
       }
     } catch {
-      if (!signal.aborted) setAudioError("Narration is unavailable. You can still read this page.");
+      if (!signal.aborted) {
+        setFallbackNotice("");
+        setAudioError("Narration is unavailable. You can still read this page.");
+      }
     } finally {
       if (narration.current === controller) {
         narration.current = null;
@@ -167,7 +187,7 @@ export function BookReader({ book, live, onDebate }: {
         <h1 ref={heading} tabIndex={-1}>{book.title}</h1>
         <p className="story-author">{book.author}</p>
         <p className="story-source">{isUpload ? "Selected excerpts from your PDF" : "An original companion story inspired by the book’s themes"}</p>
-        <a className="story-back" href={`#/read/${book.id}`}>Open reading and translation tools <ArrowRight size={15} /></a>
+        <a className="story-back" href={`#/read/${encodeURIComponent(book.id)}`}>Open reading and translation tools <ArrowRight size={15} /></a>
       </header>
       {page ? (
         <>
@@ -186,7 +206,7 @@ export function BookReader({ book, live, onDebate }: {
               >
                 <h2>{turn.page.title}</h2>
                 <p>{turn.page.text}</p>
-                {turn.page === pages?.at(-1) && <p className="story-thesis"><strong>For the debate</strong> {book.thesis}</p>}
+                {turn.isLast && <p className="story-thesis"><strong>For the debate</strong> {book.thesis}</p>}
               </div>
             )}
           </div>
@@ -209,6 +229,7 @@ export function BookReader({ book, live, onDebate }: {
             )}
             <p className="story-count" aria-live="polite">Page {index + 1} of {pages?.length}</p>
           </div>
+          {fallbackNotice && <p className="story-count" role="status">{fallbackNotice}</p>}
           {audioError && <p className="story-feedback" role="alert">{audioError}</p>}
         </>
       ) : (

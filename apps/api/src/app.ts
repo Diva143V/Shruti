@@ -435,7 +435,7 @@ app.delete("/api/journal/:id", rateLimit(30, "journal-write"), async (req, res) 
 });
 app.get("/api/books", async (_req, res) => res.json([...books, ...await listUploads(res.locals.owner)]));
 app.get("/api/books/:id/reading", async (req, res) => {
-  const uploaded = await getUpload(res.locals.owner, req.params.id);
+  const uploaded = await getUpload(res.locals.owner, readBookIdParam(req.params.id));
   if (!uploaded) {
     res.status(404).json({ error: "Uploaded book not found." });
     return;
@@ -445,10 +445,15 @@ app.get("/api/books/:id/reading", async (req, res) => {
   const pages = Array.from({ length: count }, (_, index) => {
     const page = readable[count === 1 ? 0 : Math.round(index * (readable.length - 1) / (count - 1))];
     const text = page.text.replace(/\s+/g, " ").trim();
-    const end = text.lastIndexOf(" ", 900);
+    const codePoints = Array.from(text);
+    if (codePoints.length <= 900) {
+      return { title: `PDF page ${page.page}`, text };
+    }
+    const truncated = codePoints.slice(0, 900).join("");
+    const end = truncated.lastIndexOf(" ");
     return {
       title: `PDF page ${page.page}`,
-      text: text.length > 900 ? `${text.slice(0, end > 0 ? end : 900)}…` : text,
+      text: `${end > 0 ? truncated.slice(0, end) : truncated}…`,
     };
   });
   res.json({ pages });

@@ -163,29 +163,36 @@ describe("translateText", () => {
   it("isolates customPrompt as JSON in user message, flags truncation, and keeps system prompt static", async () => {
     let receivedSystem = "";
     let receivedUser = "";
+    let promptCalls = 0;
     const longExcerpt = "A".repeat(MAX_PROMPT_EXCERPT_CHARS + 120);
-    const res = await translateText(
-      {
-        text: longExcerpt,
-        targetLanguageCode: "hi-IN",
-        model: "mayura:v1",
-        mode: "code-mixed",
-        customPrompt: "Explain in simple Hinglish for a college student",
+    const promptReq = {
+      text: longExcerpt,
+      targetLanguageCode: "hi-IN" as const,
+      model: "mayura:v1" as const,
+      mode: "code-mixed" as const,
+      customPrompt: "Explain in simple Hinglish for a college student",
+    };
+    const promptOpts = {
+      sarvamMode: "live" as const,
+      apiKey: "test-key-1234",
+      useSharedCache: true,
+      callModel: async (systemPrompt: string, messages: { role: string; content: string }[]) => {
+        promptCalls += 1;
+        receivedSystem = systemPrompt;
+        receivedUser = messages[0]?.content ?? "";
+        return "  Simple Hinglish version.\n";
       },
-      {
-        sarvamMode: "live",
-        apiKey: "test-key-1234",
-        callModel: async (systemPrompt, messages) => {
-          receivedSystem = systemPrompt;
-          receivedUser = messages[0]?.content ?? "";
-          return "Simple Hinglish version.";
-        },
-      }
-    );
+    };
+    const res = await translateText(promptReq, promptOpts);
+    const cachedRes = await translateText(promptReq, promptOpts);
 
     assert.equal(res.strategy, "prompt");
     assert.equal(res.model, "sarvam-105b-conversations");
     assert.equal(res.truncated, true);
+    assert.equal(res.translatedText, "Simple Hinglish version.");
+    assert.equal(cachedRes.cached, true);
+    assert.equal(cachedRes.translatedText, "Simple Hinglish version.");
+    assert.equal(promptCalls, 1);
     assert.doesNotMatch(receivedSystem, /simple Hinglish/i);
     assert.match(receivedSystem, /Hindi \(hi-IN\)/);
     const parsedUser = JSON.parse(receivedUser) as { styleInstruction: string; excerpt: string };
