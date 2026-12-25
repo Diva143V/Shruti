@@ -10,7 +10,7 @@ The user approved implementation, verification, review, merge, and push on the e
 - Persist operation UUIDs and document IDs before asynchronous Hindsight submission. Keep the public approval status pending until confirmed completion. A failed operation is explicitly retryable. Missing accepted operations remain unresolved.
 - Count completed saved-debate records in the durable ledger, never extracted facts. Count failures return 502, preserving `memoryCount: number` on successful responses.
 - The retain endpoint accepts `Idempotency-Key` carrying a stable journal-entry identity. Repeating that identity with the same payload deduplicates the save. Legacy calls without a key represent separate saves. Phase 2 caller wiring is deferred.
-- Reader retain returns 202 after database acceptance, without waiting for extraction. Group approval returns 202/pending until the worker completes it. Queue entries expose `processing: pending | failed` when applicable.
+- Reader retain returns 202 after database acceptance, without waiting for extraction. Group approval returns 202/pending until the worker completes it. Queue entries expose `processing: pending | failed | blocked` when applicable.
 - Keep Phase 2 ownership boundaries. Extract HTTP application creation into `app.ts` for route tests, leaving startup in `index.ts`. Add dedicated store, workflow, and regression test modules.
 - Serialize deletion and block saves while clearing, including automatic restart recovery of interrupted deletion. Failed or partial extraction cannot appear in recall before completion.
 - Review against `origin/main`, then commit, merge, push, and remove only merged local task branches.

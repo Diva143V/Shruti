@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   createGroupQueueStore, createInMemoryAdapter, deriveBankId, deriveGroupBankId,
-  formatRetainedStance, GroupMemoryError, logMemoryError, nominateGroupMemory, recalledRecord,
+  formatRetainedStance, GroupMemoryError, MemoryOperationIdentityError, logMemoryError, nominateGroupMemory, recalledRecord,
   type GroupMemoryNominateRequest, type MemoryAdapter, type MemoryRetainRequest,
 } from "./memory.js";
 import type { MemoryStore, MemoryWork } from "./memoryStore.js";
@@ -33,14 +33,16 @@ export function createMemoryWorkflow(store: MemoryStore, provider: MemoryAdapter
     },
     async recent(bank, limit) { return (await demo(bank)).recent!(bank, limit); },
     async reflect(bank, query, signal) {
-      const state = await store.read(bank);
-      if (state.clearing) return "";
       if (provider.mode === "demo") return (await demo(bank)).reflect(bank, query, signal);
-      // Do not synthesize a bank containing partially extracted, unapproved work.
-      if (state.items.some(item => item.operationId && item.state !== "completed" && item.state !== "rejected")) {
-        throw new GroupMemoryError("Memory processing must finish before reflection.", 409);
-      }
-      return provider.reflect(bank, query, signal);
+      return store.inspect(bank, async state => {
+        if (state.clearing || !state.items.some(item => item.state === "completed")) return "";
+        // Hold the bank lock while reflecting so a new submission cannot add
+        // partially extracted records to the provider's reflection snapshot.
+        if (state.items.some(item => item.operationId && item.state !== "completed" && item.state !== "rejected")) {
+          throw new GroupMemoryError("Memory processing must finish before reflection.", 409);
+        }
+        return provider.reflect(bank, query, signal);
+      });
     },
   };
 
@@ -83,7 +85,13 @@ export function createMemoryWorkflow(store: MemoryStore, provider: MemoryAdapter
             if (work.group && result === "completed") work.group.status = "approved";
             // TODO(phase-2): publish an idempotent digest invalidation after this commit.
           });
-        } catch (error) { logMemoryError("reconcile", error); }
+        } catch (error) {
+          logMemoryError("reconcile", error);
+          if (error instanceof MemoryOperationIdentityError) await store.change(bank, current => {
+            const work = current.items.find(entry => entry.id === item.id);
+            if (work && work.operationId === item.operationId && work.state === "queued") work.state = "blocked";
+          });
+        }
       }
     }
   }
@@ -104,6 +112,7 @@ export function createMemoryWorkflow(store: MemoryStore, provider: MemoryAdapter
         writable(state.clearing);
         const existing = state.items.find(item => item.id === id);
         if (existing) {
+          if (existing.state === "blocked") throw new GroupMemoryError("Memory provider compatibility requires operator attention.", 503);
           if (existing.content !== content || existing.metadata.bookId !== input.bookId) throw new GroupMemoryError("Save identity already belongs to different debate details.", 409);
           if (existing.state === "failed") start(existing);
           return { accepted: true, saved: existing.state === "completed", queued: existing.state !== "completed" };
@@ -122,7 +131,7 @@ export function createMemoryWorkflow(store: MemoryStore, provider: MemoryAdapter
       });
     },
     async queue(code: string, book: string) {
-      return (await store.read(deriveGroupBankId(code, book))).items.flatMap(item => item.group ? [{ ...item.group, ...(item.state === "failed" ? { processing: "failed" } : item.operationId && item.state !== "completed" ? { processing: "pending" } : {}) }] : []).reverse();
+      return (await store.read(deriveGroupBankId(code, book))).items.flatMap(item => item.group ? [{ ...item.group, ...(item.state === "blocked" ? { processing: "blocked" } : item.state === "failed" ? { processing: "failed" } : item.operationId && item.state !== "completed" ? { processing: "pending" } : {}) }] : []).reverse();
     },
     async review(code: string, book: string, id: string, decision: "approved" | "rejected") {
       enabled();
@@ -142,7 +151,7 @@ export function createMemoryWorkflow(store: MemoryStore, provider: MemoryAdapter
       const bank = deriveBankId(owner);
       await store.change(bank, state => {
         writable(state.clearing);
-        if (state.items.some(item => item.state === "queued" || item.state === "submitted")) throw new GroupMemoryError("Wait for pending saves before clearing memory.", 409);
+        if (state.items.some(item => item.state === "queued" || item.state === "submitted" || item.state === "blocked")) throw new GroupMemoryError("Wait for pending saves before clearing memory.", 409);
         state.clearing = true;
       });
       try {

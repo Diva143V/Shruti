@@ -3,7 +3,7 @@ import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { createSqlMemoryStore } from "./memoryStore.js";
 import { createMemoryWorkflow } from "./memoryWorkflow.js";
-import { createInMemoryAdapter, deriveBankId, GroupMemoryError, type MemoryAdapter } from "./memory.js";
+import { createInMemoryAdapter, deriveBankId, GroupMemoryError, MemoryOperationIdentityError, type MemoryAdapter } from "./memory.js";
 
 async function fixture() {
   const db = new PGlite();
@@ -97,6 +97,20 @@ test("missing accepted operation status stays pending without a new ingestion", 
   assert.equal(await restarted.adapter.count!(deriveBankId("owner-test")), 0);
 });
 
+test("a provider that rejects stable operation identity is not automatically resubmitted", async t => {
+  const f = await fixture(); t.after(() => f.db.close());
+  let submissions = 0;
+  f.provider.submit = async () => { submissions++; throw new MemoryOperationIdentityError(); };
+  const first = createMemoryWorkflow(f.store, f.provider);
+  await first.save("owner-test", saved, "journal-one");
+  await first.tick();
+  const restarted = createMemoryWorkflow(f.store, f.provider);
+  await restarted.tick();
+  assert.equal(submissions, 1);
+  await assert.rejects(() => restarted.save("owner-test", saved, "journal-one"), (e: unknown) => e instanceof GroupMemoryError && e.status === 503);
+  await assert.rejects(() => restarted.clear("owner-test"), (e: unknown) => e instanceof GroupMemoryError && e.status === 409);
+});
+
 test("completion is reconciled when the local commit fails after provider success", async t => {
   const f = await fixture(); t.after(() => f.db.close());
   let rejectCompletion = false;
@@ -140,4 +154,29 @@ test("failed deletion survives restart and is retried before new saves", async t
   const restarted = createMemoryWorkflow(f.store, f.provider);
   await restarted.tick();
   await restarted.save("owner-test", saved, "journal-one");
+});
+
+test("live reflection holds a database snapshot until it completes before accepting another save", async t => {
+  const f = await fixture(); t.after(() => f.db.close());
+  const first = createMemoryWorkflow(f.store, f.provider);
+  const second = createMemoryWorkflow(f.store, f.provider);
+  await first.save("owner-test", saved, "journal-one");
+  f.status("completed"); await first.tick();
+  let begin!: () => void;
+  let finish!: () => void;
+  const started = new Promise<void>(resolve => { begin = resolve; });
+  const finished = new Promise<void>(resolve => { finish = resolve; });
+  f.provider.reflect = async () => { begin(); await finished; return "Only completed stances"; };
+  const reflection = first.adapter.reflect(deriveBankId("owner-test"), "evolution");
+  await started;
+  let accepted = false;
+  const pendingSave = second.save("owner-test", saved, "journal-two").then(() => { accepted = true; });
+  try {
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.equal(accepted, false);
+    assert.equal(f.operations.length, 1);
+  } finally { finish(); }
+  assert.equal(await reflection, "Only completed stances");
+  await pendingSave;
+  assert.equal(accepted, true);
 });

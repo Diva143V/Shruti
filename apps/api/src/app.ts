@@ -265,6 +265,7 @@ function digestForRequest(book: Parameters<typeof generateDigest>[0], sources: P
 
 app.use(express.static(fileURLToPath(new URL("../../web/dist", import.meta.url))));
 app.use((error: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  if (res.headersSent || res.destroyed) return;
   if (error instanceof multer.MulterError) res.status(400).json({ error: error.code === "LIMIT_FILE_SIZE" ? "This file is too large. Choose a PDF under 20 MB." : "Upload one PDF at a time." });
   else if (error instanceof UploadError) res.status(422).json({ error: error.message });
   else if (error instanceof GroupMemoryError) res.status(error.status).json({ error: error.message });

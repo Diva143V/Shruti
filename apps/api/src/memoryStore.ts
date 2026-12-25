@@ -7,11 +7,12 @@ export interface MemoryWork {
   metadata: Record<string, string>;
   group?: GroupMemoryItem;
   operationId?: string;
-  state: "nominated" | "queued" | "submitted" | "failed" | "completed" | "rejected";
+  state: "nominated" | "queued" | "submitted" | "blocked" | "failed" | "completed" | "rejected";
 }
 export interface MemoryBank { items: MemoryWork[]; clearing?: boolean }
 export interface MemoryStore {
   read(bank: string): Promise<MemoryBank>;
+  inspect<T>(bank: string, action: (state: MemoryBank) => Promise<T>): Promise<T>;
   change<T>(bank: string, update: (state: MemoryBank) => T): Promise<T>;
   pending(): Promise<string[]>;
   finishClear(bank: string, remove: () => Promise<void>): Promise<void>;
@@ -25,8 +26,8 @@ export interface MemoryDatabase extends SqlConnection {
   close?(): Promise<void>;
 }
 
-// Updates hold a short database lock. No provider calls occur inside transactions.
-// The guard also makes the global capacity check atomic across API instances.
+// Bank updates serialize across API instances. Only new-bank allocation uses
+// the global capacity guard; existing banks never wait for an unrelated bank.
 export async function createSqlMemoryStore(db: MemoryDatabase): Promise<MemoryStore> {
   await db.query("CREATE TABLE IF NOT EXISTS book_tale_memory_guard (id integer PRIMARY KEY)");
   await db.query("INSERT INTO book_tale_memory_guard (id) VALUES (1) ON CONFLICT DO NOTHING");
@@ -36,13 +37,23 @@ export async function createSqlMemoryStore(db: MemoryDatabase): Promise<MemorySt
       const result = await db.query("SELECT data FROM book_tale_memory_banks WHERE bank_id = $1", [bank]);
       return structuredClone((result.rows[0]?.data as MemoryBank | undefined) ?? { items: [] });
     },
+    async inspect(bank, action) {
+      return db.transaction(async connection => {
+        const result = await connection.query("SELECT data FROM book_tale_memory_banks WHERE bank_id = $1 FOR UPDATE", [bank]);
+        return action(structuredClone((result.rows[0]?.data as MemoryBank | undefined) ?? { items: [] }));
+      });
+    },
     async change(bank, update) {
       return db.transaction(async connection => {
-        await connection.query("SELECT id FROM book_tale_memory_guard WHERE id = 1 FOR UPDATE");
-        const result = await connection.query("SELECT data FROM book_tale_memory_banks WHERE bank_id = $1 FOR UPDATE", [bank]);
+        let result = await connection.query("SELECT data FROM book_tale_memory_banks WHERE bank_id = $1 FOR UPDATE", [bank]);
         if (!result.rows.length) {
-          const count = await connection.query("SELECT count(*)::integer AS count FROM book_tale_memory_banks");
-          if (Number(count.rows[0].count) >= 500) throw new GroupMemoryError("Memory capacity reached.", 429);
+          await connection.query("SELECT id FROM book_tale_memory_guard WHERE id = 1 FOR UPDATE");
+          // Another process may have created this bank while we waited.
+          result = await connection.query("SELECT data FROM book_tale_memory_banks WHERE bank_id = $1 FOR UPDATE", [bank]);
+          if (!result.rows.length) {
+            const count = await connection.query("SELECT count(*)::integer AS count FROM book_tale_memory_banks");
+            if (Number(count.rows[0].count) >= 500) throw new GroupMemoryError("Memory capacity reached.", 429);
+          }
         }
         const state = structuredClone((result.rows[0]?.data as MemoryBank | undefined) ?? { items: [] });
         const value = update(state);
@@ -96,26 +107,34 @@ export async function openPostgresMemoryStore(connectionString: string): Promise
 // Explicitly ephemeral demo fallback. Production live mode requires Postgres.
 export function createEphemeralMemoryStore(): MemoryStore {
   const banks = new Map<string, MemoryBank>();
-  const clears = new Map<string, Promise<void>>();
+  const locks = new Map<string, Promise<void>>();
+  async function exclusive<T>(bank: string, action: () => Promise<T>): Promise<T> {
+    const previous = locks.get(bank);
+    let release!: () => void;
+    const lock = new Promise<void>(resolve => { release = resolve; });
+    locks.set(bank, lock);
+    try { await previous; return await action(); }
+    finally { release(); if (locks.get(bank) === lock) locks.delete(bank); }
+  }
   return {
     async read(bank) { return structuredClone(banks.get(bank) ?? { items: [] }); },
+    async inspect(bank, action) { return exclusive(bank, () => action(structuredClone(banks.get(bank) ?? { items: [] }))); },
     async change(bank, update) {
-      if (!banks.has(bank) && banks.size >= 500) throw new GroupMemoryError("Memory capacity reached.", 429);
-      const state = structuredClone(banks.get(bank) ?? { items: [] });
-      const result = update(state);
-      if (state.items.length > 100) throw new GroupMemoryError("Memory bank capacity reached.", 429);
-      banks.set(bank, state);
-      return structuredClone(result);
+      return exclusive(bank, async () => {
+        if (!banks.has(bank) && banks.size >= 500) throw new GroupMemoryError("Memory capacity reached.", 429);
+        const state = structuredClone(banks.get(bank) ?? { items: [] });
+        const result = update(state);
+        if (state.items.length > 100) throw new GroupMemoryError("Memory bank capacity reached.", 429);
+        banks.set(bank, state);
+        return structuredClone(result);
+      });
     },
     async pending() { return [...banks].filter(([, state]) => state.clearing || state.items.some(item => item.state === "queued" || item.state === "submitted")).map(([bank]) => bank); },
     async finishClear(bank, remove) {
-      if (clears.has(bank)) return clears.get(bank);
-      const work = (async () => {
+      return exclusive(bank, async () => {
         if (!banks.get(bank)?.clearing) return;
         await remove(); banks.set(bank, { items: [] });
-      })();
-      clears.set(bank, work);
-      try { await work; } finally { clears.delete(bank); }
+      });
     },
     async close() {},
   };

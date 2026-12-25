@@ -63,6 +63,10 @@ export class GroupMemoryError extends Error {
   }
 }
 
+export class MemoryOperationIdentityError extends Error {
+  constructor() { super("Provider does not confirm the requested operation identity."); this.name = "MemoryOperationIdentityError"; }
+}
+
 export interface RecalledMemory { id?: string; text: string; metadata?: Record<string, string> }
 export type RecallResult = string | RecalledMemory;
 export function recalledRecord(item: RecallResult): RecalledMemory { return typeof item === "string" ? { text: item } : item; }
@@ -332,7 +336,7 @@ export function createHindsightAdapter(options: HindsightAdapterOptions): Memory
       });
       if (!response.ok) throw new Error("Hindsight submission failed");
       const result = await response.json() as { operation_id?: string };
-      if (result.operation_id !== operationId) throw new Error("Hindsight stable operation IDs are required");
+      if (result.operation_id !== operationId) throw new MemoryOperationIdentityError();
     },
     async operation(bankId, operationId) {
       const response = await fetchImpl(`${baseUrl}/v1/default/banks/${encodeURIComponent(bankId)}/operations/${encodeURIComponent(operationId)}`, {
@@ -353,6 +357,7 @@ export function createHindsightAdapter(options: HindsightAdapterOptions): Memory
           headers: headers(),
           signal: AbortSignal.timeout(REFLECT_TIMEOUT_MS),
           body: JSON.stringify({
+            async: false,
             items: [{ content, metadata }],
           }),
         }
@@ -479,6 +484,7 @@ export async function recallReaderMemory(
   }
 }
 
+/** Compatibility/demo helper. HTTP writes must use the durable memory workflow. */
 export async function retainDebateMemory(
   owner: string,
   input: MemoryRetainRequest,
@@ -540,14 +546,7 @@ export async function reflectReaderJourney(
       REFLECT_TIMEOUT_MS,
       ""
     );
-    if (!text.trim()) {
-      return {
-        mode: adapter.mode,
-        text: "No saved debate stances yet. Save a debate to start building your cross-book reflection.",
-        memoryCount,
-        generatedAt,
-      };
-    }
+    if (!text.trim()) throw new Error("Reflection unavailable for saved debates");
     return {
       mode: adapter.mode,
       text: truncateText(text, 700),
@@ -636,6 +635,7 @@ export function listGroupMemoryQueue(
 
 const reviewing = new WeakSet<GroupMemoryItem>();
 
+/** Compatibility/demo helper. HTTP approvals must use the durable memory workflow. */
 export async function reviewGroupMemory(
   inviteCode: string,
   bookId: string,
@@ -657,29 +657,24 @@ export async function reviewGroupMemory(
   }
   reviewing.add(item);
   try {
-
-  if (decision === "approved") {
-    const bankId = deriveGroupBankId(inviteCode, bookId);
-    const content = item.counterQuestion
-      ? `${item.distilledArgument} Open question: ${item.counterQuestion}`
-      : item.distilledArgument;
-    {
+    if (decision === "approved") {
+      const bankId = deriveGroupBankId(inviteCode, bookId);
+      const content = item.counterQuestion
+        ? `${item.distilledArgument} Open question: ${item.counterQuestion}`
+        : item.distilledArgument;
       try {
         await adapter.retain(bankId, truncateText(content, 500), {
-          bookId,
-          source: "group-approved",
+          bookId, source: "group-approved", saveId: item.id, createdAt: item.createdAt,
         });
       } catch (error) {
         logMemoryError("group-retain", error);
         throw new GroupMemoryError("Unable to store group memory right now.", 502);
       }
+      item.status = "approved";
+      onApproved?.(groupHash, bookId);
     }
-    item.status = "approved";
-    onApproved?.(groupHash, bookId);
-  }
-
-  item.status = decision;
-  return { ...item };
+    item.status = decision;
+    return { ...item };
   } finally { reviewing.delete(item); }
 }
 
