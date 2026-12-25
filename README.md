@@ -13,7 +13,7 @@ npm run dev
 
 Open [the local app](http://localhost:5173). Vite proxies API and WebSocket requests to Express on port 3001. The default demo mode supports scripted debates without Sarvam credentials.
 
-Try **Library → On Liberty**, open the book's digest, and start a debate. The library also accepts text-based PDFs up to 20 MB. Uploaded PDFs are searchable by page, and debate replies can cite the passages they use.
+Try **Library → On Liberty** to open its narrated companion story, switch to **Read** for side-by-side translation and code-switching, or click **Start debate** to argue with the author's perspective. The library also accepts text-based PDFs up to 20 MB. Uploaded PDFs are readable page by page, and debate replies can cite the passages they use.
 
 ## Live voice and persistence
 
@@ -32,8 +32,8 @@ Keep credentials in your local `.env` or deployment secrets. Without PostgreSQL,
 
 | Path | Responsibility |
 | --- | --- |
-| [`apps/web`](apps/web) | React and Vite interface for the library, PDF uploads, voice and text debates, and journal. |
-| [`apps/api`](apps/api) | Express API and WebSocket voice gateway, including PDF extraction, debate grounding, Sarvam calls, and persistence. |
+| [`apps/web`](apps/web) | React and Vite interface for the library, companion stories (`#/story/:id`), **Read & Narrate** reader/translator (`#/read/:id`), PDF uploads, voice and text debates, and journal. |
+| [`apps/api`](apps/api) | Express API and WebSocket voice gateway, including PDF extraction, bounded page reading, Sarvam translation/code-switching (`mayura:v1`, `sarvam-translate:v1`, prompt adaptation), debate grounding, and persistence. |
 | [`packages/shared`](packages/shared) | TypeScript contracts shared by the web app and API. |
 | [`docs`](docs) | Architecture, integration research, and operational notes. |
 

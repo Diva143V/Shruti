@@ -178,7 +178,7 @@ describe("translateText", () => {
         callModel: async (systemPrompt, messages) => {
           receivedSystem = systemPrompt;
           receivedUser = messages[0]?.content ?? "";
-          return "Simple Hinglish version.";
+          return "  Simple Hinglish version.\n";
         },
       }
     );
@@ -186,6 +186,7 @@ describe("translateText", () => {
     assert.equal(res.strategy, "prompt");
     assert.equal(res.model, "sarvam-105b-conversations");
     assert.equal(res.truncated, true);
+    assert.equal(res.translatedText, "Simple Hinglish version.");
     assert.doesNotMatch(receivedSystem, /simple Hinglish/i);
     assert.match(receivedSystem, /Hindi \(hi-IN\)/);
     const parsedUser = JSON.parse(receivedUser) as { styleInstruction: string; excerpt: string };

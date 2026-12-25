@@ -86,7 +86,7 @@ function App() {
   const isJournal = route === "#/journal";
   const isLibrary = route === "#/library";
   const isHome = !isStory && !isRead && !isDebate && !isJournal && !isLibrary;
-  const bookId = isStory || isRead || isDebate ? route.split("/")[2] : "";
+  const bookId = isStory || isRead || isDebate ? route.split("/")[2] ?? "" : "";
   const book = books.find((item) => item.id === bookId);
 
   function start(selectedBook: Book) {
@@ -96,6 +96,7 @@ function App() {
   }
 
   function startStory(selectedBook: Book) {
+    setLastBook(selectedBook.id);
     location.hash = "/story/" + selectedBook.id;
   }
 
@@ -172,7 +173,7 @@ function App() {
             </a>
             <a
               className={isRead || isStory ? "active" : ""}
-              aria-current={isRead ? "page" : undefined}
+              aria-current={isRead || isStory ? "page" : undefined}
               href={lastBook ? "#/read/" + lastBook : "#/read/"}
             >
               Read
@@ -250,7 +251,12 @@ function App() {
           />
         ) : isStory ? (
           book ? (
-            <BookReader key={book.id} book={book} live={health?.mode === "live"} onDebate={() => start(book)} />
+            <BookReader
+              key={book.id}
+              book={book}
+              live={health?.mode === "live" && Boolean(health?.voiceReady)}
+              onDebate={() => start(book)}
+            />
           ) : (
             <main className="empty-state">
               <h1>Book unavailable</h1>
@@ -304,7 +310,7 @@ function App() {
               book={book}
               books={books}
               health={health}
-              onSelect={startStory}
+              onSelect={start}
               onDeleteBook={handleDeleteBook}
               onEnd={() => {
                 location.hash = "/library";
@@ -327,7 +333,7 @@ function App() {
                     type="button"
                     key={item.id}
                     className="quick-pick-card"
-                    onClick={() => startStory(item)}
+                    onClick={() => start(item)}
                   >
                     <BookCover book={item} />
                     <strong>{item.title}</strong>

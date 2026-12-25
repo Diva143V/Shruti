@@ -34,7 +34,7 @@ import {
 } from "../api";
 import { useSpeechPlayer } from "../hooks/useSpeechPlayer";
 import { BookCover } from "./BookCover";
-import { VoiceSettingsPanel } from "./VoiceSettingsPanel";
+import { VoiceSettingsPanel, type KeyStatusState } from "./VoiceSettingsPanel";
 
 type ViewMode = "original" | "side-by-side" | "translated";
 
@@ -196,9 +196,10 @@ export function Narration({
   const speech = useSpeechPlayer();
 
   const activeMode: "demo" | "live" = health?.mode === "live" ? "live" : "demo";
-  const [keyConfigured, setKeyConfigured] = useState(false);
+  const [keyStatusState, setKeyStatusState] = useState<KeyStatusState>("unknown");
   const speechGatewayLive = activeMode === "live" && Boolean(health?.voiceReady);
-  const voiceReady = speechGatewayLive && keyConfigured;
+  // Only block narration when confirmed missing; allow attempts if status check is still loading or errored.
+  const voiceReady = speechGatewayLive && keyStatusState !== "missing";
   const activeSection = curatedSections[sectionIndex] ?? curatedSections[0];
   const originalText = isUpload
     ? (Math.min(requestedPage, Math.max(1, pageCount)) === activeReadablePage && !pageLoading && !pageError ? pageText : "")
@@ -399,7 +400,7 @@ export function Narration({
         {speechGatewayLive && (
           <VoiceSettingsPanel
             idPrefix="reader"
-            onKeyConfigured={setKeyConfigured}
+            onKeyStatusChange={setKeyStatusState}
             activeMode={activeMode}
             voiceOptions={voiceOptions}
             voiceSettings={voiceSettings}
@@ -720,9 +721,16 @@ export function Narration({
                         <Loader2 size={18} className="spin" /> Loading page {requestedPage}…
                       </div>
                     ) : pageError ? (
-                      <p className="digest-error" role="alert">
-                        {pageError}
-                      </p>
+                      <div className="reader-empty-translation" role="alert">
+                        <p className="digest-error">{pageError}</p>
+                        <button
+                          type="button"
+                          className="outline btn-sm"
+                          onClick={() => setPageAttempt((n) => n + 1)}
+                        >
+                          Retry page
+                        </button>
+                      </div>
                     ) : pageText.trim() ? (
                       <div className="reader-prose">
                         {pageText
@@ -905,6 +913,9 @@ export function Narration({
               )}
               {!voiceReady && (
                 <span className="reader-jump-meta">Live Sarvam key required for narration.</span>
+              )}
+              {voiceReady && keyStatusState === "error" && (
+                <span className="reader-jump-meta">Could not verify key status; narration will check on play.</span>
               )}
             </div>
 

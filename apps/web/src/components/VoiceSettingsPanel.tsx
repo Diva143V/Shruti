@@ -64,6 +64,8 @@ const FALLBACK_RANGES = {
   temperature: { min: 0.01, max: 1.0, step: 0.05 },
 };
 
+export type KeyStatusState = "unknown" | "configured" | "missing" | "error";
+
 export function VoiceSettingsPanel({
   idPrefix,
   activeMode,
@@ -75,6 +77,7 @@ export function VoiceSettingsPanel({
   onBeforePreview,
   stopPreviewRef,
   onKeyConfigured,
+  onKeyStatusChange,
 }: {
   idPrefix: string;
   activeMode: "demo" | "live";
@@ -85,6 +88,7 @@ export function VoiceSettingsPanel({
   previewDisabled?: boolean;
   onBeforePreview?: () => void;
   onKeyConfigured?: (configured: boolean) => void;
+  onKeyStatusChange?: (status: KeyStatusState) => void;
   stopPreviewRef?: React.MutableRefObject<(() => void) | null>;
 }) {
   const [open, setOpen] = useState(false);
@@ -93,7 +97,12 @@ export function VoiceSettingsPanel({
   const [customSpeakerDraft, setCustomSpeakerDraft] = useState(voiceSettings.speaker);
 
   const [sarvamKeyStatus, setSarvamKeyStatus] = useState<SarvamKeyStatus | null>(null);
-  useEffect(() => { onKeyConfigured?.(Boolean(sarvamKeyStatus?.configured)); }, [onKeyConfigured, sarvamKeyStatus]);
+  const [keyStatusState, setKeyStatusState] = useState<KeyStatusState>("unknown");
+  useEffect(() => {
+    onKeyStatusChange?.(keyStatusState);
+    if (keyStatusState === "configured") onKeyConfigured?.(true);
+    else if (keyStatusState === "missing") onKeyConfigured?.(false);
+  }, [keyStatusState, onKeyConfigured, onKeyStatusChange]);
   const [sarvamKeyDraft, setSarvamKeyDraft] = useState("");
   const [sarvamKeyBusy, setSarvamKeyBusy] = useState(false);
   const [sarvamKeyMsg, setSarvamKeyMsg] = useState("");
@@ -146,10 +155,15 @@ export function VoiceSettingsPanel({
     const abort = new AbortController();
     void getSarvamKeyStatus(abort.signal)
       .then((status) => {
-        if (!keyMutatedRef.current) setSarvamKeyStatus(status);
+        if (!keyMutatedRef.current) {
+          setSarvamKeyStatus(status);
+          setKeyStatusState(status.configured ? "configured" : "missing");
+        }
       })
       .catch(() => {
-        // Ignore if unavailable.
+        if (!abort.signal.aborted && !keyMutatedRef.current) {
+          setKeyStatusState("error");
+        }
       });
     return () => abort.abort();
   }, []);
@@ -224,6 +238,7 @@ export function VoiceSettingsPanel({
     try {
       const next = await saveSarvamKey(trimmed);
       setSarvamKeyStatus(next);
+      setKeyStatusState(next.configured ? "configured" : "missing");
       setSarvamKeyDraft("");
       setSarvamKeyMsg(`Saved for this session (${next.masked ?? "active"}).`);
     } catch (err) {
@@ -241,6 +256,7 @@ export function VoiceSettingsPanel({
     try {
       const next = await clearSarvamKey();
       setSarvamKeyStatus(next);
+      setKeyStatusState(next.configured ? "configured" : "missing");
       setSarvamKeyMsg(
         next.source === "env" ? "Cleared session key (using server .env key)." : "Cleared session key."
       );

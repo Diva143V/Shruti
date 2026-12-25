@@ -57,7 +57,7 @@ export const translateRequestSchema = z
   .superRefine((value, ctx) => {
     const model = value.model ?? "mayura:v1";
     const mode = value.mode ?? (model === "mayura:v1" ? "code-mixed" : "formal");
-    if (model === "sarvam-translate:v1" && !value.customPrompt && (!value.sourceLanguageCode || value.sourceLanguageCode === "auto")) {
+    if (model === "sarvam-translate:v1" && !value.customPrompt?.trim() && (!value.sourceLanguageCode || value.sourceLanguageCode === "auto")) {
       ctx.addIssue({
         code: "custom",
         path: ["sourceLanguageCode"],
@@ -274,6 +274,9 @@ export async function translateText(
     translatedText = outputs.join("\n\n");
   }
 
+  translatedText = translatedText.trim();
+  if (!translatedText) throw new TranslateError("Translation returned empty text.", 502);
+
   const result: TranslateResponse = {
     translatedText,
     strategy,
@@ -283,9 +286,6 @@ export async function translateText(
     cached: false,
     ...(truncated ? { truncated: true } : {}),
   };
-
-  translatedText = translatedText.trim();
-  if (!translatedText) throw new TranslateError("Translation returned empty text.", 502);
 
   if (useCache && !options.signal?.aborted) {
     setCached(key, result);
