@@ -6,36 +6,64 @@ import {
   Bookmark,
   BookmarkCheck,
   BookOpen,
+  Brain,
   Check,
   ChevronDown,
   ChevronUp,
   Copy,
   FileText,
   GitFork,
+  Headphones,
   Info,
+  Loader2,
   Mic,
+  MicOff,
+  Pause,
+  Play,
   RotateCcw,
+  Share2,
   ShieldCheck,
   Sparkles,
   Square,
   UserRound,
+  Users,
   X,
 } from "lucide-react";
 import type {
   Book,
   CitationCheck,
   DebateResponse,
+  DigestResponse,
+  GroupMemoryItem,
   HealthResponse,
+  JournalEntry,
   Message,
+  ReaderMemory,
+  RecapResponse,
   SourcePassage,
+  SpokenSegment,
+  VoiceSessionState,
 } from "@book-tale/shared";
-import { request } from "../api";
+import {
+  nominateGroupMemory,
+  postDigest,
+  postRecap,
+  readStoredGroupCode,
+  readStoredUseMemory,
+  request,
+  retainMemory,
+  writeStoredGroupCode,
+  writeStoredUseMemory,
+} from "../api";
+import { createVoiceClient, type VoiceClient } from "../voice";
 import { BookCover } from "./BookCover";
 import { BookDialog } from "./BookDialog";
 
 interface Turn extends Message {
   sources?: SourcePassage[];
   grounding?: CitationCheck;
+  recalledMemories?: ReaderMemory[];
+  groupMemories?: GroupMemoryItem[];
 }
 
 const MAX_MESSAGES = 24;
@@ -96,7 +124,7 @@ export function Debate({
     messages: Message[];
     mode: "demo" | "live";
     recapNote?: string;
-  }) => void;
+  }) => JournalEntry;
 }) {
   const [messages, setMessages] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
@@ -106,14 +134,52 @@ export function Debate({
   const [thesisCollapsed, setThesisCollapsed] = useState(false);
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [savedAtLength, setSavedAtLength] = useState<number | null>(null);
+  const [saveStatus, setSaveStatus] = useState("");
   const [recapOpen, setRecapOpen] = useState(false);
   const [recapNote, setRecapNote] = useState("");
+  const [aiRecap, setAiRecap] = useState<RecapResponse | null>(null);
+  const [recapBusy, setRecapBusy] = useState(false);
+  const [recapError, setRecapError] = useState("");
+  const [copiedRecap, setCopiedRecap] = useState(false);
   const [exitAfterRecap, setExitAfterRecap] = useState(false);
 
+  // Memory & group controls
+  const [useMemory, setUseMemory] = useState(() => readStoredUseMemory());
+  const [groupCode, setGroupCode] = useState(() => readStoredGroupCode());
+  const [memoryPanelOpen, setMemoryPanelOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareArg, setShareArg] = useState("");
+  const [shareQuestion, setShareQuestion] = useState("");
+  const [shareStatus, setShareStatus] = useState("");
+  const [shareError, setShareError] = useState("");
+  const [shareBusy, setShareBusy] = useState(false);
+
+  // Brief Me digest
+  const [digest, setDigest] = useState<DigestResponse | null>(null);
+  const [digestBusy, setDigestBusy] = useState(false);
+  const [digestError, setDigestError] = useState("");
+  const [digestSpeaking, setDigestSpeaking] = useState(false);
+  const [interruptedSegment, setInterruptedSegment] = useState<SpokenSegment | undefined>();
+
+  // Voice state
+  const [voiceState, setVoiceState] = useState<VoiceSessionState>("ready");
+  const [partialCaption, setPartialCaption] = useState("");
+  const [micBlocked, setMicBlocked] = useState(false);
+  const [voiceStreamText, setVoiceStreamText] = useState("");
+
   const controller = useRef<AbortController | null>(null);
+  const digestController = useRef<AbortController | null>(null);
+  const recapController = useRef<AbortController | null>(null);
+  const voiceClientRef = useRef<VoiceClient | null>(null);
+  const messagesRef = useRef<Turn[]>([]);
+  const pendingVoiceUserRef = useRef<string | null>(null);
+  const pendingVoiceModeRef = useRef<"debate" | "digest">("debate");
+  const voiceAssembledRef = useRef("");
   const threadEnd = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const recapInputRef = useRef<HTMLTextAreaElement>(null);
+
+  messagesRef.current = messages;
 
   const starterPrompts = useMemo(
     () =>
@@ -127,6 +193,12 @@ export function Debate({
   const remainingChars = 4000 - draft.length;
   const isSavedCurrent = savedAtLength === messages.length && messages.length > 0;
   const activeMode: "demo" | "live" = health?.mode === "live" ? "live" : "demo";
+  const memoryEnabled = health?.memoryMode !== "off";
+  const validGroupCode =
+    book.source === "sample" && groupCode.trim().length >= 4 ? groupCode.trim() : undefined;
+  const voiceAvailable = Boolean(health?.voiceReady) && !micBlocked;
+  const isVoiceBusy = voiceState === "listening" || voiceState === "finalizing" || voiceState === "responding";
+  const isAnyBusy = busy || isVoiceBusy;
 
   const connected = useMemo(
     () =>
@@ -139,13 +211,84 @@ export function Debate({
     [book, books]
   );
 
-  useEffect(() => () => controller.current?.abort(), []);
+  useEffect(() => {
+    const client = createVoiceClient(book.id, {
+      onState(nextState) {
+        setVoiceState(nextState);
+        if (nextState === "ready") {
+          setDigestSpeaking(false);
+        }
+      },
+      onPartial(_turnId, text) {
+        setPartialCaption(text);
+      },
+      onFinal(_turnId, text) {
+        setPartialCaption("");
+        if (pendingVoiceModeRef.current === "digest") return;
+        pendingVoiceUserRef.current = text;
+        voiceAssembledRef.current = "";
+        setVoiceStreamText("");
+        if (messagesRef.current.length === 0) setThesisCollapsed(true);
+      },
+      onSegment(_replyId, segment) {
+        if (pendingVoiceModeRef.current === "digest") {
+          setDigestSpeaking(true);
+          return;
+        }
+        voiceAssembledRef.current = voiceAssembledRef.current
+          ? `${voiceAssembledRef.current} ${segment.text}`
+          : segment.text;
+        setVoiceStreamText(voiceAssembledRef.current);
+      },
+      onComplete(_replyId, interrupted, grounding) {
+        setDigestSpeaking(false);
+        if (pendingVoiceModeRef.current === "digest") {
+          pendingVoiceModeRef.current = "debate";
+          return;
+        }
+        const userText = pendingVoiceUserRef.current;
+        const replyText = voiceAssembledRef.current.trim();
+        pendingVoiceUserRef.current = null;
+        voiceAssembledRef.current = "";
+        setVoiceStreamText("");
+        if (userText && replyText) {
+          setMessages((prev) => [
+            ...prev,
+            { role: "user", content: userText },
+            { role: "assistant", content: replyText, grounding },
+          ]);
+          if (!interrupted) setInterruptedSegment(undefined);
+        }
+      },
+      onError(code, message) {
+        setError(message);
+        setPartialCaption("");
+        setDigestSpeaking(false);
+        if (code === "EMPTY_TRANSCRIPT") {
+          pendingVoiceUserRef.current = null;
+        }
+      },
+    });
+    voiceClientRef.current = client;
+    return () => {
+      client.dispose();
+      voiceClientRef.current = null;
+    };
+  }, [book.id]);
 
   useEffect(() => {
-    if (messages.length || busy) {
+    return () => {
+      controller.current?.abort();
+      digestController.current?.abort();
+      recapController.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (messages.length || busy || voiceStreamText) {
       threadEnd.current?.scrollIntoView({ block: "end", behavior: "smooth" });
     }
-  }, [messages, busy]);
+  }, [messages, busy, voiceStreamText]);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -155,14 +298,37 @@ export function Debate({
   }, [draft]);
 
   useEffect(() => {
-    if (!recapOpen) return;
-    recapInputRef.current?.focus();
+    if (!recapOpen && !shareOpen) return;
+    if (recapOpen) recapInputRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setRecapOpen(false);
+      if (event.key === "Escape") {
+        setRecapOpen(false);
+        setShareOpen(false);
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [recapOpen]);
+  }, [recapOpen, shareOpen]);
+
+  useEffect(() => {
+    const onGlobalKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && (busy || isVoiceBusy || digestSpeaking)) {
+        handleStop();
+      }
+    };
+    window.addEventListener("keydown", onGlobalKey);
+    return () => window.removeEventListener("keydown", onGlobalKey);
+  });
+
+  function updateUseMemory(next: boolean) {
+    setUseMemory(next);
+    writeStoredUseMemory(next);
+  }
+
+  function updateGroupCode(next: string) {
+    setGroupCode(next);
+    writeStoredGroupCode(next);
+  }
 
   async function sendText(rawText: string) {
     const text = rawText.trim();
@@ -182,7 +348,13 @@ export function Debate({
       const result = await request<DebateResponse>("/api/debate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ bookId: book.id, messages: next }),
+        body: JSON.stringify({
+          bookId: book.id,
+          messages: next,
+          useMemory: memoryEnabled ? useMemory : false,
+          ...(validGroupCode ? { groupCode: validGroupCode } : {}),
+          ...(interruptedSegment ? { interruptedSegment } : {}),
+        }),
         signal: active.signal,
       });
       setMessages((previous) => [
@@ -192,8 +364,11 @@ export function Debate({
           ...result.message,
           sources: result.sources,
           grounding: result.grounding,
+          recalledMemories: result.recalledMemories,
+          groupMemories: result.groupMemories,
         },
       ]);
+      setInterruptedSegment(undefined);
       setDraft("");
     } catch (err) {
       if (!active.signal.aborted) {
@@ -207,6 +382,100 @@ export function Debate({
     }
   }
 
+  async function handleVoiceToggle() {
+    const client = voiceClientRef.current;
+    if (!client || !voiceAvailable || isComplete) return;
+    setError("");
+
+    if (voiceState === "listening") {
+      client.endTurn();
+      return;
+    }
+    if (voiceState === "responding") {
+      const heard = client.stopReply();
+      if (pendingVoiceModeRef.current === "digest" && heard) {
+        setInterruptedSegment(heard);
+      }
+      setDigestSpeaking(false);
+    }
+
+    pendingVoiceModeRef.current = "debate";
+    try {
+      await client.startTurn({
+        mode: "debate",
+        useMemory: memoryEnabled ? useMemory : false,
+        groupCode: validGroupCode,
+        messages: messagesRef.current.map(({ role, content }) => ({ role, content })),
+        interruptedSegment,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Unable to start microphone.";
+      if (/denied|permission|notallowed/i.test(msg)) {
+        setMicBlocked(true);
+      }
+      setError(msg);
+      setVoiceState("ready");
+    }
+  }
+
+  async function handleBriefMe() {
+    if (digestBusy) return;
+    digestController.current?.abort();
+    const ac = new AbortController();
+    digestController.current = ac;
+    setDigestBusy(true);
+    setDigestError("");
+    try {
+      const result = await postDigest(
+        {
+          bookId: book.id,
+          ...(validGroupCode ? { groupCode: validGroupCode } : {}),
+        },
+        ac.signal
+      );
+      setDigest(result);
+    } catch (err) {
+      if (!ac.signal.aborted) {
+        setDigestError(err instanceof Error ? err.message : "Unable to generate briefing.");
+      }
+    } finally {
+      if (digestController.current === ac) {
+        digestController.current = null;
+        setDigestBusy(false);
+      }
+    }
+  }
+
+  async function handlePlayDigest() {
+    const client = voiceClientRef.current;
+    if (!client || !health?.voiceReady) return;
+    setDigestError("");
+    pendingVoiceModeRef.current = "digest";
+    try {
+      setDigestSpeaking(true);
+      await client.startDigest({
+        groupCode: validGroupCode,
+        useMemory: memoryEnabled ? useMemory : false,
+      });
+    } catch (err) {
+      pendingVoiceModeRef.current = "debate";
+      setDigestSpeaking(false);
+      setDigestError(err instanceof Error ? err.message : "Could not play spoken briefing.");
+    }
+  }
+
+  function handlePauseAndPushBack() {
+    const heard = voiceClientRef.current?.stopReply();
+    const fallbackSeg = digest?.segments.at(-1);
+    const seg = heard ?? fallbackSeg;
+    if (seg) {
+      setInterruptedSegment(seg);
+    }
+    setDigestSpeaking(false);
+    pendingVoiceModeRef.current = "debate";
+    textareaRef.current?.focus();
+  }
+
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     void sendText(draft);
@@ -215,7 +484,7 @@ export function Debate({
   function handleKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      if (!busy && draft.trim() && !isComplete) {
+      if (!isAnyBusy && draft.trim() && !isComplete) {
         void sendText(draft);
       }
     }
@@ -225,31 +494,149 @@ export function Debate({
     controller.current?.abort();
     controller.current = null;
     setBusy(false);
+    const heard = voiceClientRef.current?.stopReply();
+    if (pendingVoiceModeRef.current === "digest" && heard) {
+      setInterruptedSegment(heard);
+    }
+    setDigestSpeaking(false);
+    setPartialCaption("");
+    setVoiceState("ready");
   }
 
   function handleReset() {
-    controller.current?.abort();
-    controller.current = null;
-    setBusy(false);
+    handleStop();
+    digestController.current?.abort();
+    recapController.current?.abort();
     setMessages([]);
     setDraft("");
     setError("");
     setSavedAtLength(null);
+    setSaveStatus("");
     setRecapNote("");
+    setAiRecap(null);
+    setRecapError("");
     setRecapOpen(false);
     setThesisCollapsed(false);
+    setInterruptedSegment(undefined);
     textareaRef.current?.focus();
   }
 
   function saveCurrent(noteOverride?: string) {
     if (messages.length === 0) return;
-    onSaveJournal({
+    const trimmedMessages = messages.map(({ role, content }) => ({ role, content }));
+    const note = (noteOverride ?? recapNote).trim() || undefined;
+    const entry = onSaveJournal({
       book,
-      messages: messages.map(({ role, content }) => ({ role, content })),
+      messages: trimmedMessages,
       mode: activeMode,
-      recapNote: (noteOverride ?? recapNote).trim() || undefined,
+      recapNote: note,
     });
     setSavedAtLength(messages.length);
+    setSaveStatus("Saved to journal");
+
+    if (memoryEnabled && useMemory) {
+      void retainMemory(
+        {
+          bookId: book.id,
+          bookTitle: book.title,
+          thesis: book.thesis,
+          messages: trimmedMessages,
+          recapNote: note,
+        },
+        entry.id
+      )
+        .then((res) => {
+          if (res.queued) setSaveStatus("Saved · syncing memory");
+          else if (res.saved) setSaveStatus("Saved · memory updated");
+        })
+        .catch(() => {
+          setSaveStatus("Saved locally (memory sync failed)");
+        });
+    }
+  }
+
+  async function handleGenerateRecap() {
+    if (messages.length === 0 || recapBusy) return;
+    recapController.current?.abort();
+    const ac = new AbortController();
+    recapController.current = ac;
+    setRecapBusy(true);
+    setRecapError("");
+    try {
+      const result = await postRecap(
+        {
+          bookId: book.id,
+          messages: messages.map(({ role, content }) => ({ role, content })),
+        },
+        ac.signal
+      );
+      setAiRecap(result);
+    } catch (err) {
+      if (!ac.signal.aborted) {
+        setRecapError(err instanceof Error ? err.message : "Could not generate AI recap.");
+      }
+    } finally {
+      if (recapController.current === ac) {
+        recapController.current = null;
+        setRecapBusy(false);
+      }
+    }
+  }
+
+  async function handleCopyRecap() {
+    if (!aiRecap) return;
+    const md = [
+      `## ${book.title} — Debate Recap`,
+      `**Your position:** ${aiRecap.readerPosition}`,
+      `**Strongest counterargument:** ${aiRecap.strongestCounterargument}`,
+      `**Open question:** ${aiRecap.openQuestion}`,
+    ].join("\n\n");
+    try {
+      await navigator.clipboard.writeText(md);
+      setCopiedRecap(true);
+      window.setTimeout(() => setCopiedRecap(false), 1800);
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleShareSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    const trimmedCode = groupCode.trim();
+    const trimmedArg = shareArg.trim();
+    const trimmedQ = shareQuestion.trim();
+    setShareError("");
+    setShareStatus("");
+
+    if (trimmedCode.length < 4) {
+      setShareError("Enter a group invite code (at least 4 characters).");
+      return;
+    }
+    if (!trimmedArg || trimmedArg.length > 280) {
+      setShareError("Distilled argument must be between 1 and 280 characters.");
+      return;
+    }
+    if (trimmedQ.length > 200) {
+      setShareError("Counter-question must be 200 characters or fewer.");
+      return;
+    }
+
+    setShareBusy(true);
+    try {
+      await nominateGroupMemory({
+        inviteCode: trimmedCode,
+        bookId: book.id,
+        distilledArgument: trimmedArg,
+        ...(trimmedQ ? { counterQuestion: trimmedQ } : {}),
+      });
+      setShareStatus("Nominated for group review. Approve it in Journal → Reading group.");
+      setShareArg("");
+      setShareQuestion("");
+    } catch (err) {
+      setShareError(err instanceof Error ? err.message : "Could not share with group.");
+    } finally {
+      setShareBusy(false);
+    }
   }
 
   function handleEndClick() {
@@ -309,6 +696,56 @@ export function Debate({
           </div>
         </div>
 
+        {memoryEnabled && (
+          <div className="sidebar-memory-box">
+            <button
+              type="button"
+              className="memory-accordion-toggle"
+              aria-expanded={memoryPanelOpen}
+              onClick={() => setMemoryPanelOpen((prev) => !prev)}
+            >
+              <span className="memory-accordion-label">
+                <Brain size={13} /> Memory &amp; group
+              </span>
+              {memoryPanelOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            </button>
+            {memoryPanelOpen && (
+              <div className="memory-controls">
+                <label className="memory-toggle-row">
+                  <input
+                    type="checkbox"
+                    id="use-memory-toggle"
+                    checked={useMemory}
+                    onChange={(event) => updateUseMemory(event.target.checked)}
+                  />
+                  <span>Use past debate memory</span>
+                </label>
+                {book.source === "sample" && (
+                  <div className="group-code-field">
+                    <label htmlFor="group-code-input">
+                      <Users size={12} /> Group invite code
+                    </label>
+                    <input
+                      id="group-code-input"
+                      name="groupCode"
+                      type="text"
+                      maxLength={128}
+                      placeholder="e.g. sunday-club"
+                      value={groupCode}
+                      onChange={(event) => updateGroupCode(event.target.value)}
+                    />
+                    <small>
+                      {validGroupCode
+                        ? "Group memory active for curated books."
+                        : "Enter 4+ chars to share & recall group objections."}
+                    </small>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         {connected.length > 0 && (
           <div className="sidebar-connected">
             <span className="eyebrow shelf-eyebrow">
@@ -320,7 +757,7 @@ export function Debate({
                   type="button"
                   key={related.id}
                   className="connected-mini-link"
-                  disabled={busy}
+                  disabled={isAnyBusy}
                   onClick={() => onSelect(related)}
                 >
                   <strong>{related.title}</strong>
@@ -340,7 +777,7 @@ export function Debate({
                 <button
                   type="button"
                   key={item.id}
-                  disabled={busy}
+                  disabled={isAnyBusy}
                   onClick={() => onSelect(item)}
                   className={`shelf-book${active ? " selected" : ""}`}
                   aria-current={active ? "true" : undefined}
@@ -385,15 +822,56 @@ export function Debate({
             >
               <Info size={16} />
             </button>
+            <button
+              type="button"
+              className="ghost btn-sm"
+              disabled={digestBusy}
+              onClick={() => void handleBriefMe()}
+              title="Generate a 60-second spoken briefing on this book"
+            >
+              {digestBusy ? <Loader2 size={15} className="spin" /> : <Headphones size={15} />}
+              <span className="hide-xs">Brief Me</span>
+            </button>
             {messages.length > 0 && (
               <>
+                {book.source === "sample" && memoryEnabled && (
+                  <button
+                    type="button"
+                    className="ghost btn-sm"
+                    onClick={() => {
+                      setShareError("");
+                      setShareStatus("");
+                      const lastUser = [...messages].reverse().find((m) => m.role === "user");
+                      if (lastUser && !shareArg) {
+                        setShareArg(lastUser.content.slice(0, 280));
+                      }
+                      setShareOpen(true);
+                    }}
+                    title="Nominate a distilled argument for your reading group"
+                  >
+                    <Share2 size={15} />
+                    <span className="hide-xs">Share</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="ghost btn-sm"
+                  onClick={() => {
+                    setExitAfterRecap(false);
+                    setRecapOpen(true);
+                  }}
+                  title="Generate an AI debate recap or edit your takeaway"
+                >
+                  <Sparkles size={15} />
+                  <span className="hide-xs">Recap</span>
+                </button>
                 <button
                   type="button"
                   className={`ghost btn-sm${isSavedCurrent ? " saved-btn" : ""}`}
                   onClick={() => {
                     if (!isSavedCurrent) saveCurrent();
                   }}
-                  title="Save conversation to your local Debate Journal"
+                  title={saveStatus || "Save conversation to your Debate Journal"}
                 >
                   {isSavedCurrent ? <BookmarkCheck size={15} /> : <Bookmark size={15} />}
                   <span className="hide-xs">{isSavedCurrent ? "Saved" : "Save"}</span>
@@ -457,8 +935,64 @@ export function Debate({
               )}
             </div>
 
+            {saveStatus && isSavedCurrent && (
+              <div className="inline-status-note" role="status">
+                <BookmarkCheck size={14} /> {saveStatus}
+              </div>
+            )}
+
+            {(digest || digestError) && (
+              <section className="digest-card" aria-label="Book briefing">
+                <div className="digest-card-head">
+                  <span className="eyebrow">
+                    <Headphones size={12} /> 60-second briefing
+                    {digest?.cached && <span className="pill pill-muted pill-sm">Cached</span>}
+                  </span>
+                  <div className="digest-actions">
+                    {digest && health?.voiceReady && !digestSpeaking && (
+                      <button
+                        type="button"
+                        className="outline btn-sm"
+                        onClick={() => void handlePlayDigest()}
+                      >
+                        <Play size={13} /> Listen
+                      </button>
+                    )}
+                    {digestSpeaking && (
+                      <button
+                        type="button"
+                        className="primary btn-sm"
+                        onClick={handlePauseAndPushBack}
+                      >
+                        <Pause size={13} /> Pause &amp; Push Back
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label="Close briefing"
+                      onClick={() => {
+                        if (digestSpeaking) handlePauseAndPushBack();
+                        setDigest(null);
+                        setDigestError("");
+                      }}
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
+                </div>
+                {digestError ? (
+                  <p className="digest-error" role="alert">
+                    {digestError}
+                  </p>
+                ) : (
+                  digest && <p className="digest-script">{digest.script}</p>
+                )}
+              </section>
+            )}
+
             <div className="conversation" aria-live="polite">
-              {messages.length === 0 ? (
+              {messages.length === 0 && !voiceStreamText ? (
                 <div className="conversation-empty">
                   <div className="empty-emblem">
                     <Sparkles size={22} strokeWidth={1.6} />
@@ -474,7 +1008,7 @@ export function Debate({
                         type="button"
                         key={prompt}
                         className="starter-chip"
-                        disabled={busy}
+                        disabled={isAnyBusy}
                         onClick={() => void sendText(prompt)}
                       >
                         <span>{prompt}</span>
@@ -492,6 +1026,8 @@ export function Debate({
                   const isGrounded = grounding?.status === "grounded";
                   const isInsufficient = grounding?.status === "insufficient_evidence";
                   const sycophancy = grounding?.sycophancyFlags ?? [];
+                  const recalled = message.recalledMemories ?? [];
+                  const groupMem = message.groupMemories ?? [];
 
                   return (
                     <article
@@ -565,6 +1101,43 @@ export function Debate({
                         <div className="message-bubble">
                           <p>{message.content}</p>
 
+                          {!isUser && (recalled.length > 0 || groupMem.length > 0) && (
+                            <div className="memory-badges-row">
+                              {recalled.length > 0 && (
+                                <details className="memory-badge private">
+                                  <summary>
+                                    <Brain size={12} /> From your past debates ({recalled.length})
+                                  </summary>
+                                  <ul>
+                                    {recalled.map((mem, memIdx) => (
+                                      <li key={mem.id ?? memIdx}>
+                                        {mem.bookTitle && <strong>{mem.bookTitle}: </strong>}
+                                        {mem.text}
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </details>
+                              )}
+                              {groupMem.length > 0 && (
+                                <details className="memory-badge group">
+                                  <summary>
+                                    <Users size={12} /> From your reading group ({groupMem.length})
+                                  </summary>
+                                  <ul>
+                                    {groupMem.map((mem) => (
+                                      <li key={mem.id}>
+                                        {mem.distilledArgument}
+                                        {mem.counterQuestion && (
+                                          <em> — {mem.counterQuestion}</em>
+                                        )}
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </details>
+                              )}
+                            </div>
+                          )}
+
                           {hasWarning && grounding && (
                             <details className="citation-warning-detail">
                               <summary>
@@ -615,7 +1188,7 @@ export function Debate({
                 })
               )}
 
-              {busy && (
+              {(busy || (voiceState === "responding" && !digestSpeaking)) && (
                 <article className="message assistant thinking-message" role="status">
                   <div className="message-avatar" aria-hidden="true">
                     <BookOpen size={18} strokeWidth={1.8} />
@@ -623,15 +1196,23 @@ export function Debate({
                   <div className="message-content">
                     <div className="message-meta">
                       <h3>AI debate partner</h3>
-                      <span className="turn-tag">Thinking…</span>
+                      <span className="turn-tag">
+                        {voiceStreamText ? "Speaking…" : "Thinking…"}
+                      </span>
                     </div>
                     <div className="thinking-bubble">
-                      <span className="typing-dots" aria-hidden="true">
-                        <span />
-                        <span />
-                        <span />
-                      </span>
-                      <span>Considering your argument…</span>
+                      {voiceStreamText ? (
+                        <span>{voiceStreamText}</span>
+                      ) : (
+                        <>
+                          <span className="typing-dots" aria-hidden="true">
+                            <span />
+                            <span />
+                            <span />
+                          </span>
+                          <span>Considering your argument…</span>
+                        </>
+                      )}
                     </div>
                   </div>
                 </article>
@@ -641,8 +1222,8 @@ export function Debate({
                 <div className="session-complete-card">
                   <h3>That’s a full 12-turn debate.</h3>
                   <p>
-                    Capture your takeaway and save this debate to your local journal,
-                    or start a fresh round.
+                    Generate an AI recap or save this debate to your journal, or start
+                    a fresh round.
                   </p>
                   <div className="session-complete-actions">
                     <button
@@ -653,7 +1234,7 @@ export function Debate({
                         setRecapOpen(true);
                       }}
                     >
-                      <Bookmark size={15} /> {isSavedCurrent ? "Saved to journal" : "Save to journal"}
+                      <Bookmark size={15} /> {isSavedCurrent ? "Saved to journal" : "Recap & save"}
                     </button>
                     <button type="button" className="outline btn-sm" onClick={handleReset}>
                       <RotateCcw size={15} /> Start a new debate
@@ -683,6 +1264,34 @@ export function Debate({
               </div>
             )}
 
+            {interruptedSegment && (
+              <div className="interrupted-pill" role="status">
+                <span>
+                  Responding to interrupted brief: “{interruptedSegment.text.slice(0, 90)}
+                  {interruptedSegment.text.length > 90 ? "…" : ""}”
+                </span>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="Clear interrupted context"
+                  onClick={() => setInterruptedSegment(undefined)}
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            )}
+
+            {(voiceState === "listening" || voiceState === "finalizing") && (
+              <div className="caption-strip" aria-live="polite" role="status">
+                <span className="caption-dot" aria-hidden="true" />
+                <span>
+                  {voiceState === "finalizing"
+                    ? "Finalizing what you said…"
+                    : partialCaption || "Listening… click the mic again to send."}
+                </span>
+              </div>
+            )}
+
             <form className="composer" onSubmit={handleSubmit}>
               <label htmlFor="argument" className="visually-hidden">
                 Your argument
@@ -706,19 +1315,49 @@ export function Debate({
 
               <div className="composer-toolbar">
                 <div className="composer-left-tools">
-                  <button
-                    type="button"
-                    className="voice-chip"
-                    disabled
-                    aria-describedby="voice-status"
-                    title="Voice push-to-talk is coming next"
-                  >
-                    <Mic size={15} />
-                    <span>Voice</span>
-                    <span className="soon-tag">Soon</span>
-                  </button>
+                  {voiceAvailable ? (
+                    <button
+                      type="button"
+                      className={`voice-chip voice-live${voiceState === "listening" ? " listening" : ""}`}
+                      disabled={voiceState === "finalizing" || isComplete}
+                      onClick={() => void handleVoiceToggle()}
+                      aria-pressed={voiceState === "listening"}
+                      title={
+                        voiceState === "listening"
+                          ? "Click to stop and send speech"
+                          : "Click to start speaking"
+                      }
+                    >
+                      <Mic size={15} />
+                      <span>
+                        {voiceState === "listening"
+                          ? "Send voice"
+                          : voiceState === "finalizing"
+                            ? "Finalizing…"
+                            : "Speak"}
+                      </span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="voice-chip"
+                      disabled
+                      aria-describedby="voice-status"
+                      title={
+                        micBlocked
+                          ? "Microphone permission was denied — type your reply instead"
+                          : "Voice push-to-talk is unavailable right now"
+                      }
+                    >
+                      {micBlocked ? <MicOff size={15} /> : <Mic size={15} />}
+                      <span>{micBlocked ? "Mic blocked" : "Voice"}</span>
+                      {!micBlocked && <span className="soon-tag">Soon</span>}
+                    </button>
+                  )}
                   <span id="voice-status" className="visually-hidden">
-                    Voice is coming next. You can debate by typing.
+                    {voiceAvailable
+                      ? "Click Speak to talk with your voice partner."
+                      : "You can debate by typing."}
                   </span>
                   {draft.length > 3000 && (
                     <span className={`char-counter${remainingChars < 200 ? " low" : ""}`}>
@@ -727,7 +1366,7 @@ export function Debate({
                   )}
                 </div>
 
-                {busy ? (
+                {busy || voiceState === "responding" || digestSpeaking ? (
                   <button
                     type="button"
                     className="stop-button"
@@ -758,7 +1397,7 @@ export function Debate({
                   : "Demo mode · Scripted replies · No credits used."}
               </small>
               <small className="kbd-hint">
-                <kbd>Enter</kbd> to send · <kbd>Shift</kbd>+<kbd>Enter</kbd> newline
+                <kbd>Enter</kbd> send · <kbd>Shift</kbd>+<kbd>Enter</kbd> newline · <kbd>Esc</kbd> stop
               </small>
             </div>
           </div>
@@ -787,11 +1426,53 @@ export function Debate({
             <span className="eyebrow">
               <Bookmark size={12} /> Debate recap
             </span>
-            <h2 id="recap-dialog-title">Save this conversation?</h2>
+            <h2 id="recap-dialog-title">Recap &amp; save this debate</h2>
             <p>
               Keep your {userTurnCount}-turn debate on <strong>{book.title}</strong> in
-              your local journal (saved privately in this browser).
+              your journal{memoryEnabled && useMemory ? " and sync your stance to memory." : "."}
             </p>
+
+            <div className="recap-ai-section">
+              <div className="recap-ai-head">
+                <button
+                  type="button"
+                  className="outline btn-sm"
+                  disabled={recapBusy || messages.length === 0}
+                  onClick={() => void handleGenerateRecap()}
+                >
+                  {recapBusy ? <Loader2 size={14} className="spin" /> : <Sparkles size={14} />}
+                  {aiRecap ? "Regenerate AI recap" : "Generate AI recap"}
+                </button>
+                {aiRecap && (
+                  <button type="button" className="ghost btn-sm" onClick={() => void handleCopyRecap()}>
+                    {copiedRecap ? <Check size={14} /> : <Copy size={14} />}
+                    {copiedRecap ? "Copied" : "Copy recap"}
+                  </button>
+                )}
+              </div>
+              {recapError && (
+                <p className="digest-error" role="alert">
+                  {recapError}
+                </p>
+              )}
+              {aiRecap && (
+                <div className="recap-ai-grid">
+                  <div>
+                    <strong>Your position</strong>
+                    <p>{aiRecap.readerPosition}</p>
+                  </div>
+                  <div>
+                    <strong>Strongest counterargument</strong>
+                    <p>{aiRecap.strongestCounterargument}</p>
+                  </div>
+                  <div>
+                    <strong>Open question</strong>
+                    <p>{aiRecap.openQuestion}</p>
+                  </div>
+                </div>
+              )}
+            </div>
+
             <label htmlFor="recap-note-input" className="recap-label">
               Personal takeaway <span>(optional)</span>
             </label>
@@ -831,6 +1512,92 @@ export function Debate({
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {shareOpen && (
+        <div
+          className="recap-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="share-dialog-title"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setShareOpen(false);
+          }}
+        >
+          <form className="recap-modal share-modal" onSubmit={handleShareSubmit}>
+            <button
+              type="button"
+              className="icon-button dialog-close"
+              aria-label="Close share dialog"
+              onClick={() => setShareOpen(false)}
+            >
+              <X size={18} />
+            </button>
+            <span className="eyebrow">
+              <Users size={12} /> Reading group memory
+            </span>
+            <h2 id="share-dialog-title">Share a distilled argument</h2>
+            <p>
+              Propose one generalized objection from <strong>{book.title}</strong>. Personal
+              chat logs are never shared, and items stay pending until approved.
+            </p>
+            <label htmlFor="share-group-code" className="recap-label">
+              Group invite code
+            </label>
+            <input
+              id="share-group-code"
+              name="shareGroupCode"
+              type="text"
+              maxLength={128}
+              placeholder="e.g. sunday-club"
+              value={groupCode}
+              onChange={(event) => updateGroupCode(event.target.value)}
+            />
+            <label htmlFor="share-argument" className="recap-label">
+              Distilled argument <span>({shareArg.length}/280)</span>
+            </label>
+            <textarea
+              id="share-argument"
+              name="distilledArgument"
+              rows={3}
+              maxLength={280}
+              placeholder="e.g. Algorithmic amplification spreads falsehoods faster than debate can answer them."
+              value={shareArg}
+              onChange={(event) => setShareArg(event.target.value)}
+            />
+            <label htmlFor="share-question" className="recap-label">
+              Counter-question <span>(optional, {shareQuestion.length}/200)</span>
+            </label>
+            <input
+              id="share-question"
+              name="counterQuestion"
+              type="text"
+              maxLength={200}
+              placeholder="When does amplification cross into direct harm?"
+              value={shareQuestion}
+              onChange={(event) => setShareQuestion(event.target.value)}
+            />
+            {shareError && (
+              <p className="digest-error" role="alert">
+                {shareError}
+              </p>
+            )}
+            {shareStatus && (
+              <p className="inline-status-note" role="status">
+                <Check size={14} /> {shareStatus}
+              </p>
+            )}
+            <div className="recap-actions">
+              <button type="submit" className="primary" disabled={shareBusy}>
+                {shareBusy ? <Loader2 size={15} className="spin" /> : <Share2 size={15} />}
+                Nominate for group
+              </button>
+              <button type="button" className="ghost" onClick={() => setShareOpen(false)}>
+                Close
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

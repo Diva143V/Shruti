@@ -4,6 +4,7 @@ import { invalidateGroupDigestCache } from "./debate.js";
 import { getMemoryAdapter, logMemoryError } from "./memory.js";
 import { openPostgresMemoryStore, createEphemeralMemoryStore } from "./memoryStore.js";
 import { createMemoryWorkflow } from "./memoryWorkflow.js";
+import { attachVoiceGateway } from "./voiceGateway.js";
 
 const config = loadConfig();
 const databaseUrl = process.env.MEMORY_DATABASE_URL?.trim();
@@ -18,11 +19,14 @@ try {
   const workflow = createMemoryWorkflow(store, getMemoryAdapter(config), {
     onGroupApproved: invalidateGroupDigestCache,
   });
-  const app = createApp(config, workflow);
+  const app = createApp(config, workflow, { voiceReady: true });
   workflow.start();
   const server = app.listen(config.port, config.host, () => console.log(`Book Tale API listening on ${config.host}:${config.port} (${config.sarvamMode})`));
+  const voiceGateway = attachVoiceGateway(server, { config, workflow });
   const shutdown = () => {
-    server.close(() => { void workflow.stop().then(() => process.exit(0)).catch(() => process.exit(1)); });
+    server.close(() => {
+      void voiceGateway.closeAll().then(() => workflow.stop()).then(() => process.exit(0)).catch(() => process.exit(1));
+    });
     setTimeout(() => process.exit(1), 10_000).unref();
   };
   process.on("SIGTERM", shutdown);

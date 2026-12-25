@@ -20,8 +20,13 @@ import type { AppConfig } from "./config.js";
 import type { createMemoryWorkflow } from "./memoryWorkflow.js";
 import { createUpload, deleteUpload, getUpload, getUploadCover, listUploads, selectPassages, UploadError } from "./uploads.js";
 
-export function createApp(config: AppConfig, workflow: ReturnType<typeof createMemoryWorkflow>) {
+export function createApp(
+  config: AppConfig,
+  workflow: ReturnType<typeof createMemoryWorkflow>,
+  options: { voiceReady?: boolean } = {}
+) {
 const memoryAdapter = workflow.adapter;
+const voiceReady = Boolean(options.voiceReady);
 const app = express();
 if (config.trustProxy) {
   app.set("trust proxy", 1);
@@ -51,7 +56,7 @@ app.use("/api", (req, res, next) => {
   next();
 });
 app.get("/api/health", (_req, res) =>
-  res.json({ status: "ok", mode, memoryMode: config.hindsightMode, voiceReady: false })
+  res.json({ status: "ok", mode, memoryMode: config.hindsightMode, voiceReady })
 );
 app.get("/api/books", async (_req, res) => res.json([...books, ...await listUploads(res.locals.owner)]));
 app.get("/api/books/:id/cover", async (req, res) => {
