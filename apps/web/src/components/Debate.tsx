@@ -69,6 +69,7 @@ import {
   request,
   retainMemory,
   saveSarvamKey,
+  speakMessage,
   writeStoredGroupCode,
   writeStoredUseMemory,
   writeStoredVoiceSettings,
@@ -203,6 +204,12 @@ export function Debate({
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const previewUrlRef = useRef<string | null>(null);
   const previewAbortRef = useRef<AbortController | null>(null);
+  const [speakingIndex, setSpeakingIndex] = useState<number | null>(null);
+  const [speakingBusyIndex, setSpeakingBusyIndex] = useState<number | null>(null);
+  const [speakingError, setSpeakingError] = useState<{ index: number; message: string } | null>(null);
+  const speakAudioRef = useRef<HTMLAudioElement | null>(null);
+  const speakUrlRef = useRef<string | null>(null);
+  const speakAbortRef = useRef<AbortController | null>(null);
 
   const controller = useRef<AbortController | null>(null);
   const digestController = useRef<AbortController | null>(null);
@@ -446,9 +453,98 @@ export function Debate({
     }
   };
 
+  const stopMessageNarration = () => {
+    speakAbortRef.current?.abort();
+    speakAbortRef.current = null;
+    if (speakAudioRef.current) {
+      speakAudioRef.current.pause();
+      speakAudioRef.current = null;
+    }
+    if (speakUrlRef.current) {
+      URL.revokeObjectURL(speakUrlRef.current);
+      speakUrlRef.current = null;
+    }
+    setSpeakingBusyIndex(null);
+    setSpeakingIndex(null);
+  };
+
+  const handleSpeakMessage = async (text: string, index: number) => {
+    if (speakingIndex === index || speakingBusyIndex === index) {
+      stopMessageNarration();
+      return;
+    }
+    stopVoicePreview();
+    stopMessageNarration();
+    setSpeakingError(null);
+    setSpeakingBusyIndex(index);
+
+    const abort = new AbortController();
+    speakAbortRef.current = abort;
+    try {
+      const { chunks } = await speakMessage(text.slice(0, 2000), voiceSettings, abort.signal);
+      if (abort.signal.aborted) return;
+      if (!chunks.length) {
+        stopMessageNarration();
+        setSpeakingError({ index, message: "No audio returned." });
+        return;
+      }
+      setSpeakingBusyIndex(null);
+      setSpeakingIndex(index);
+
+      for (const b64 of chunks) {
+        if (abort.signal.aborted) break;
+        const binary = window.atob(b64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+        const blob = new Blob([bytes], { type: "audio/mpeg" });
+        const url = URL.createObjectURL(blob);
+        speakUrlRef.current = url;
+
+        await new Promise<void>((resolve, reject) => {
+          const audio = new Audio(url);
+          speakAudioRef.current = audio;
+          const onAbort = () => {
+            audio.pause();
+            resolve();
+          };
+          abort.signal.addEventListener("abort", onAbort, { once: true });
+          audio.onended = () => {
+            abort.signal.removeEventListener("abort", onAbort);
+            resolve();
+          };
+          audio.onerror = () => {
+            abort.signal.removeEventListener("abort", onAbort);
+            reject(new Error("Could not play narration audio."));
+          };
+          void audio.play().catch((playErr) => {
+            abort.signal.removeEventListener("abort", onAbort);
+            reject(playErr);
+          });
+        });
+
+        if (speakUrlRef.current === url) {
+          URL.revokeObjectURL(url);
+          speakUrlRef.current = null;
+        }
+        speakAudioRef.current = null;
+      }
+      if (speakAbortRef.current === abort) {
+        stopMessageNarration();
+      }
+    } catch (err) {
+      if (abort.signal.aborted) return;
+      stopMessageNarration();
+      setSpeakingError({
+        index,
+        message: err instanceof Error ? err.message : "Could not narrate this message.",
+      });
+    }
+  };
+
   useEffect(() => {
     return () => {
       stopVoicePreview();
+      stopMessageNarration();
       controller.current?.abort();
       digestController.current?.abort();
       recapController.current?.abort();
@@ -668,6 +764,8 @@ export function Debate({
     controller.current?.abort();
     controller.current = null;
     setBusy(false);
+    stopMessageNarration();
+    stopVoicePreview();
     const heard = voiceClientRef.current?.stopReply();
     if (pendingVoiceModeRef.current === "digest" && heard) {
       setInterruptedSegment(heard);
@@ -1549,26 +1647,65 @@ export function Debate({
                             </span>
                           )}
                           {!isUser && (
-                            <button
-                              type="button"
-                              className="copy-button"
-                              onClick={() => void handleCopy(message.content, index)}
-                              aria-label="Copy response"
-                            >
-                              {copiedIndex === index ? (
-                                <>
-                                  <Check size={13} /> Copied
-                                </>
-                              ) : (
-                                <>
-                                  <Copy size={13} /> Copy
-                                </>
+                            <div className="message-meta-actions">
+                              {health?.voiceReady && (
+                                <button
+                                  type="button"
+                                  className={`speak-button${speakingIndex === index ? " playing" : ""}`}
+                                  onClick={() => void handleSpeakMessage(message.content, index)}
+                                  aria-label={
+                                    speakingIndex === index || speakingBusyIndex === index
+                                      ? "Stop narration"
+                                      : "Narrate response"
+                                  }
+                                  aria-pressed={speakingIndex === index}
+                                  title={
+                                    speakingIndex === index
+                                      ? "Stop narration"
+                                      : `Narrate with ${voiceSettings.speaker}`
+                                  }
+                                >
+                                  {speakingBusyIndex === index ? (
+                                    <>
+                                      <Loader2 size={13} className="spin" /> Loading…
+                                    </>
+                                  ) : speakingIndex === index ? (
+                                    <>
+                                      <Square size={11} fill="currentColor" /> Stop
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Volume2 size={13} /> Listen
+                                    </>
+                                  )}
+                                </button>
                               )}
-                            </button>
+                              <button
+                                type="button"
+                                className="copy-button"
+                                onClick={() => void handleCopy(message.content, index)}
+                                aria-label="Copy response"
+                              >
+                                {copiedIndex === index ? (
+                                  <>
+                                    <Check size={13} /> Copied
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy size={13} /> Copy
+                                  </>
+                                )}
+                              </button>
+                            </div>
                           )}
                         </div>
                         <div className="message-bubble">
                           <p>{message.content}</p>
+                          {!isUser && speakingError?.index === index && (
+                            <p className="inline-speak-error" role="alert">
+                              {speakingError.message}
+                            </p>
+                          )}
 
                           {!isUser && !!message.verseRefs?.length && (
                             <div className="verse-chip-row" aria-label="Cited Viśvarūpa verses">

@@ -1774,8 +1774,15 @@ svg {
   color: var(--muted);
 }
 
-.copy-button {
+.message-meta-actions {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.copy-button,
+.speak-button {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -1788,9 +1795,21 @@ svg {
   transition: background 0.14s ease, color 0.14s ease;
 }
 
-.copy-button:hover {
+.copy-button:hover,
+.speak-button:hover {
   background: var(--surface-warm);
   color: var(--ink);
+}
+
+.speak-button.playing {
+  background: var(--surface-sage);
+  color: var(--green);
+}
+
+.inline-speak-error {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--danger);
 }
 
 .message-bubble {

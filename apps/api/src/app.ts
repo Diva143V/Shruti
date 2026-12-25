@@ -22,6 +22,7 @@ import type { createMemoryWorkflow } from "./memoryWorkflow.js";
 import { createUpload, deleteUpload, getUpload, getUploadCover, listUploads, selectPassages, UploadError } from "./uploads.js";
 import { fetchVisvarupaVerses } from "./visvarupa.js";
 import { resolveVoiceSettings, VOICE_OPTIONS, voiceSettingsSchema } from "./voiceCatalog.js";
+import { chunkTextForPro } from "./voiceGateway.js";
 import { clearSarvamKey, getSarvamKeyStatus, hasSessionSarvamKey, resolveSarvamKey, setSarvamKey } from "./userKeys.js";
 
 export function createApp(
@@ -218,6 +219,129 @@ app.post("/api/voice/preview", rateLimitByIp(15, "voice-preview"), async (req, r
       if (signal.aborted || res.destroyed) return;
       logMemoryError("voice-preview", error);
       res.status(502).json({ error: "Unable to preview voice right now." });
+    }
+  });
+});
+
+const SPEAK_CACHE_MAX = 40;
+const speakAudioCache = new Map<string, string[]>();
+const speakRequestSchema = z.object({
+  text: z.string().trim().min(1).max(2000),
+  voice: voiceSettingsSchema.optional(),
+});
+
+app.post("/api/voice/speak", rateLimitByIp(20, "voice-speak"), async (req, res) => {
+  const parsed = speakRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Provide valid text (1–2000 chars) and voice settings." });
+    return;
+  }
+  const voice = resolveVoiceSettings(parsed.data.voice);
+  const apiKey = resolveSarvamKey(res.locals.owner, config.sarvamApiKey);
+  const useSharedCache = !hasSessionSarvamKey(res.locals.owner);
+
+  if (config.sarvamMode !== "live" || !apiKey) {
+    res.status(422).json({ error: "Add a Sarvam API key or enable live mode to narrate replies." });
+    return;
+  }
+
+  const cacheKey = JSON.stringify([
+    voice.ttsModel,
+    voice.speaker,
+    voice.languageCode,
+    voice.pace,
+    voice.pitch,
+    voice.loudness,
+    voice.ttsModel === "bulbul:v4-pro" ? null : voice.temperature,
+    parsed.data.text,
+  ]);
+  if (useSharedCache) {
+    const cached = speakAudioCache.get(cacheKey);
+    if (cached) {
+      speakAudioCache.delete(cacheKey);
+      speakAudioCache.set(cacheKey, cached);
+      res.json({ format: "audio/mpeg", chunks: cached });
+      return;
+    }
+  }
+
+  const textChunks =
+    voice.ttsModel === "bulbul:v4-pro"
+      ? chunkTextForPro(parsed.data.text, 480)
+      : [parsed.data.text];
+
+  await withRequestSignal(res, async signal => {
+    try {
+      const aggregateDeadline = AbortSignal.timeout(voice.ttsModel === "bulbul:v4-pro" ? 120_000 : 35_000);
+      const audios: string[] = [];
+      for (const chunk of textChunks) {
+        signal.throwIfAborted();
+        aggregateDeadline.throwIfAborted();
+        const upstream = await fetch("https://api.sarvam.ai/text-to-speech", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "api-subscription-key": apiKey,
+          },
+          signal: AbortSignal.any([
+            AbortSignal.timeout(voice.ttsModel === "bulbul:v4-pro" ? 90_000 : 25_000),
+            aggregateDeadline,
+            signal,
+          ]),
+          body: JSON.stringify({
+            text: chunk,
+            language_code: voice.languageCode,
+            model: voice.ttsModel,
+            speaker: voice.speaker,
+            pace: voice.pace,
+            pitch: voice.pitch,
+            loudness: voice.loudness,
+            ...(voice.ttsModel === "bulbul:v4-pro" ? {} : { temperature: voice.temperature }),
+            output_audio_codec: "mp3",
+            speech_sample_rate: 22050,
+          }),
+        });
+        if (!upstream.ok) {
+          if (upstream.status === 401 || upstream.status === 403) {
+            res.status(upstream.status).json({ error: "Sarvam rejected this API key for narration." });
+            return;
+          }
+          if (upstream.status === 422) {
+            res.status(422).json({ error: "This voice model is not enabled on your Sarvam account." });
+            return;
+          }
+          if (upstream.status === 400) {
+            res.status(400).json({ error: "Sarvam rejected this speaker or language combination." });
+            return;
+          }
+          res.status(502).json({ error: "Unable to narrate this message right now." });
+          return;
+        }
+        const data = (await upstream.json()) as { audios?: unknown[] };
+        const b64 = data.audios?.[0];
+        if (typeof b64 !== "string" || !b64.trim()) {
+          res.status(502).json({ error: "Narration returned empty audio." });
+          return;
+        }
+        audios.push(b64);
+      }
+
+      if (useSharedCache && audios.length > 0) {
+        if (speakAudioCache.has(cacheKey)) {
+          speakAudioCache.delete(cacheKey);
+        } else if (speakAudioCache.size >= SPEAK_CACHE_MAX) {
+          const oldest = speakAudioCache.keys().next().value;
+          if (oldest !== undefined) speakAudioCache.delete(oldest);
+        }
+        speakAudioCache.set(cacheKey, audios);
+      }
+      if (!res.destroyed && !signal.aborted) {
+        res.json({ format: "audio/mpeg", chunks: audios });
+      }
+    } catch (error) {
+      if (signal.aborted || res.destroyed) return;
+      logMemoryError("voice-speak", error);
+      res.status(502).json({ error: "Unable to narrate this message right now." });
     }
   });
 });

@@ -153,6 +153,19 @@ export async function previewVoice(voice: VoiceSettings, signal?: AbortSignal): 
   return response.blob();
 }
 
+export function speakMessage(
+  text: string,
+  voice: VoiceSettings,
+  signal?: AbortSignal
+) {
+  return request<{ format: string; chunks: string[] }>("/api/voice/speak", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, voice }),
+    signal,
+  });
+}
+
 export function readStoredGroupCode(): string {
   try {
     return window.localStorage.getItem(GROUP_CODE_KEY) ?? "";
