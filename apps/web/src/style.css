@@ -924,6 +924,10 @@ svg {
 
 .cloth-frame {
   flex: 1;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
   border: 1px solid rgba(232, 206, 152, 0.45);
   border-radius: 3px;
   display: flex;
@@ -931,8 +935,8 @@ svg {
   align-items: center;
   justify-content: center;
   text-align: center;
-  padding: 12px 10px;
-  gap: 8px;
+  padding: 10px 8px;
+  gap: 6px;
 }
 
 .uploaded-cover.compact .cloth-frame {
@@ -948,39 +952,49 @@ svg {
 
 .cloth-title {
   font-family: var(--font-serif);
-  font-size: 16px;
+  font-size: clamp(13px, 1.15vw, 15.5px);
   font-weight: 500;
-  line-height: 1.2;
+  line-height: 1.18;
   color: #fbf6eb;
+  max-width: 100%;
   overflow: hidden;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .cloth-rule {
   width: 28px;
   height: 1px;
+  flex-shrink: 0;
   background: rgba(232, 206, 152, 0.55);
 }
 
 .cloth-author {
-  font-size: 10.5px;
-  letter-spacing: 0.04em;
+  font-size: 10px;
+  line-height: 1.2;
+  letter-spacing: 0.03em;
   color: rgba(251, 246, 235, 0.8);
+  max-width: 100%;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: break-word;
+}
+
+.cloth-badge {
+  font-size: 8.5px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #e8ce98;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.cloth-badge {
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: #e8ce98;
 }
 
 /* Library Footer & Pagination */

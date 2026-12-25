@@ -56,7 +56,13 @@ function getStarterPrompts(book: Book): string[] {
       "What is the strongest counterargument a critic would raise against this thesis?",
     ];
   }
-  if (book.genre === "Novels") {
+  if (
+    book.genre === "Novels" ||
+    book.genre === "Thriller & Suspense" ||
+    book.genre === "Action & Sci-Fi" ||
+    book.genre === "Romance" ||
+    book.genre === "Mystery & Satire"
+  ) {
     return [
       `Was the main conflict in ${book.title} really avoidable, or does the author make it seem too simple?`,
       "Which character’s decision do you think is hardest to defend?",
@@ -272,7 +278,7 @@ export function Debate({
       <aside className="bookshelf" aria-label="Bookshelf">
         <div className="sidebar-current">
           <div className="sidebar-cover">
-            <BookCover book={book} />
+            <BookCover book={book} compact />
           </div>
           <div className="sidebar-current-info">
             <span className="pill pill-genre pill-sm">{book.genre}</span>

@@ -31,12 +31,25 @@ const samplePassages: SourcePassage[] = [
 ];
 
 test("curated books catalog and On Liberty pilot card stay internally consistent", () => {
-  assert.equal(books.length, 12);
+  assert.equal(books.length, 24);
   const validIds = new Set(books.map((book) => book.id));
+  const distinctGenres = new Set(books.map((book) => book.genre));
+  assert.ok(distinctGenres.size >= 7, `Expected >= 7 genres, got ${distinctGenres.size}`);
+
+  const coverIndices = books
+    .map((book) => book.coverIndex)
+    .filter((idx): idx is number => idx !== undefined);
+  assert.equal(coverIndices.length, 12);
+  assert.equal(new Set(coverIndices).size, 12);
+
   for (const book of books) {
     assert.ok(book.thesis.trim().length >= 20, `${book.id} thesis too short`);
     for (const connection of book.connections ?? []) {
       assert.ok(validIds.has(connection.bookId), `Unknown connection ${connection.bookId} on ${book.id}`);
+    }
+    if (book.coverIndex === undefined) {
+      assert.equal(book.templateSource, "curated", `${book.id} missing curated templateSource`);
+      assert.equal(book.starterPrompts?.length, 3, `${book.id} should have 3 starterPrompts`);
     }
   }
 
@@ -74,7 +87,7 @@ test("buildSystemPrompt uses introductory-paraphrase framing for non-pilot curat
   assert.ok(frankenstein);
   const prompt = buildSystemPrompt(frankenstein);
   assert.match(prompt, /introductory paraphrase only/i);
-  assert.match(prompt, /avoid spoiling plot developments/i);
+  assert.match(prompt, /avoid spoiling plot twists or endings/i);
   assert.match(prompt, /never invent quotations, page references/i);
 });
 

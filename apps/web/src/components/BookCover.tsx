@@ -13,12 +13,12 @@ const CLOTH_PALETTES = [
 
 function getClothPalette(book: Book) {
   const genre = book.genre.toLowerCase();
+  if (/thriller|suspense|history|politic|law|sociolog|civic/.test(genre)) return "cloth-plum";
+  if (/action|sci-fi|science|tech|math|engineering|physics|computer/.test(genre)) return "cloth-slate";
+  if (/romance|novel|fiction|literature|drama/.test(genre)) return "cloth-burgundy";
+  if (/mystery|satire|business|econom|psycholog|self|health|finance/.test(genre)) return "cloth-teal";
   if (/philosoph|ethic|stoic|logic/.test(genre)) return "cloth-forest";
-  if (/novel|fiction|literature|romance|drama/.test(genre)) return "cloth-burgundy";
-  if (/science|tech|math|engineering|physics|computer/.test(genre)) return "cloth-slate";
   if (/essay|memoir|biography|autobiography|diary|letter/.test(genre)) return "cloth-ochre";
-  if (/history|politic|law|sociolog|civic/.test(genre)) return "cloth-plum";
-  if (/business|econom|psycholog|self|health|finance/.test(genre)) return "cloth-teal";
 
   let hash = 0;
   for (let i = 0; i < book.id.length; i += 1) {
@@ -56,7 +56,7 @@ export function BookCover({
       <div
         className={`book-cover uploaded-cover ${palette}${compact ? " compact" : ""}`}
         role="img"
-        aria-label={`${book.title} uploaded PDF cover`}
+        aria-label={`${book.title} cover`}
       >
         <div className="cloth-frame">
           <BookOpen className="cloth-emblem" size={compact ? 18 : 22} strokeWidth={1.6} />
@@ -66,7 +66,11 @@ export function BookCover({
               <span className="cloth-rule" aria-hidden="true" />
               <span className="cloth-author">{book.author}</span>
               <small className="cloth-badge">
-                {book.pageCount ? `${book.pageCount} pp` : "PDF"}
+                {book.pageCount
+                  ? `${book.pageCount} pp`
+                  : book.source === "upload"
+                    ? "PDF"
+                    : book.genre}
               </small>
             </>
           )}

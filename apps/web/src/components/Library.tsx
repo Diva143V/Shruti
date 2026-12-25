@@ -16,8 +16,16 @@ import { request } from "../api";
 import { BookCover } from "./BookCover";
 import { BookDialog } from "./BookDialog";
 
-const SAMPLE_GENRES = ["All books", "Novels", "Philosophy", "Personal essays"] as const;
-const PAGE_SIZE = 12;
+const PREFERRED_GENRE_ORDER = [
+  "Novels",
+  "Thriller & Suspense",
+  "Action & Sci-Fi",
+  "Romance",
+  "Mystery & Satire",
+  "Philosophy",
+  "Personal essays",
+];
+const PAGE_SIZE = 24;
 
 export function Library({
   books,
@@ -54,12 +62,25 @@ export function Library({
     [books]
   );
 
+  const sampleGenres = useMemo(() => {
+    const present = [...new Set(books.filter((b) => b.source === "sample").map((b) => b.genre))];
+    present.sort((a, b) => {
+      const idxA = PREFERRED_GENRE_ORDER.indexOf(a);
+      const idxB = PREFERRED_GENRE_ORDER.indexOf(b);
+      if (idxA === -1 && idxB === -1) return a.localeCompare(b);
+      if (idxA === -1) return 1;
+      if (idxB === -1) return -1;
+      return idxA - idxB;
+    });
+    return ["All books", ...present];
+  }, [books]);
+
   const uploadGenres = useMemo(() => {
     const unique = new Set(books.filter((b) => b.source === "upload").map((b) => b.genre));
     return ["All books", ...[...unique].sort((a, b) => a.localeCompare(b))];
   }, [books]);
 
-  const activeGenres = tab === "sample" ? SAMPLE_GENRES : uploadGenres;
+  const activeGenres = tab === "sample" ? sampleGenres : uploadGenres;
 
   const genreCounts = useMemo(() => {
     const counts: Record<string, number> = {
