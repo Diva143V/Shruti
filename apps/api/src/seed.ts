@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { Book, SourcePassage } from "@book-tale/shared";
 import { books } from "./books.js";
 import { createPostgresPool, runWithTransaction } from "./db.js";
+import { analyzePdfStructure } from "./pdfStructure.js";
 import { VOICE_OPTIONS } from "./voiceCatalog.js";
 
 const QA_UPLOAD_TITLES = new Set(["A Shared Garden", "Cover Sample Book"]);
@@ -29,6 +30,7 @@ function readLocalRealUploads(uploadsRoot = "data/uploads"): {
   pages: SourcePassage[];
   coverMime: string | null;
   coverData: Buffer | null;
+  pdfData: Buffer | null;
 }[] {
   if (!existsSync(uploadsRoot)) return [];
   const results: {
@@ -37,6 +39,7 @@ function readLocalRealUploads(uploadsRoot = "data/uploads"): {
     pages: SourcePassage[];
     coverMime: string | null;
     coverData: Buffer | null;
+    pdfData: Buffer | null;
   }[] = [];
 
   for (const owner of readdirSync(uploadsRoot)) {
@@ -72,12 +75,16 @@ function readLocalRealUploads(uploadsRoot = "data/uploads"): {
         coverData = readFileSync(pngPath);
       }
 
+      const pdfPath = join(ownerDir, id, "original.pdf");
+      const pdfData = existsSync(pdfPath) ? readFileSync(pdfPath) : null;
+
       results.push({
         ownerHash: hashOwner(owner),
         book: parsed.book,
         pages: parsed.pages,
         coverMime,
         coverData,
+        pdfData,
       });
     }
   }
@@ -176,20 +183,46 @@ async function main(): Promise<void> {
       }
 
       for (const upload of localUploads) {
+        const structure = await analyzePdfStructure(upload.pages, {
+          title: upload.book.title,
+          author: upload.book.author,
+          totalPages: upload.book.pageCount,
+          mode: "demo",
+        });
+        const enrichedBook: Book = {
+          ...upload.book,
+          structure,
+          hasPdfBinary: Boolean(upload.pdfData),
+        };
         await client.query(
           `INSERT INTO public.book_tale_uploads
              (owner_hash, id, created_at, book, pages, cover_mime, cover_data)
            VALUES ($1, $2, $3::timestamptz, $4::jsonb, $5::jsonb, $6, $7)
-           ON CONFLICT (owner_hash, id) DO NOTHING`,
+           ON CONFLICT (owner_hash, id) DO UPDATE SET
+             book = EXCLUDED.book`,
           [
             upload.ownerHash,
-            upload.book.id,
-            upload.book.createdAt || new Date().toISOString(),
-            stripNullBytesJson(upload.book),
+            enrichedBook.id,
+            enrichedBook.createdAt || new Date().toISOString(),
+            stripNullBytesJson(enrichedBook),
             stripNullBytesJson(upload.pages),
             upload.coverMime,
             upload.coverData,
           ]
+        );
+        if (upload.pdfData && upload.pdfData.byteLength > 0) {
+          await client.query(
+            `INSERT INTO public.book_tale_upload_files
+               (owner_hash, id, mime, byte_size, pdf_data)
+             VALUES ($1, $2, 'application/pdf', $3, $4)
+             ON CONFLICT (owner_hash, id) DO UPDATE SET
+               byte_size = EXCLUDED.byte_size,
+               pdf_data = EXCLUDED.pdf_data`,
+            [upload.ownerHash, enrichedBook.id, upload.pdfData.byteLength, upload.pdfData]
+          );
+        }
+        console.log(
+          `Analyzed "${enrichedBook.title}": storyStartPage=${structure.storyStartPage}, storyEndPage=${structure.storyEndPage}, frontMatter=${structure.frontMatterPages.length}, backMatter=${structure.backMatterPages.length}, pdfBytes=${upload.pdfData?.byteLength ?? 0}`
         );
       }
     });

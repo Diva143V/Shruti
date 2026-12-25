@@ -265,6 +265,11 @@ function App() {
               book={book}
               live={health?.mode === "live" && Boolean(health?.voiceReady)}
               onDebate={() => start(book)}
+              onBookUpdated={(updated) =>
+                setBooks((previous) =>
+                  previous.map((item) => (item.id === updated.id ? updated : item))
+                )
+              }
             />
           ) : (
             <main className="empty-state">

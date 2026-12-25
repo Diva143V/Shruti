@@ -41,6 +41,26 @@ export interface BookClaim {
   counterPrompt?: string;
 }
 
+export type PageKind = "front-matter" | "story" | "back-matter";
+
+export interface PdfStructure {
+  storyStartPage: number;
+  storyEndPage: number;
+  frontMatterPages: number[];
+  backMatterPages: number[];
+  confidence: "high" | "medium" | "low";
+  reason: string;
+  source: "heuristic" | "ai" | "user";
+}
+
+export interface ReadingProgress {
+  bookId: string;
+  currentPage: number;
+  totalPages: number;
+  completed: boolean;
+  updatedAt: string;
+}
+
 export interface Book {
   id: string;
   title: string;
@@ -63,6 +83,8 @@ export interface Book {
   keyterms?: string[];
   claims?: BookClaim[];
   evidence?: BookEvidenceRecord[];
+  structure?: PdfStructure;
+  hasPdfBinary?: boolean;
 }
 
 export interface Message {

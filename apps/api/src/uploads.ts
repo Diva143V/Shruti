@@ -6,6 +6,7 @@ import { PDFParse } from "pdf-parse";
 import type { Book, BookPagesResponse, SourcePassage } from "@book-tale/shared";
 import { books as catalogBooks } from "./books.js";
 import { callChatModel, mode } from "./debate.js";
+import { analyzePdfStructure } from "./pdfStructure.js";
 import { generateUploadTemplate } from "./uploadTemplate.js";
 import type { UploadStore } from "./uploadStore.js";
 
@@ -132,8 +133,28 @@ export async function getUpload(owner: string, id: string): Promise<UploadedBook
   }
 }
 
-export async function getUploadPages(owner: string, id: string, requestedPage: number, limit: number): Promise<BookPagesResponse | undefined> {
+export async function getUploadPages(
+  owner: string,
+  id: string,
+  requestedPage: number,
+  limit: number,
+  options: { pdfPage?: number } = {}
+): Promise<BookPagesResponse | undefined> {
   if (!UUID_RE.test(id)) return undefined;
+  if (options.pdfPage !== undefined) {
+    if (uploadStore?.getPageByPdfNumber) {
+      return uploadStore.getPageByPdfNumber(owner, id, options.pdfPage);
+    }
+    const uploaded = await getUpload(owner, id);
+    if (!uploaded) return undefined;
+    const match = uploaded.pages.find((entry) => entry.page === options.pdfPage);
+    return {
+      bookId: id,
+      pageCount: uploaded.pages.length,
+      page: options.pdfPage,
+      pages: match ? [match] : [],
+    };
+  }
   if (uploadStore?.getPages) return uploadStore.getPages(owner, id, requestedPage, limit);
   const uploaded = await getUpload(owner, id);
   if (!uploaded) return undefined;
@@ -161,6 +182,63 @@ export async function getUploadCover(
     }
   }
   return undefined;
+}
+
+export async function getUploadPdf(owner: string, id: string): Promise<Buffer | undefined> {
+  if (!UUID_RE.test(id)) return undefined;
+  if (uploadStore?.getPdf) return uploadStore.getPdf(owner, id);
+  try {
+    return await readFile(join(root, owner, id, "original.pdf"));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
+export async function updateUploadStructure(
+  owner: string,
+  id: string,
+  storyStartPage: number,
+  storyEndPage?: number
+): Promise<Book | undefined> {
+  if (!UUID_RE.test(id)) return undefined;
+  const uploaded = await getUpload(owner, id);
+  if (!uploaded) return undefined;
+  const totalPages = Math.max(
+    uploaded.book.pageCount ?? 0,
+    uploaded.pages.length > 0 ? uploaded.pages[uploaded.pages.length - 1].page : 1,
+    1
+  );
+  const clampedStart = Math.max(1, Math.min(storyStartPage, totalPages));
+  const clampedEnd = Math.max(
+    clampedStart,
+    Math.min(storyEndPage ?? uploaded.book.structure?.storyEndPage ?? totalPages, totalPages)
+  );
+  const frontMatterPages: number[] = [];
+  for (let p = 1; p < clampedStart; p += 1) frontMatterPages.push(p);
+  const backMatterPages: number[] = [];
+  for (let p = clampedEnd + 1; p <= totalPages; p += 1) backMatterPages.push(p);
+
+  const nextBook: Book = {
+    ...uploaded.book,
+    structure: {
+      storyStartPage: clampedStart,
+      storyEndPage: clampedEnd,
+      frontMatterPages,
+      backMatterPages,
+      confidence: "high",
+      reason: `Custom start page set to page ${clampedStart}.`,
+      source: "user",
+    },
+  };
+
+  if (uploadStore?.updateBookMeta) {
+    const ok = await uploadStore.updateBookMeta(owner, id, nextBook);
+    return ok ? nextBook : undefined;
+  }
+  const bookPath = join(root, owner, id, "book.json");
+  await writeFile(bookPath, JSON.stringify({ ...uploaded, book: nextBook }));
+  return nextBook;
 }
 
 export async function deleteUpload(owner: string, id: string): Promise<boolean> {
@@ -219,19 +297,33 @@ export async function createUpload(owner: string, file: Express.Multer.File): Pr
         : "Your uploaded book";
 
     cover = await extractCoverImage(parser);
-    const template = await generateUploadTemplate({
-      title,
-      author,
-      pages,
-      catalogBooks,
-      mode,
-      callModel: (prompt) =>
-        callChatModel(prompt, [{ role: "user", content: "Generate the JSON debate card now." }], {
-          maxTokens: 400,
-          temperature: 0.3,
-          timeoutMs: 20000,
-        }),
-    });
+    const [template, structure] = await Promise.all([
+      generateUploadTemplate({
+        title,
+        author,
+        pages,
+        catalogBooks,
+        mode,
+        callModel: (prompt) =>
+          callChatModel(prompt, [{ role: "user", content: "Generate the JSON debate card now." }], {
+            maxTokens: 400,
+            temperature: 0.3,
+            timeoutMs: 20000,
+          }),
+      }),
+      analyzePdfStructure(pages, {
+        title,
+        author,
+        totalPages: info.total,
+        mode,
+        callModel: (systemPrompt, userContent) =>
+          callChatModel(systemPrompt, [{ role: "user", content: userContent }], {
+            maxTokens: 200,
+            temperature: 0.1,
+            timeoutMs: 12000,
+          }),
+      }),
+    ]);
 
     const id = randomUUID();
     record = {
@@ -248,6 +340,8 @@ export async function createUpload(owner: string, file: Express.Multer.File): Pr
         coverUrl: cover ? `/api/books/${id}/cover` : undefined,
         pageCount: info.total,
         createdAt: new Date().toISOString(),
+        structure,
+        hasPdfBinary: true,
         reference:
           template.templateSource === "auto"
             ? "Template drafted automatically from sampled pages of your PDF. Debate responses cite retrieved PDF pages."
@@ -266,7 +360,8 @@ export async function createUpload(owner: string, file: Express.Multer.File): Pr
     await uploadStore.save(
       owner,
       record,
-      cover ? { data: cover.data, mime: cover.mime } : null
+      cover ? { data: cover.data, mime: cover.mime } : null,
+      file.buffer
     );
     return record.book;
   }

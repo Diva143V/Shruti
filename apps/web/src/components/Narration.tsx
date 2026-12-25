@@ -27,10 +27,14 @@ import type {
 } from "@book-tale/shared";
 import {
   getBookPages,
+  getReadingProgress,
   getVoiceOptions,
   postTranslate,
+  readLocalProgress,
   readStoredVoiceSettings,
+  saveReadingProgress,
   writeDebatePassageSeed,
+  writeLocalProgress,
 } from "../api";
 import { useSpeechPlayer } from "../hooks/useSpeechPlayer";
 import { BookCover } from "./BookCover";
@@ -165,12 +169,20 @@ export function Narration({
   const [voiceSettings, setVoiceSettings] = useState<VoiceSettings>(() => readStoredVoiceSettings());
   const [voiceOptions, setVoiceOptions] = useState<VoiceOptionsResponse | null>(null);
 
-  // Reader paging: keep requested index separate from server-clamped display values to avoid double fetch.
+  // Reader paging: resume saved progress (or detected story start) when available.
+  const initialNarrationPage = useMemo(() => {
+    if (!isUpload) return 1;
+    const saved = readLocalProgress(book.id);
+    if (saved && saved.currentPage >= 1) return saved.currentPage;
+    return book.structure?.storyStartPage ?? 1;
+  }, [book.id, book.structure?.storyStartPage, isUpload]);
   const [pageAttempt, setPageAttempt] = useState(0);
-  const [requestedPage, setRequestedPage] = useState(1);
-  const [activeReadablePage, setActiveReadablePage] = useState(1);
+  const [requestedPage, setRequestedPage] = useState(initialNarrationPage);
+  const [activeReadablePage, setActiveReadablePage] = useState(initialNarrationPage);
   const [activePdfPage, setActivePdfPage] = useState<number | null>(null);
-  const [pageInput, setPageInput] = useState("1");
+  const [pageInput, setPageInput] = useState(String(initialNarrationPage));
+  const [progressReady, setProgressReady] = useState(!isUpload);
+  const progressTimerRef = useRef<number | undefined>(undefined);
   const [pageCount, setPageCount] = useState(book.pageCount ?? 1);
   const [pageText, setPageText] = useState("");
   const [pageLoading, setPageLoading] = useState(isUpload);
@@ -230,6 +242,50 @@ export function Narration({
       });
     return () => abort.abort();
   }, []);
+
+  useEffect(() => {
+    if (!isUpload) return;
+    const abort = new AbortController();
+    void getReadingProgress(book.id, abort.signal)
+      .then(({ progress }) => {
+        if (abort.signal.aborted || !progress) return;
+        const local = readLocalProgress(book.id);
+        if (!local || Date.parse(progress.updatedAt) >= Date.parse(local.updatedAt)) {
+          setRequestedPage(progress.currentPage);
+          writeLocalProgress(progress);
+        }
+      })
+      .catch(() => {
+        // Keep local progress when offline.
+      })
+      .finally(() => {
+        if (!abort.signal.aborted) setProgressReady(true);
+      });
+    return () => {
+      abort.abort();
+      if (progressTimerRef.current) window.clearTimeout(progressTimerRef.current);
+    };
+  }, [book.id, isUpload]);
+
+  useEffect(() => {
+    if (!isUpload || !progressReady || pageLoading || pageError || pageCount < 1) return;
+    const nextProgress = {
+      bookId: book.id,
+      currentPage: activeReadablePage,
+      totalPages: pageCount,
+      completed: activeReadablePage >= pageCount,
+      updatedAt: new Date().toISOString(),
+    };
+    writeLocalProgress(nextProgress);
+    if (progressTimerRef.current) window.clearTimeout(progressTimerRef.current);
+    progressTimerRef.current = window.setTimeout(() => {
+      void saveReadingProgress(book.id, {
+        currentPage: activeReadablePage,
+        totalPages: pageCount,
+        completed: activeReadablePage >= pageCount,
+      }).catch(() => {});
+    }, 350);
+  }, [book.id, isUpload, progressReady, pageLoading, pageError, activeReadablePage, pageCount]);
 
   useEffect(() => {
     if (!isUpload) return;

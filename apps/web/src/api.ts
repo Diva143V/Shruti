@@ -9,6 +9,7 @@ import type {
   JournalEntry,
   MemoryReflectionResponse,
   MemoryRetainRequest,
+  ReadingProgress,
   RecapRequest,
   RecapResponse,
   SarvamKeyStatus,
@@ -219,15 +220,93 @@ export function getBookPages(
   bookId: string,
   page = 1,
   limit = 1,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options?: { byPdfPage?: boolean }
 ) {
-  const qs = new URLSearchParams({
-    page: String(page),
-    limit: String(limit),
-  });
+  const qs = options?.byPdfPage
+    ? new URLSearchParams({ pdfPage: String(page) })
+    : new URLSearchParams({
+        page: String(page),
+        limit: String(limit),
+      });
   return request<BookPagesResponse>(
     `/api/books/${encodeURIComponent(bookId)}/pages?${qs.toString()}`,
     { signal }
+  );
+}
+
+const PROGRESS_KEY_PREFIX = "book-tale.reading-progress.v1.";
+
+export function readLocalProgress(bookId: string): ReadingProgress | null {
+  try {
+    const raw = window.localStorage.getItem(`${PROGRESS_KEY_PREFIX}${bookId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ReadingProgress>;
+    if (
+      typeof parsed.currentPage !== "number" ||
+      typeof parsed.totalPages !== "number" ||
+      !Number.isFinite(parsed.currentPage) ||
+      !Number.isFinite(parsed.totalPages)
+    ) {
+      return null;
+    }
+    return {
+      bookId,
+      currentPage: Math.max(1, Math.floor(parsed.currentPage)),
+      totalPages: Math.max(1, Math.floor(parsed.totalPages)),
+      completed: Boolean(parsed.completed),
+      updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function writeLocalProgress(progress: ReadingProgress): void {
+  try {
+    window.localStorage.setItem(
+      `${PROGRESS_KEY_PREFIX}${progress.bookId}`,
+      JSON.stringify(progress)
+    );
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export function getReadingProgress(bookId: string, signal?: AbortSignal) {
+  return request<{ progress: ReadingProgress | null; persistent: boolean }>(
+    `/api/books/${encodeURIComponent(bookId)}/progress`,
+    { signal }
+  );
+}
+
+export function saveReadingProgress(
+  bookId: string,
+  payload: { currentPage: number; totalPages: number; completed: boolean },
+  signal?: AbortSignal
+) {
+  return request<{ progress: ReadingProgress; persistent: boolean }>(
+    `/api/books/${encodeURIComponent(bookId)}/progress`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal,
+    }
+  );
+}
+
+export function updateBookStructure(
+  bookId: string,
+  payload: { storyStartPage: number; storyEndPage?: number }
+) {
+  return request<import("@book-tale/shared").Book>(
+    `/api/books/${encodeURIComponent(bookId)}/structure`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }
   );
 }
 

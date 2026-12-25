@@ -6,6 +6,7 @@ import { createNoopJournalStore, createPostgresJournalStore } from "./journalSto
 import { getMemoryAdapter, logMemoryError } from "./memory.js";
 import { createEphemeralMemoryStore, openPostgresMemoryStoreFromPool } from "./memoryStore.js";
 import { createMemoryWorkflow } from "./memoryWorkflow.js";
+import { createNoopProgressStore, createPostgresProgressStore } from "./progressStore.js";
 import { createPostgresUploadStore } from "./uploadStore.js";
 import { setUploadStore } from "./uploads.js";
 import { attachVoiceGateway } from "./voiceGateway.js";
@@ -24,9 +25,10 @@ try {
       ? await openPostgresMemoryStoreFromPool(pool)
       : createEphemeralMemoryStore();
   const journalStore = pool ? await createPostgresJournalStore(pool) : createNoopJournalStore();
+  const progressStore = pool ? await createPostgresProgressStore(pool) : createNoopProgressStore();
   if (pool) {
     setUploadStore(await createPostgresUploadStore(pool));
-    console.log("Postgres persistence enabled (memory, journal, uploads).");
+    console.log("Postgres persistence enabled (memory, journal, uploads, progress).");
   } else if (config.hindsightMode === "demo") {
     console.warn("Demo memory is ephemeral. Set MEMORY_DATABASE_URL to enable restart recovery.");
   }
@@ -37,6 +39,7 @@ try {
   const app = createApp(config, workflow, {
     voiceReady: true,
     journalStore,
+    progressStore,
     dbReady: Boolean(pool),
   });
   workflow.start();

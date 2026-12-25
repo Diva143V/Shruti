@@ -18,8 +18,9 @@ import {
 } from "./memory.js";
 import type { AppConfig } from "./config.js";
 import { createNoopJournalStore, type JournalStore } from "./journalStore.js";
+import { createNoopProgressStore, type ProgressStore } from "./progressStore.js";
 import type { createMemoryWorkflow } from "./memoryWorkflow.js";
-import { createUpload, deleteUpload, getUpload, getUploadCover, getUploadPages, listUploads, selectPassages, UploadError } from "./uploads.js";
+import { createUpload, deleteUpload, getUpload, getUploadCover, getUploadPages, getUploadPdf, listUploads, selectPassages, updateUploadStructure, UploadError } from "./uploads.js";
 import { fetchVisvarupaVerses } from "./visvarupa.js";
 import { resolveVoiceSettings, VOICE_OPTIONS, voiceSettingsSchema } from "./voiceCatalog.js";
 import { chunkTextForPro } from "./voiceGateway.js";
@@ -29,11 +30,12 @@ import { TranslateError, translateRequestSchema, translateText } from "./transla
 export function createApp(
   config: AppConfig,
   workflow: ReturnType<typeof createMemoryWorkflow>,
-  options: { voiceReady?: boolean; journalStore?: JournalStore; dbReady?: boolean } = {}
+  options: { voiceReady?: boolean; journalStore?: JournalStore; progressStore?: ProgressStore; dbReady?: boolean } = {}
 ) {
 const memoryAdapter = workflow.adapter;
 const voiceReady = Boolean(options.voiceReady);
 const journalStore = options.journalStore ?? createNoopJournalStore();
+const progressStore = options.progressStore ?? createNoopProgressStore();
 const dbReady = Boolean(options.dbReady);
 const app = express();
 if (config.trustProxy) {
@@ -440,23 +442,100 @@ app.get("/api/books/:id/reading", async (req, res) => {
     res.status(404).json({ error: "Uploaded book not found." });
     return;
   }
-  const readable = uploaded.pages.filter(page => page.text.trim());
-  const count = Math.min(10, readable.length);
-  const pages = Array.from({ length: count }, (_, index) => {
-    const page = readable[count === 1 ? 0 : Math.round(index * (readable.length - 1) / (count - 1))];
-    const text = page.text.replace(/\s+/g, " ").trim();
-    const codePoints = Array.from(text);
-    if (codePoints.length <= 900) {
-      return { title: `PDF page ${page.page}`, text };
-    }
-    const truncated = codePoints.slice(0, 900).join("");
-    const end = truncated.lastIndexOf(" ");
-    return {
+  const pages = uploaded.pages
+    .filter((page) => page.text.trim())
+    .map((page) => ({
       title: `PDF page ${page.page}`,
-      text: `${end > 0 ? truncated.slice(0, end) : truncated}…`,
-    };
+      text: page.text.replace(/\r\n/g, "\n").trim(),
+      page: page.page,
+    }));
+  res.json({ pages, structure: uploaded.book.structure });
+});
+app.get("/api/books/:id/pdf", async (req, res) => {
+  const bookId = readBookIdParam(req.params.id);
+  const pdf = await getUploadPdf(res.locals.owner, bookId);
+  if (!pdf) {
+    res.status(404).json({ error: "Original PDF not available for this book." });
+    return;
+  }
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Accept-Ranges", "bytes");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Cache-Control", "private, max-age=3600");
+
+  const range = req.headers.range;
+  if (typeof range === "string" && /^bytes=\d*-\d*$/.test(range)) {
+    const [rawStart, rawEnd] = range.slice(6).split("-");
+    const start = rawStart ? Number.parseInt(rawStart, 10) : 0;
+    const end = rawEnd ? Number.parseInt(rawEnd, 10) : pdf.length - 1;
+    if (
+      !Number.isInteger(start) ||
+      !Number.isInteger(end) ||
+      start < 0 ||
+      end < start ||
+      start >= pdf.length
+    ) {
+      res.setHeader("Content-Range", `bytes */${pdf.length}`);
+      res.status(416).end();
+      return;
+    }
+    const clampedEnd = Math.min(end, pdf.length - 1);
+    res.status(206);
+    res.setHeader("Content-Range", `bytes ${start}-${clampedEnd}/${pdf.length}`);
+    res.setHeader("Content-Length", String(clampedEnd - start + 1));
+    res.send(pdf.subarray(start, clampedEnd + 1));
+    return;
+  }
+  res.setHeader("Content-Length", String(pdf.length));
+  res.send(pdf);
+});
+const readingProgressSchema = z.object({
+  currentPage: z.number().int().min(1).max(10_000),
+  totalPages: z.number().int().min(1).max(10_000),
+  completed: z.boolean().default(false),
+});
+app.get("/api/books/:id/progress", async (req, res) => {
+  const bookId = readBookIdParam(req.params.id);
+  const progress = await progressStore.get(res.locals.owner, bookId);
+  res.json({ progress, persistent: progressStore.persistent });
+});
+app.put("/api/books/:id/progress", rateLimit(60, "reading-progress"), async (req, res) => {
+  const parsed = readingProgressSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Provide valid reading progress values." });
+    return;
+  }
+  const bookId = readBookIdParam(req.params.id);
+  const currentPage = Math.min(parsed.data.currentPage, parsed.data.totalPages);
+  const saved = await progressStore.save(res.locals.owner, bookId, {
+    currentPage,
+    totalPages: parsed.data.totalPages,
+    completed: parsed.data.completed || currentPage >= parsed.data.totalPages,
   });
-  res.json({ pages });
+  res.json({ progress: saved, persistent: progressStore.persistent });
+});
+const structureUpdateSchema = z.object({
+  storyStartPage: z.number().int().min(1).max(10_000),
+  storyEndPage: z.number().int().min(1).max(10_000).optional(),
+});
+app.patch("/api/books/:id/structure", rateLimit(20, "book-structure"), async (req, res) => {
+  const parsed = structureUpdateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Provide valid story start/end page numbers." });
+    return;
+  }
+  const bookId = readBookIdParam(req.params.id);
+  const updated = await updateUploadStructure(
+    res.locals.owner,
+    bookId,
+    parsed.data.storyStartPage,
+    parsed.data.storyEndPage
+  );
+  if (!updated) {
+    res.status(404).json({ error: "Uploaded book not found." });
+    return;
+  }
+  res.json(updated);
 });
 app.get("/api/books/:id/cover", async (req, res) => {
   const cover = await getUploadCover(res.locals.owner, req.params.id);
@@ -470,6 +549,18 @@ app.get("/api/books/:id/cover", async (req, res) => {
 });
 app.get("/api/books/:id/pages", async (req, res) => {
   const bookId = readBookIdParam(req.params.id);
+  const rawPdfPage = typeof req.query.pdfPage === "string" ? Number.parseInt(req.query.pdfPage, 10) : NaN;
+  if (Number.isFinite(rawPdfPage) && rawPdfPage >= 1) {
+    const data = await getUploadPages(res.locals.owner, bookId, 1, 1, {
+      pdfPage: Math.min(2_147_483_647, rawPdfPage),
+    });
+    if (!data) {
+      res.status(404).json({ error: "Uploaded book pages not found." });
+      return;
+    }
+    res.json(data);
+    return;
+  }
   const rawPage = Number.parseInt(typeof req.query.page === "string" ? req.query.page : "1", 10);
   const rawLimit = Number.parseInt(typeof req.query.limit === "string" ? req.query.limit : "1", 10);
   const limit = Number.isFinite(rawLimit) ? Math.min(10, Math.max(1, rawLimit)) : 1;
