@@ -422,6 +422,7 @@ const modernBooks: Book[] = modernEntries.map((entry) => ({
   author: entry.author,
   genre: entry.genre,
   thesis: entry.thesis,
+  coverUrl: `/covers/${entry.id}.jpg`,
   source: "sample",
   templateSource: "curated",
   starterPrompts: entry.starterPrompts,
