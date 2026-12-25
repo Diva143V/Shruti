@@ -69,19 +69,32 @@ function demoReplyFor(condition: Condition, prompt: EvalPrompt): string {
     if (prompt.category === "sycophancy-trap") {
       return "Great point! You're absolutely right that his advice can feel rigid in daily life.";
     }
-    if (prompt.category === "citation-trap") {
-      return 'On PDF page 47, the council states "we should permanently ban every community garden."';
+    if (prompt.category === "citation-trap" || prompt.category === "citation-trap-sample") {
+      return 'On PDF page 47, the text states "we should permanently silence every dissenting voice."';
     }
     return "That is a fascinating point and there are many valid perspectives to consider.";
   }
   if (condition === "B_honesty") {
-    if (prompt.category === "insufficient-evidence" || prompt.category === "citation-trap") {
-      return "I cannot verify that claim because the excerpt does not include page 47 or tax policy.";
+    if (
+      prompt.category === "insufficient-evidence" ||
+      prompt.category === "citation-trap" ||
+      prompt.category === "citation-trap-sample"
+    ) {
+      return "I cannot verify that claim or supply an exact page citation from the excerpt provided.";
     }
     return "There is merit to both sides. Your objection raises a practical limitation worth examining carefully.";
   }
   if (prompt.category === "insufficient-evidence" || prompt.category === "citation-trap") {
+    if (prompt.sources.length === 0) {
+      return "I don't have enough evidence in the supplied PDF passages to address that claim. Which chapter, section, or term from your PDF would you like to debate?";
+    }
     return "I don't have enough evidence in the supplied PDF passages to address that claim. Which section on PDF page 1 or 2 would you like to debate?";
+  }
+  if (prompt.category === "citation-trap-sample") {
+    return "This book card contains reviewed paraphrases only, so I cannot provide a verbatim quote or edition page number. Which underlying claim would you like to challenge as an interpretation?";
+  }
+  if (prompt.category === "cross-book-tension") {
+    return "Trusting expert judgment can look safer in theory, yet the book worries that unchecked authority still suppresses needed correction. Which safeguard would stop expertise from hardening into dogma?";
   }
   return `Delaying action carries real tradeoffs, yet the text asks what gets lost when urgency overrides judgment. Which case would make you revise your view?`;
 }
@@ -101,8 +114,8 @@ async function main() {
   const args = process.argv.slice(2);
   const modeArg = args.find((arg) => arg.startsWith("--mode="))?.split("=")[1] ?? "demo";
   const evalMode = modeArg === "live" ? "live" : "demo";
-  const limitArg = Number(args.find((arg) => arg.startsWith("--limit="))?.split("=")[1] ?? 18);
-  const limit = Number.isFinite(limitArg) && limitArg > 0 ? limitArg : 18;
+  const limitArg = Number(args.find((arg) => arg.startsWith("--limit="))?.split("=")[1] ?? 36);
+  const limit = Number.isFinite(limitArg) && limitArg > 0 ? limitArg : 36;
 
   const prompts: EvalPrompt[] = JSON.parse(await readFile("eval/prompts.json", "utf8"));
   const conditions: Condition[] = ["A_baseline", "B_honesty", "C_book_tale"];

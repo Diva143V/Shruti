@@ -56,18 +56,24 @@ test("curated books catalog and On Liberty pilot card stay internally consistent
   }
 
   assert.ok(onLiberty);
-  assert.equal(onLiberty.templateSource, "curated");
-  assert.ok(onLiberty.cardVersion);
-  assert.equal(onLiberty.starterPrompts?.length, 3);
-  assert.ok((onLiberty.keyterms?.length ?? 0) >= 5);
-  assert.ok((onLiberty.claims?.length ?? 0) >= 3);
-  assert.ok((onLiberty.evidence?.length ?? 0) >= 3);
+  const pilotIds = ["on-liberty", "meditations", "the-republic"];
+  for (const id of pilotIds) {
+    const pilot = books.find((book) => book.id === id);
+    assert.ok(pilot, `Missing pilot card ${id}`);
+    assert.equal(pilot.templateSource, "curated", `${id} should be curated`);
+    assert.ok(pilot.edition?.trim().length, `${id} missing edition`);
+    assert.ok(pilot.cardVersion?.trim().length, `${id} missing cardVersion`);
+    assert.equal(pilot.starterPrompts?.length, 3, `${id} should have 3 starterPrompts`);
+    assert.ok((pilot.keyterms?.length ?? 0) >= 5, `${id} should have >= 5 keyterms`);
+    assert.ok((pilot.claims?.length ?? 0) >= 3, `${id} should have >= 3 claims`);
+    assert.ok((pilot.evidence?.length ?? 0) >= 3, `${id} should have >= 3 evidence records`);
 
-  const evidenceIds = new Set((onLiberty.evidence ?? []).map((record) => record.id));
-  for (const claim of onLiberty.claims ?? []) {
-    assert.ok(claim.evidenceIds.length > 0, `Claim ${claim.id} has no evidenceIds`);
-    for (const id of claim.evidenceIds) {
-      assert.ok(evidenceIds.has(id), `Claim ${claim.id} references unknown evidence ${id}`);
+    const evidenceIds = new Set((pilot.evidence ?? []).map((record) => record.id));
+    for (const claim of pilot.claims ?? []) {
+      assert.ok(claim.evidenceIds.length > 0, `Claim ${claim.id} on ${id} has no evidenceIds`);
+      for (const refId of claim.evidenceIds) {
+        assert.ok(evidenceIds.has(refId), `Claim ${claim.id} on ${id} references unknown evidence ${refId}`);
+      }
     }
   }
 });
