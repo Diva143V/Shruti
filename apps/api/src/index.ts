@@ -41,7 +41,7 @@ try {
   });
   workflow.start();
   const server = app.listen(config.port, config.host, () =>
-    console.log(`Book Tale API listening on ${config.host}:${config.port} (${config.sarvamMode})`)
+    console.log(`Shruti API listening on ${config.host}:${config.port} (${config.sarvamMode})`)
   );
   const voiceGateway = attachVoiceGateway(server, { config, workflow });
   const shutdown = () => {
