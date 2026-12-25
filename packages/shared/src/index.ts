@@ -5,6 +5,21 @@ export interface BookConnection {
 
 export type TemplateSource = "curated" | "auto" | "default";
 
+export interface BookEvidenceRecord {
+  id: string;
+  paraphrase: string;
+  section: string;
+  page?: number;
+  limitNote?: string;
+}
+
+export interface BookClaim {
+  id: string;
+  statement: string;
+  evidenceIds: string[];
+  counterPrompt?: string;
+}
+
 export interface Book {
   id: string;
   title: string;
@@ -20,6 +35,11 @@ export interface Book {
   connections?: BookConnection[];
   starterPrompts?: string[];
   templateSource?: TemplateSource;
+  edition?: string;
+  cardVersion?: string;
+  keyterms?: string[];
+  claims?: BookClaim[];
+  evidence?: BookEvidenceRecord[];
 }
 
 export interface Message {
@@ -51,6 +71,7 @@ export interface CitationCheck {
 export interface DebateRequest {
   bookId: string;
   messages: Message[];
+  interruptedSegment?: SpokenSegment;
 }
 
 export interface DebateResponse {
@@ -78,4 +99,82 @@ export interface JournalEntry {
   turnCount: number;
   messages: Message[];
   recapNote?: string;
+}
+
+/**
+ * Day 2 draft contracts — additive only so existing HTTP debate & UI callers
+ * remain unaffected while the team aligns on voice integration.
+ */
+export interface SpokenSegment {
+  segmentId: string;
+  text: string;
+  evidenceIds?: string[];
+}
+
+export type VoiceSessionState =
+  | "ready"
+  | "listening"
+  | "finalizing"
+  | "responding"
+  | "error";
+
+export type TurnMode = "debate" | "narration" | "digest";
+
+export type VoiceClientEvent =
+  | { type: "turn.start"; turnId: string; language?: string; mode?: TurnMode }
+  | { type: "turn.end"; turnId: string }
+  | {
+      type: "turn.text";
+      turnId: string;
+      text: string;
+      mode?: TurnMode;
+      interruptedSegment?: SpokenSegment;
+    }
+  | { type: "reply.stop"; replyId: string }
+  | { type: "segment.played"; replyId: string; segmentId: string };
+
+export type VoiceServerEvent =
+  | { type: "session.state"; state: VoiceSessionState }
+  | { type: "transcript.partial"; turnId: string; text: string }
+  | { type: "transcript.final"; turnId: string; text: string }
+  | {
+      type: "reply.segment";
+      replyId: string;
+      segment: SpokenSegment;
+      resolvedEvidence?: BookEvidenceRecord[];
+    }
+  | { type: "reply.segment_end"; replyId: string; segmentId: string }
+  | {
+      type: "reply.complete";
+      replyId: string;
+      interrupted: boolean;
+      incomplete?: boolean;
+      grounding?: CitationCheck;
+    }
+  | { type: "error"; code: string; message: string; turnId?: string; replyId?: string };
+
+export interface DigestRequest {
+  bookId: string;
+}
+
+export interface DigestResponse {
+  bookId: string;
+  mode: "demo" | "live";
+  script: string;
+  segments: SpokenSegment[];
+  sources: SourcePassage[];
+  grounding?: CitationCheck;
+  cached?: boolean;
+}
+
+export interface RecapRequest {
+  bookId: string;
+  messages: Message[];
+}
+
+export interface RecapResponse {
+  readerPosition: string;
+  strongestCounterargument: string;
+  openQuestion: string;
+  mode: "demo" | "live";
 }
