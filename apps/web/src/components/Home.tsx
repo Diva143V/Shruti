@@ -38,7 +38,7 @@ export function Home({
           </span>
           <h1>Read a book. Then argue with it.</h1>
           <p className="home-subtitle">
-            Most summaries hand you answers. Book Tale puts you across the table from an AI
+            Most summaries hand you answers. Shruti puts you across the table from an AI
             debate partner that defends the author’s strongest case, pushes back on your
             assumptions, and asks the question that sharpens your thinking.
           </p>
@@ -114,7 +114,7 @@ export function Home({
       <section className="home-section" aria-labelledby="how-it-works-heading">
         <div className="home-section-head">
           <span className="eyebrow">Simple 3-step loop</span>
-          <h2 id="how-it-works-heading">How Book Tale works</h2>
+          <h2 id="how-it-works-heading">How Shruti works</h2>
         </div>
 
         <div className="home-steps">
@@ -269,7 +269,7 @@ export function Home({
 
       <footer className="home-footer">
         <small>
-          Book Tale uses Sarvam AI to process audio and text during live debates. Public-domain
+          Shruti uses Sarvam AI to process audio and text during live debates. Public-domain
           pilot cards use original paraphrases; contemporary novels include discussion themes only
           with no copyrighted text.
         </small>

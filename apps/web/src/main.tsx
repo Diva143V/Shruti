@@ -138,7 +138,7 @@ function App() {
             <span className="brand-mark" aria-hidden="true">
               <BookOpen size={20} strokeWidth={1.9} />
             </span>
-            <span className="brand-word">Book Tale</span>
+            <span className="brand-word">Shruti</span>
           </a>
 
           <nav className="main-nav" aria-label="Main navigation">

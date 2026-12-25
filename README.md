@@ -1,6 +1,6 @@
-# Book Tale
+# Shruti
 
-Socratic Book Debate Partner for a three-person, five-day Sarvam hackathon.
+Socratic Book Debate & Narration Partner (*formerly Book Tale*) for a three-person, five-day Sarvam hackathon.
 
 ## Run locally
 
