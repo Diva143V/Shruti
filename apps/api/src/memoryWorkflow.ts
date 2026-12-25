@@ -1,0 +1,156 @@
+import { createHash, randomUUID } from "node:crypto";
+import {
+  createGroupQueueStore, createInMemoryAdapter, deriveBankId, deriveGroupBankId,
+  formatRetainedStance, GroupMemoryError, logMemoryError, nominateGroupMemory, recalledRecord,
+  type GroupMemoryNominateRequest, type MemoryAdapter, type MemoryRetainRequest,
+} from "./memory.js";
+import type { MemoryStore, MemoryWork } from "./memoryStore.js";
+
+export function createMemoryWorkflow(store: MemoryStore, provider: MemoryAdapter) {
+  const enabled = () => { if (provider.mode === "off") throw new GroupMemoryError("Group memory is disabled.", 503); };
+  const writable = (clearing?: boolean) => { if (clearing) throw new GroupMemoryError("Memory deletion is still processing.", 409); };
+  const start = (item: MemoryWork) => { item.operationId = randomUUID(); item.state = "queued"; };
+  const demo = async (bank: string) => {
+    const adapter = createInMemoryAdapter();
+    const state = await store.read(bank);
+    if (!state.clearing) for (const item of state.items.filter(item => item.state === "completed")) {
+      await adapter.retain(bank, item.content, item.metadata);
+    }
+    return adapter;
+  };
+  const adapter: MemoryAdapter = {
+    ...provider,
+    async count(bank) { return (await store.read(bank)).items.filter(item => !item.group && item.state === "completed").length; },
+    async recall(bank, query, limit, signal) {
+      const state = await store.read(bank);
+      if (state.clearing) return [];
+      if (provider.mode === "demo") return (await demo(bank)).recall(bank, query, limit, signal);
+      const results = await provider.recall(bank, query, limit, signal);
+      // Extraction can expose partial records before the operation completes.
+      // Only return records attributable to a completed document in our ledger.
+      const complete = new Set(state.items.filter(item => item.state === "completed").map(item => item.id));
+      return results.filter(result => complete.has(recalledRecord(result).metadata?.saveId ?? ""));
+    },
+    async recent(bank, limit) { return (await demo(bank)).recent!(bank, limit); },
+    async reflect(bank, query, signal) {
+      const state = await store.read(bank);
+      if (state.clearing) return "";
+      if (provider.mode === "demo") return (await demo(bank)).reflect(bank, query, signal);
+      // Do not synthesize a bank containing partially extracted, unapproved work.
+      if (state.items.some(item => item.operationId && item.state !== "completed" && item.state !== "rejected")) {
+        throw new GroupMemoryError("Memory processing must finish before reflection.", 409);
+      }
+      return provider.reflect(bank, query, signal);
+    },
+  };
+
+  let running: Promise<void> | undefined;
+  let timer: NodeJS.Timeout | undefined;
+  async function processPending() {
+    for (const bank of await store.pending()) {
+      const state = await store.read(bank);
+      if (state.clearing) {
+        // Repeating DELETE after a crash is safe, and saves remain blocked until committed.
+        try {
+          await store.finishClear(bank, () => provider.clear(bank));
+        } catch (error) { logMemoryError("clear-recovery", error); }
+        continue;
+      }
+      for (const item of state.items) {
+        if (item.state !== "queued" && item.state !== "submitted") continue;
+        try {
+          let result: "completed" | "failed" | undefined;
+          if (provider.mode === "demo") result = "completed";
+          else {
+            if (!provider.submit || !provider.operation) throw new Error("Durable operations are unavailable");
+            if (item.state === "queued") {
+              // The UUID is persisted before this call. Lost responses reuse the same UUID.
+              await provider.submit(bank, item.content, item.metadata, item.operationId!, item.id);
+              await store.change(bank, current => {
+                const work = current.items.find(entry => entry.id === item.id);
+                if (work && work.operationId === item.operationId && work.state === "queued") work.state = "submitted";
+              });
+            }
+            const status = await provider.operation(bank, item.operationId!);
+            if (status === "completed") result = "completed";
+            if (status === "failed" || status === "cancelled") result = "failed";
+            // Missing status after acceptance is unresolved, never a new submission.
+          }
+          if (result) await store.change(bank, current => {
+            const work = current.items.find(entry => entry.id === item.id);
+            if (!work || work.operationId !== item.operationId || (work.state !== "queued" && work.state !== "submitted")) return;
+            work.state = result;
+            if (work.group && result === "completed") work.group.status = "approved";
+            // TODO(phase-2): publish an idempotent digest invalidation after this commit.
+          });
+        } catch (error) { logMemoryError("reconcile", error); }
+      }
+    }
+  }
+  const tick = () => running ??= processPending().catch(error => logMemoryError("worker", error)).finally(() => { running = undefined; });
+  return {
+    adapter,
+    tick,
+    start() { if (!timer) { void tick(); timer = setInterval(() => { void tick(); }, 2000); timer.unref(); } },
+    async stop() { if (timer) clearInterval(timer); timer = undefined; await running; await store.close(); },
+    async save(owner: string, input: MemoryRetainRequest, idempotencyKey?: string) {
+      if (provider.mode === "off") return { saved: false, reason: "off" };
+      if (!input.messages.some(message => message.role === "user" && message.content.trim()) && !input.recapNote?.trim()) return { saved: false };
+      if (idempotencyKey && !/^[\w-]{1,128}$/.test(idempotencyKey)) throw new GroupMemoryError("Invalid Idempotency-Key.", 400);
+      const bank = deriveBankId(owner);
+      const id = idempotencyKey ? createHash("sha256").update(idempotencyKey).digest("hex") : randomUUID();
+      const content = formatRetainedStance(input);
+      return store.change(bank, state => {
+        writable(state.clearing);
+        const existing = state.items.find(item => item.id === id);
+        if (existing) {
+          if (existing.content !== content || existing.metadata.bookId !== input.bookId) throw new GroupMemoryError("Save identity already belongs to different debate details.", 409);
+          if (existing.state === "failed") start(existing);
+          return { accepted: true, saved: existing.state === "completed", queued: existing.state !== "completed" };
+        }
+        const item: MemoryWork = { id, content, metadata: { bookId: input.bookId, bookTitle: input.bookTitle, source: "reader-debate", saveId: id }, state: "queued" };
+        start(item); state.items.push(item);
+        return { accepted: true, saved: false, queued: true };
+      });
+    },
+    async nominate(input: GroupMemoryNominateRequest) {
+      enabled();
+      const group = nominateGroupMemory(input, createGroupQueueStore());
+      return store.change(deriveGroupBankId(input.inviteCode, input.bookId), state => {
+        state.items.push({ id: group.id, group, content: `${group.distilledArgument}${group.counterQuestion ? ` Open question: ${group.counterQuestion}` : ""}`, metadata: { bookId: group.bookId, source: "group-approved", saveId: group.id }, state: "nominated" });
+        return group;
+      });
+    },
+    async queue(code: string, book: string) {
+      return (await store.read(deriveGroupBankId(code, book))).items.flatMap(item => item.group ? [{ ...item.group, ...(item.state === "failed" ? { processing: "failed" } : item.operationId && item.state !== "completed" ? { processing: "pending" } : {}) }] : []).reverse();
+    },
+    async review(code: string, book: string, id: string, decision: "approved" | "rejected") {
+      enabled();
+      return store.change(deriveGroupBankId(code, book), state => {
+        const item = state.items.find(item => item.id === id);
+        if (!item?.group) throw new GroupMemoryError("Group nomination not found.", 404);
+        if (item.state !== "nominated" && item.state !== "failed") throw new GroupMemoryError("This nomination is already decided or processing.", 409);
+        // Failed extraction may have partial remote records. Retry approval to reconcile it.
+        if (decision === "rejected" && item.operationId) throw new GroupMemoryError("Retry the failed approval before changing its decision.", 409);
+        if (decision === "approved") start(item);
+        else { item.state = "rejected"; item.group.status = "rejected"; }
+        return item.group;
+      });
+    },
+    async clear(owner: string) {
+      if (provider.mode === "off") return;
+      const bank = deriveBankId(owner);
+      await store.change(bank, state => {
+        writable(state.clearing);
+        if (state.items.some(item => item.state === "queued" || item.state === "submitted")) throw new GroupMemoryError("Wait for pending saves before clearing memory.", 409);
+        state.clearing = true;
+      });
+      try {
+        await store.finishClear(bank, () => provider.clear(bank));
+      } catch (error) {
+        logMemoryError("reader-clear", error);
+        throw new GroupMemoryError("Unable to clear memory right now. Deletion will retry automatically.", 502);
+      }
+    },
+  };
+}

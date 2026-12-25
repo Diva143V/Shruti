@@ -111,7 +111,7 @@ test("recallReaderMemory and recallGroupMemory cap at 3 items / 280 chars and su
     mode: "live",
     async retain() {},
     async recall() {
-      await new Promise((resolve) => setTimeout(resolve, 3_500));
+      await new Promise((resolve) => setTimeout(resolve, 3_500).unref());
       return ["Too late"];
     },
     async reflect() {
@@ -351,7 +351,7 @@ test("createHindsightAdapter sends Bearer auth and hashed bankId without leaking
   await adapter.clear(bankId);
 
   assert.equal(calls.length, 4);
-  assert.deepEqual(recalled, ["Recalled stance on liberty."]);
+  assert.deepEqual(recalled, [{ text: "Recalled stance on liberty." }]);
   assert.equal(reflected, "You consistently favor autonomy.");
   for (const call of calls) {
     assert.ok(call.url.startsWith("https://api.hindsight.example/v1/default/banks/book-tale-"));

@@ -56,26 +56,33 @@ export interface GroupMemoryReviewRequest {
 export class GroupMemoryError extends Error {
   constructor(
     message: string,
-    public readonly status: 400 | 404 | 409 = 400
+    public readonly status: 400 | 404 | 409 | 429 | 502 | 503 = 400
   ) {
     super(message);
     this.name = "GroupMemoryError";
   }
 }
 
+export interface RecalledMemory { id?: string; text: string; metadata?: Record<string, string> }
+export type RecallResult = string | RecalledMemory;
+export function recalledRecord(item: RecallResult): RecalledMemory { return typeof item === "string" ? { text: item } : item; }
+
 export interface MemoryAdapter {
   readonly mode: MemoryMode;
   retain(bankId: string, content: string, metadata?: Record<string, string>): Promise<void>;
-  recall(bankId: string, query: string, limit: number, signal?: AbortSignal): Promise<string[]>;
+  recall(bankId: string, query: string, limit: number, signal?: AbortSignal): Promise<RecallResult[]>;
   reflect(bankId: string, query: string, signal?: AbortSignal): Promise<string>;
   clear(bankId: string): Promise<void>;
   count?(bankId: string): Promise<number>;
+  recent?(bankId: string, limit: number): Promise<RecallResult[]>;
+  submit?(bankId: string, content: string, metadata: Record<string, string>, operationId: string, documentId: string): Promise<void>;
+  operation?(bankId: string, operationId: string): Promise<"pending" | "processing" | "completed" | "failed" | "cancelled" | "missing">;
 }
 
 const MAX_RECALLED = 3;
 const MAX_MEMORY_CHARS = 280;
 const MAX_TENSION_ITEMS = 2;
-const MAX_TENSION_CHARS = 220;
+const MAX_TENSION_CHARS = 200;
 const RECALL_TIMEOUT_MS = 2_500;
 const REFLECT_TIMEOUT_MS = 8_000;
 
@@ -134,7 +141,7 @@ async function withTimeout<T>(
       promise,
       new Promise<T>((resolve) => {
         timer = setTimeout(() => resolve(fallback), timeoutMs);
-        timer.unref?.();
+
       }),
     ]);
   } finally {
@@ -156,7 +163,7 @@ export function deriveBankId(owner: string): string {
 
 export function deriveGroupHash(inviteCode: string): string {
   const normalized = inviteCode.trim().toLowerCase();
-  if (!normalized) {
+  if (normalized.length < 4) {
     throw new GroupMemoryError("A group invite code is required.", 400);
   }
   if (normalized.length > 128) {
@@ -207,17 +214,15 @@ export function createInMemoryAdapter(): MemoryAdapter {
     async retain(bankId, content, metadata) {
       const cleaned = content.replace(/\s+/g, " ").trim();
       if (!cleaned) return;
+      if (!banks.has(bankId) && banks.size >= 500) throw new GroupMemoryError("Memory bank capacity reached.", 429);
       const list = banks.get(bankId) ?? [];
+      if (list.length >= 100) throw new GroupMemoryError("Memory bank capacity reached.", 429);
       list.push({
-        id: randomUUID(),
+        id: metadata?.saveId ?? randomUUID(),
         content: cleaned,
         metadata,
         createdAt: Date.now(),
       });
-      // Keep bounded in-memory history per bank
-      if (list.length > 100) {
-        list.splice(0, list.length - 100);
-      }
       banks.set(bankId, list);
     },
     async recall(bankId, query, limit) {
@@ -231,7 +236,10 @@ export function createInMemoryAdapter(): MemoryAdapter {
           score: countTermHits(record.content, terms),
         }))
         .sort((a, b) => b.score - a.score || b.index - a.index);
-      return ranked.slice(0, limit).map((item) => item.record.content);
+      return ranked.filter(item => item.score > 0).slice(0, limit).map(({record}) => ({ id: record.id, text: record.content, metadata: record.metadata }));
+    },
+    async recent(bankId, limit) {
+      return (banks.get(bankId) ?? []).slice(-limit).reverse().map(record => ({ id: record.id, text: record.content, metadata: record.metadata }));
     },
     async reflect(bankId) {
       const list = banks.get(bankId);
@@ -272,7 +280,7 @@ export function createInMemoryAdapter(): MemoryAdapter {
   };
 }
 
-function extractRecallTexts(payload: unknown): string[] {
+function extractRecallTexts(payload: unknown): RecallResult[] {
   if (!payload || typeof payload !== "object") return [];
   const obj = payload as Record<string, unknown>;
   const candidates = Array.isArray(obj.results)
@@ -282,7 +290,7 @@ function extractRecallTexts(payload: unknown): string[] {
       : Array.isArray(obj.items)
         ? obj.items
         : [];
-  const texts: string[] = [];
+  const texts: RecallResult[] = [];
   for (const item of candidates) {
     if (typeof item === "string" && item.trim()) {
       texts.push(item.trim());
@@ -290,7 +298,8 @@ function extractRecallTexts(payload: unknown): string[] {
       const rec = item as Record<string, unknown>;
       const value = rec.text ?? rec.content ?? rec.memory;
       if (typeof value === "string" && value.trim()) {
-        texts.push(value.trim());
+        const metadata = rec.metadata && typeof rec.metadata === "object" ? Object.fromEntries(Object.entries(rec.metadata).filter((entry): entry is [string, string] => typeof entry[1] === "string")) : undefined;
+        texts.push({ text: value.trim(), ...(typeof rec.id === "string" ? { id: rec.id } : {}), ...(metadata ? { metadata } : {}) });
       }
     }
   }
@@ -316,6 +325,26 @@ export function createHindsightAdapter(options: HindsightAdapterOptions): Memory
 
   return {
     mode: "live",
+    async submit(bankId, content, metadata, operationId, documentId) {
+      const response = await fetchImpl(`${baseUrl}/v1/default/banks/${encodeURIComponent(bankId)}/memories`, {
+        method: "POST", headers: headers(), signal: AbortSignal.timeout(REFLECT_TIMEOUT_MS),
+        body: JSON.stringify({ async: true, operation_id: operationId, items: [{ content, metadata, document_id: documentId }] }),
+      });
+      if (!response.ok) throw new Error("Hindsight submission failed");
+      const result = await response.json() as { operation_id?: string };
+      if (result.operation_id !== operationId) throw new Error("Hindsight stable operation IDs are required");
+    },
+    async operation(bankId, operationId) {
+      const response = await fetchImpl(`${baseUrl}/v1/default/banks/${encodeURIComponent(bankId)}/operations/${encodeURIComponent(operationId)}`, {
+        headers: headers(), signal: AbortSignal.timeout(REFLECT_TIMEOUT_MS),
+      });
+      if (response.status === 404) return "missing";
+      if (!response.ok) throw new Error("Hindsight operation lookup failed");
+      const result = await response.json() as { status?: string };
+      const status = result.status;
+      if (status === "pending" || status === "processing" || status === "completed" || status === "failed" || status === "cancelled") return status;
+      throw new Error("Unknown Hindsight operation status");
+    },
     async retain(bankId, content, metadata) {
       const response = await fetchImpl(
         `${baseUrl}/v1/default/banks/${encodeURIComponent(bankId)}/memories`,
@@ -339,7 +368,7 @@ export function createHindsightAdapter(options: HindsightAdapterOptions): Memory
           method: "POST",
           headers: headers(),
           signal: combineSignals(RECALL_TIMEOUT_MS, signal),
-          body: JSON.stringify({ query, limit }),
+          body: JSON.stringify({ query, max_tokens: Math.max(256, Math.min(2048, limit * 160)) }),
         }
       );
       if (!response.ok) {
@@ -384,7 +413,7 @@ export function createHindsightAdapter(options: HindsightAdapterOptions): Memory
 let cachedAdapter: { key: string; adapter: MemoryAdapter } | undefined;
 
 export function getMemoryAdapter(config: Pick<AppConfig, "hindsightMode" | "hindsightApiUrl" | "hindsightApiKey">): MemoryAdapter {
-  const key = `${config.hindsightMode}:${config.hindsightApiUrl}:${config.hindsightApiKey ? "auth" : "noauth"}`;
+  const key = `${config.hindsightMode}:${config.hindsightApiUrl}:${sha256Hex(config.hindsightApiKey ?? "")}`;
   if (cachedAdapter?.key === key) {
     return cachedAdapter.adapter;
   }
@@ -401,17 +430,17 @@ export function getMemoryAdapter(config: Pick<AppConfig, "hindsightMode" | "hind
   return adapter;
 }
 
-function logMemoryError(operation: string, error: unknown): void {
+export function logMemoryError(operation: string, error: unknown): void {
   const label = error instanceof Error ? error.name : "UnknownError";
   console.warn(`Memory ${operation} skipped (${label}).`);
 }
 
-function formatRetainedStance(input: MemoryRetainRequest): string {
+export function formatRetainedStance(input: MemoryRetainRequest): string {
   const userTurns = input.messages
     .filter((message) => message.role === "user")
     .map((message) => message.content.replace(/\s+/g, " ").trim())
     .filter(Boolean);
-  const parts: string[] = [`Book: ${input.bookTitle}.`];
+  const parts: string[] = [`Book: ${input.bookTitle}.`, `Thesis: ${truncateText(input.thesis, 100)}.`];
   if (userTurns.length > 0) {
     parts.push(`Reader argued: ${userTurns.slice(-3).join(" | ")}`);
   }
@@ -435,15 +464,15 @@ export async function recallReaderMemory(
   try {
     const bankId = deriveBankId(owner);
     const items = await withTimeout(
-      adapter.recall(bankId, cleanQuery, MAX_RECALLED, signal),
+      adapter.recall(bankId, cleanQuery, MAX_RECALLED, combineSignals(RECALL_TIMEOUT_MS, signal)),
       RECALL_TIMEOUT_MS,
       []
     );
-    return items
-      .map((text) => truncateText(text, MAX_MEMORY_CHARS))
-      .filter(Boolean)
-      .slice(0, MAX_RECALLED)
-      .map((text) => ({ bookId, text }));
+    return items.map(recalledRecord).filter(item => item.text.trim()).slice(0, MAX_RECALLED).map(item => ({
+      text: truncateText(item.text), ...(item.id ? { id: item.id } : {}),
+      ...(item.metadata?.bookId ? { bookId: item.metadata.bookId } : {}),
+      ...(item.metadata?.bookTitle ? { bookTitle: item.metadata.bookTitle } : {}),
+    }));
   } catch (error) {
     logMemoryError("recall", error);
     return [];
@@ -489,6 +518,7 @@ export async function reflectReaderJourney(
   const bankId = deriveBankId(owner);
   let memoryCount = 0;
   try {
+    if (!adapter.count) throw new Error("Saved-debate count unavailable");
     if (adapter.count) {
       memoryCount = await adapter.count(bankId);
       if (memoryCount === 0) {
@@ -500,11 +530,12 @@ export async function reflectReaderJourney(
         };
       }
     }
+    if (!Number.isSafeInteger(memoryCount) || memoryCount < 0) throw new Error("Invalid saved-debate count");
     const text = await withTimeout(
       adapter.reflect(
         bankId,
         "Summarize how this reader's arguments, recurring tensions, and stances have evolved across books in 2 to 4 concise sentences.",
-        signal
+        combineSignals(REFLECT_TIMEOUT_MS, signal)
       ),
       REFLECT_TIMEOUT_MS,
       ""
@@ -525,12 +556,7 @@ export async function reflectReaderJourney(
     };
   } catch (error) {
     logMemoryError("reflect", error);
-    return {
-      mode: adapter.mode,
-      text: "Unable to synthesize cross-book memory right now. Your saved debates are still available below.",
-      memoryCount,
-      generatedAt,
-    };
+    throw new GroupMemoryError("Unable to synthesize or count saved debate memory right now.", 502);
   }
 }
 
@@ -540,7 +566,10 @@ export async function clearReaderMemory(
 ): Promise<void> {
   if (adapter.mode === "off") return;
   const bankId = deriveBankId(owner);
-  await adapter.clear(bankId);
+  try { await adapter.clear(bankId); } catch (error) {
+    logMemoryError("reader-clear", error);
+    throw new GroupMemoryError("Unable to clear reader memory right now.", 502);
+  }
 }
 
 /**
@@ -571,7 +600,10 @@ export function nominateGroupMemory(
   queue: GroupQueueStore = defaultGroupQueue
 ): GroupMemoryItem {
   const { key } = queueKey(input.inviteCode, input.bookId);
-  const distilled = truncateText(input.distilledArgument, MAX_MEMORY_CHARS);
+  if (input.distilledArgument.trim().length > 280 || (input.counterQuestion?.trim().length ?? 0) > 200) throw new GroupMemoryError("Argument must be at most 280 characters and question at most 200.", 400);
+  if (!queue.has(key) && queue.size >= 500) throw new GroupMemoryError("Group queue capacity reached.", 429);
+  if ((queue.get(key)?.length ?? 0) >= 100) throw new GroupMemoryError("Group queue capacity reached.", 429);
+  const distilled = input.distilledArgument.trim();
   if (!distilled) {
     throw new GroupMemoryError("Provide a short distilled argument to share.", 400);
   }
@@ -590,7 +622,7 @@ export function nominateGroupMemory(
   const items = queue.get(key) ?? [];
   items.push(item);
   queue.set(key, items);
-  return item;
+  return { ...item };
 }
 
 export function listGroupMemoryQueue(
@@ -599,8 +631,10 @@ export function listGroupMemoryQueue(
   queue: GroupQueueStore = defaultGroupQueue
 ): GroupMemoryItem[] {
   const { key } = queueKey(inviteCode, bookId);
-  return [...(queue.get(key) ?? [])].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return (queue.get(key) ?? []).map(item => ({ ...item })).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
+
+const reviewing = new WeakSet<GroupMemoryItem>();
 
 export async function reviewGroupMemory(
   inviteCode: string,
@@ -611,23 +645,25 @@ export async function reviewGroupMemory(
   queue: GroupQueueStore = defaultGroupQueue,
   onApproved?: (groupHash: string, approvedBookId: string) => void
 ): Promise<GroupMemoryItem> {
+  if (adapter.mode === "off") throw new GroupMemoryError("Group memory is disabled.", 503);
   const { groupHash, key } = queueKey(inviteCode, bookId);
   const items = queue.get(key) ?? [];
   const item = items.find((entry) => entry.id === itemId);
   if (!item) {
     throw new GroupMemoryError("Group nomination not found.", 404);
   }
-  if (item.status !== "pending") {
+  if (item.status !== "pending" || reviewing.has(item)) {
     throw new GroupMemoryError(`This nomination was already ${item.status}.`, 409);
   }
-  item.status = decision;
+  reviewing.add(item);
+  try {
 
   if (decision === "approved") {
     const bankId = deriveGroupBankId(inviteCode, bookId);
     const content = item.counterQuestion
       ? `${item.distilledArgument} Open question: ${item.counterQuestion}`
       : item.distilledArgument;
-    if (adapter.mode !== "off") {
+    {
       try {
         await adapter.retain(bankId, truncateText(content, 500), {
           bookId,
@@ -635,12 +671,16 @@ export async function reviewGroupMemory(
         });
       } catch (error) {
         logMemoryError("group-retain", error);
+        throw new GroupMemoryError("Unable to store group memory right now.", 502);
       }
     }
+    item.status = "approved";
     onApproved?.(groupHash, bookId);
   }
 
-  return item;
+  item.status = decision;
+  return { ...item };
+  } finally { reviewing.delete(item); }
 }
 
 export async function recallGroupMemory(
@@ -657,13 +697,13 @@ export async function recallGroupMemory(
   try {
     const bankId = deriveGroupBankId(inviteCode, bookId);
     const recalled = await withTimeout(
-      adapter.recall(bankId, cleanQuery, MAX_RECALLED, signal),
+      adapter.recall(bankId, cleanQuery, MAX_RECALLED, combineSignals(RECALL_TIMEOUT_MS, signal)),
       RECALL_TIMEOUT_MS,
       []
     );
     const now = new Date().toISOString();
     return recalled
-      .map((text) => truncateText(text, MAX_MEMORY_CHARS))
+      .map((text) => truncateText(recalledRecord(text).text, MAX_MEMORY_CHARS))
       .filter(Boolean)
       .slice(0, MAX_RECALLED)
       .map((distilledArgument, index) => ({
@@ -689,15 +729,10 @@ export async function reflectGroupTensions(
   if (!inviteCode.trim() || !isCuratedBookId(bookId)) return [];
   try {
     const bankId = deriveGroupBankId(inviteCode, bookId);
-    const recalled = await withTimeout(
-      adapter.recall(bankId, "main objection tension disagreement assumption", MAX_TENSION_ITEMS, signal),
-      RECALL_TIMEOUT_MS,
-      []
-    );
-    return recalled
-      .map((text) => truncateText(text, MAX_TENSION_CHARS))
-      .filter(Boolean)
-      .slice(0, MAX_TENSION_ITEMS);
+    const texts = adapter.mode === "live"
+      ? (await withTimeout(adapter.reflect(bankId, "Return at most two short unresolved group tensions, one per line.", combineSignals(REFLECT_TIMEOUT_MS, signal)), REFLECT_TIMEOUT_MS, "")).split(/\n+/)
+      : (await adapter.recent?.(bankId, MAX_TENSION_ITEMS) ?? []).map(item => recalledRecord(item).text);
+    return texts.map(text => truncateText(text.replace(/^[-*\d. ]+/, ""), MAX_TENSION_CHARS)).filter(Boolean).slice(0, MAX_TENSION_ITEMS);
   } catch (error) {
     logMemoryError("group-tensions", error);
     return [];
