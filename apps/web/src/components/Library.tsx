@@ -283,7 +283,7 @@ export function Library({
                 className="primary btn-sm"
                 onClick={() => onStart(status.book!)}
               >
-                Start debating <ArrowRight size={15} />
+                Read or listen <ArrowRight size={15} />
               </button>
             )}
             {!uploading && (

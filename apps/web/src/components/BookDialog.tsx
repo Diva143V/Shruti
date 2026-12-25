@@ -177,7 +177,7 @@ export function BookDialog({
                   className="primary"
                   onClick={() => onStart(book)}
                 >
-                  Start a debate <ArrowRight size={17} />
+                  Read or listen <ArrowRight size={17} />
                 </button>
                 <a
                   className="outline"

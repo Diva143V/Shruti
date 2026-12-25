@@ -240,7 +240,7 @@ export function Home({
                   <small>{book.author}</small>
                   <p>{book.thesis}</p>
                   <span className="home-featured-link">
-                    Debate this book <ArrowRight size={14} />
+                    Read or listen <ArrowRight size={14} />
                   </span>
                 </div>
               </button>

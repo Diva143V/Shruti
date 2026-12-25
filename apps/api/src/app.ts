@@ -435,6 +435,25 @@ app.delete("/api/journal/:id", rateLimit(30, "journal-write"), async (req, res) 
   res.json({ deleted: true, id });
 });
 app.get("/api/books", async (_req, res) => res.json([...books, ...await listUploads(res.locals.owner)]));
+app.get("/api/books/:id/reading", async (req, res) => {
+  const uploaded = await getUpload(res.locals.owner, req.params.id);
+  if (!uploaded) {
+    res.status(404).json({ error: "Uploaded book not found." });
+    return;
+  }
+  const readable = uploaded.pages.filter(page => page.text.trim());
+  const count = Math.min(10, readable.length);
+  const pages = Array.from({ length: count }, (_, index) => {
+    const page = readable[count === 1 ? 0 : Math.round(index * (readable.length - 1) / (count - 1))];
+    const text = page.text.replace(/\s+/g, " ").trim();
+    const end = text.lastIndexOf(" ", 900);
+    return {
+      title: `PDF page ${page.page}`,
+      text: text.length > 900 ? `${text.slice(0, end > 0 ? end : 900)}…` : text,
+    };
+  });
+  res.json({ pages });
+});
 app.get("/api/books/:id/cover", async (req, res) => {
   const cover = await getUploadCover(res.locals.owner, req.params.id);
   if (!cover) {

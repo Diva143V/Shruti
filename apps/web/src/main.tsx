@@ -12,6 +12,7 @@ import {
 import { Home } from "./components/Home";
 import { Library } from "./components/Library";
 import { Narration } from "./components/Narration";
+import { BookReader } from "./components/BookReader";
 import { Debate } from "./components/Debate";
 import { Journal } from "./components/Journal";
 import { BookCover } from "./components/BookCover";
@@ -79,22 +80,23 @@ function App() {
     void load();
   }, []);
 
+  const isStory = route.startsWith("#/story/");
   const isRead = route === "#/read" || route.startsWith("#/read/");
   const isDebate = route.startsWith("#/debate/");
   const isJournal = route === "#/journal";
   const isLibrary = route === "#/library";
-  const isHome = !isRead && !isDebate && !isJournal && !isLibrary;
-  const bookId = isDebate
-    ? route.slice("#/debate/".length)
-    : route.startsWith("#/read/")
-      ? route.slice("#/read/".length)
-      : "";
+  const isHome = !isStory && !isRead && !isDebate && !isJournal && !isLibrary;
+  const bookId = isStory || isRead || isDebate ? route.split("/")[2] : "";
   const book = books.find((item) => item.id === bookId);
 
   function start(selectedBook: Book) {
     setLastBook(selectedBook.id);
     location.hash = "/debate/" + selectedBook.id;
     window.scrollTo({ top: 0 });
+  }
+
+  function startStory(selectedBook: Book) {
+    location.hash = "/story/" + selectedBook.id;
   }
 
   function startRead(selectedBook: Book) {
@@ -109,7 +111,7 @@ function App() {
     });
     setBooks((previous) => previous.filter((item) => item.id !== target.id));
     if (lastBook === target.id) setLastBook("");
-    if (route === "#/debate/" + target.id || route === "#/read/" + target.id) {
+    if (route === "#/debate/" + target.id || route === "#/read/" + target.id || route === "#/story/" + target.id) {
       location.hash = "/library";
     }
   }
@@ -169,7 +171,7 @@ function App() {
               Library
             </a>
             <a
-              className={isRead ? "active" : ""}
+              className={isRead || isStory ? "active" : ""}
               aria-current={isRead ? "page" : undefined}
               href={lastBook ? "#/read/" + lastBook : "#/read/"}
             >
@@ -246,6 +248,15 @@ function App() {
             }}
             onStartBook={start}
           />
+        ) : isStory ? (
+          book ? (
+            <BookReader key={book.id} book={book} live={health?.mode === "live"} onDebate={() => start(book)} />
+          ) : (
+            <main className="empty-state">
+              <h1>Book unavailable</h1>
+              <a className="outline" href="#/library">Return to library</a>
+            </main>
+          )
         ) : isRead ? (
           book ? (
             <Narration
@@ -293,7 +304,7 @@ function App() {
               book={book}
               books={books}
               health={health}
-              onSelect={start}
+              onSelect={startStory}
               onDeleteBook={handleDeleteBook}
               onEnd={() => {
                 location.hash = "/library";
@@ -307,7 +318,7 @@ function App() {
               </div>
               <h1>Choose a book to debate</h1>
               <p>
-                Pick one of these featured titles to jump straight into a Socratic
+                Read or listen to a featured title before starting a Socratic
                 conversation, or explore the full library.
               </p>
               <div className="quick-pick-grid">
@@ -316,7 +327,7 @@ function App() {
                     type="button"
                     key={item.id}
                     className="quick-pick-card"
-                    onClick={() => start(item)}
+                    onClick={() => startStory(item)}
                   >
                     <BookCover book={item} />
                     <strong>{item.title}</strong>
@@ -330,13 +341,13 @@ function App() {
             </main>
           )
         ) : isHome ? (
-          <Home books={books} health={health} onStart={start} />
+          <Home books={books} health={health} onStart={startStory} />
         ) : (
           <Library
             books={books}
             onUploaded={(uploaded) => setBooks((previous) => [uploaded, ...previous])}
             onDeleted={handleDeleteBook}
-            onStart={start}
+            onStart={startStory}
           />
         )}
       </div>
