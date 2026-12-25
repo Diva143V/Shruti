@@ -1,39 +1,180 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { Book, Message, HealthResponse, DebateResponse } from "@book-tale/shared";
+import { ArrowRight, BookOpen, MessageSquare, Radio } from "lucide-react";
+import type { Book, HealthResponse } from "@book-tale/shared";
+import { request } from "./api";
+import { Library } from "./components/Library";
+import { Debate } from "./components/Debate";
+import { BookCover } from "./components/BookCover";
 import "./style.css";
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, init);
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || "Request failed.");
-  return data as T;
-}
+
 function App() {
   const [books, setBooks] = useState<Book[]>([]);
-  const [selected, setSelected] = useState("");
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [draft, setDraft] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const [health, setHealth] = useState<HealthResponse>();
-  useEffect(() => { Promise.all([request<Book[]>("/api/books"), request<HealthResponse>("/api/health")]).then(([items, status]) => { setBooks(items); setSelected(items[0]?.id || ""); setHealth(status); }).catch(error => setError(error.message)); }, []);
-  const book = books.find(item => item.id === selected);
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
-    if (!draft.trim() || busy || !book) return;
-    const next: Message[] = [...messages, { role: "user", content: draft.trim() }];
-    setBusy(true); setError("");
-    try {
-      const result = await request<DebateResponse>("/api/debate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bookId: book.id, messages: next }) });
-      setMessages([...next, result.message]); setDraft("");
-    } catch (error) { setError(error instanceof Error ? error.message : "Please try again."); }
-    finally { setBusy(false); }
+  const [route, setRoute] = useState(location.hash);
+  const [lastBook, setLastBook] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const update = () => setRoute(location.hash);
+    window.addEventListener("hashchange", update);
+    return () => window.removeEventListener("hashchange", update);
+  }, []);
+
+  useEffect(() => {
+    async function load() {
+      try {
+        // Establish the upload-owner cookie before subsequent API calls.
+        setBooks(await request<Book[]>("/api/books"));
+        setHealth(await request<HealthResponse>("/api/health"));
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : "Unable to load the library."
+        );
+      } finally {
+        setLoading(false);
+      }
+    }
+    void load();
+  }, []);
+
+  const isDebate = route.startsWith("#/debate/");
+  const bookId = isDebate ? route.slice("#/debate/".length) : "";
+  const book = books.find((item) => item.id === bookId);
+
+  function start(selectedBook: Book) {
+    setLastBook(selectedBook.id);
+    location.hash = "/debate/" + selectedBook.id;
+    window.scrollTo({ top: 0 });
   }
-  return <><header><a href="/">Book Tale<span> A conversation beyond the page</span></a><span>{health ? health.mode === "demo" ? "Demo mode · no credits used" : "Live Sarvam" : "Connecting…"}</span></header>
-    <main><section className="intro"><h1>Good books deserve<br/>a good argument.</h1><p>Choose a book. Challenge its central idea. See where the conversation takes you.</p></section>
-    <div className="workspace"><aside><h2>Your bookshelf</h2>{books.map(item => <button className={"book " + (selected === item.id ? "selected" : "")} key={item.id} disabled={busy} onClick={() => { setSelected(item.id); setMessages([]); setDraft(""); setError(""); }}><strong>{item.title}</strong><span>{item.author}</span></button>)}<p className="note">Text debate is ready to explore. Voice conversations are planned for the hackathon build.</p></aside>
-    <section className="debate" aria-label="Book debate">{book && <><div className="thesis"><span>The idea on the table</span><h2>{book.title}</h2><p>{book.thesis}</p><small>{book.reference}</small></div>
-    <div className="conversation" aria-live="polite">{messages.length === 0 ? <div className="empty"><h3>Where do you disagree?</h3><p>Start with an objection, a real-life example, or a question about the thesis.</p></div> : messages.map((message, index) => <article className={message.role} key={index}><strong>{message.role === "user" ? "You" : "AI debate partner"}</strong><p>{message.content}</p></article>)}{busy && <p role="status">Considering your argument…</p>}</div>
-    <form onSubmit={submit}><label htmlFor="argument">Your argument</label><textarea id="argument" placeholder="I disagree because…" value={draft} maxLength={4000} onChange={event => setDraft(event.target.value)} disabled={busy || messages.length >= 24}/><div className="actions"><button type="button" className="secondary" disabled={busy || !messages.length} onClick={() => { setMessages([]); setError(""); }}>Start again</button><button disabled={busy || !draft.trim() || messages.length >= 24}>{busy ? "Thinking…" : "Make your case →"}</button></div>{messages.length >= 24 && <p>You've completed this session. Start again to explore another argument.</p>}</form></>}{error && <p role="alert" className="error">{error}</p>}</section></div></main><footer>Read closely. Question freely.</footer></>;
+
+  return (
+    <div className="app-shell">
+      <a className="skip-link" href="#main-content">
+        Skip to content
+      </a>
+
+      <header className="site-header">
+        <div className="header-inner">
+          <a className="brand" href="#/library">
+            <span className="brand-mark" aria-hidden="true">
+              <BookOpen size={20} strokeWidth={1.9} />
+            </span>
+            <span className="brand-word">Book Tale</span>
+          </a>
+
+          <nav className="main-nav" aria-label="Main navigation">
+            <a
+              className={!isDebate ? "active" : ""}
+              aria-current={!isDebate ? "page" : undefined}
+              href="#/library"
+            >
+              Library
+            </a>
+            <a
+              className={isDebate ? "active" : ""}
+              aria-current={isDebate ? "page" : undefined}
+              href={lastBook ? "#/debate/" + lastBook : "#/debate/"}
+            >
+              Debate
+            </a>
+          </nav>
+
+          <div className="header-status">
+            {health && (
+              <span
+                className={`mode-badge ${health.mode}`}
+                title={
+                  health.mode === "live"
+                    ? "Connected to live Sarvam AI model"
+                    : "Running scripted demo replies with no credits used"
+                }
+              >
+                <Radio size={12} />
+                {health.mode === "live" ? "Live AI" : "Demo mode"}
+              </span>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <div id="main-content" className="app-main" tabIndex={-1}>
+        {loading ? (
+          <div className="loading-state" role="status">
+            <div className="loading-book-pulse" aria-hidden="true">
+              <BookOpen size={30} strokeWidth={1.5} />
+            </div>
+            <p>Opening your library…</p>
+          </div>
+        ) : error ? (
+          <div className="empty-state">
+            <div className="empty-state-icon">
+              <BookOpen size={28} strokeWidth={1.6} />
+            </div>
+            <h1>We couldn’t open the library.</h1>
+            <p role="alert">{error}</p>
+            <button
+              type="button"
+              className="primary"
+              onClick={() => location.reload()}
+            >
+              Try again
+            </button>
+          </div>
+        ) : isDebate ? (
+          book ? (
+            <Debate
+              key={book.id}
+              book={book}
+              books={books}
+              health={health}
+              onSelect={start}
+              onEnd={() => {
+                location.hash = "/library";
+              }}
+            />
+          ) : (
+            <main className="choose-book-state">
+              <div className="empty-state-icon">
+                <MessageSquare size={28} strokeWidth={1.6} />
+              </div>
+              <h1>Choose a book to debate</h1>
+              <p>
+                Pick one of these featured titles to jump straight into a
+                Socratic conversation, or explore the full library.
+              </p>
+              <div className="quick-pick-grid">
+                {books.slice(0, 4).map((item) => (
+                  <button
+                    type="button"
+                    key={item.id}
+                    className="quick-pick-card"
+                    onClick={() => start(item)}
+                  >
+                    <BookCover book={item} />
+                    <strong>{item.title}</strong>
+                    <small>{item.author}</small>
+                  </button>
+                ))}
+              </div>
+              <a className="outline" href="#/library">
+                Explore the full library <ArrowRight size={16} />
+              </a>
+            </main>
+          )
+        ) : (
+          <Library
+            books={books}
+            onUploaded={(uploaded) =>
+              setBooks((previous) => [uploaded, ...previous])
+            }
+            onStart={start}
+          />
+        )}
+      </div>
+    </div>
+  );
 }
-createRoot(document.getElementById("root")!).render(<React.StrictMode><App/></React.StrictMode>);
+
+createRoot(document.getElementById("root")!).render(<App />);

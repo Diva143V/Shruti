@@ -1,12 +1,27 @@
 import express from "express";
+import multer from "multer";
+import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { fileURLToPath } from "node:url";
 import { books } from "./books.js";
 import { debate, mode } from "./debate.js";
+import { createUpload, getUpload, listUploads, selectPassages, UploadError } from "./uploads.js";
 const app = express();
-app.use(express.json({ limit: "64kb" }));
+app.use(express.json({ limit: "128kb" }));
+app.use("/api", (req, res, next) => {
+  const existing = req.headers.cookie?.split(";").map(value => value.trim()).find(value => /^book_tale_owner=[a-f0-9]{64}$/.test(value));
+  res.locals.owner = existing?.split("=")[1] || randomBytes(32).toString("hex");
+  if (!existing) res.cookie("book_tale_owner", res.locals.owner, { httpOnly: true, sameSite: "strict", secure: req.secure, maxAge: 365 * 24 * 60 * 60 * 1000 });
+  res.setHeader("Cache-Control", "no-store");
+  next();
+});
 app.get("/api/health", (_req, res) => res.json({ status: "ok", mode, voiceReady: false }));
-app.get("/api/books", (_req, res) => res.json(books));
+app.get("/api/books", async (_req, res) => res.json([...books, ...await listUploads(res.locals.owner)]));
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024, files: 1, fields: 0 } });
+app.post("/api/books/upload", upload.single("file"), async (req, res) => {
+  if (!req.file) { res.status(400).json({ error: "Select a PDF to upload." }); return; }
+  res.status(201).json(await createUpload(res.locals.owner, req.file));
+});
 const requestSchema = z.object({
   bookId: z.string(),
   messages: z.array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().trim().min(1).max(4000) })).min(1).max(24)
@@ -14,13 +29,20 @@ const requestSchema = z.object({
 app.post("/api/debate", async (req, res) => {
   const parsed = requestSchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: "Provide a book and alternating conversation ending with a user message (maximum 24 messages)." }); return; }
-  const book = books.find(item => item.id === parsed.data.bookId);
-  if (!book) { res.status(404).json({ error: "Book not found." }); return; }
-  try { res.json(await debate(book, parsed.data.messages)); }
+  const { bookId, messages } = parsed.data;
+  const uploaded = await getUpload(res.locals.owner, bookId);
+  const book = books.find(item => item.id === bookId) || uploaded?.book;
+  if (!book) { res.status(404).json({ error: "Book not found. Choose a book from your library." }); return; }
+  const sources = uploaded ? selectPassages(uploaded.pages, messages.slice(-3).map(message => message.content).join(" ")) : [];
+  try { res.json(await debate(book, messages, sources)); }
   catch (error) { res.status(502).json({ error: error instanceof Error ? error.message : "Unable to generate reply." }); }
 });
 app.use(express.static(fileURLToPath(new URL("../../web/dist", import.meta.url))));
 app.use((error: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  res.status(400).json({ error: "Invalid request body." });
+  if (error instanceof multer.MulterError) res.status(400).json({ error: error.code === "LIMIT_FILE_SIZE" ? "This file is too large. Choose a PDF under 20 MB." : "Upload one PDF at a time." });
+  else if (error instanceof UploadError) res.status(422).json({ error: error.message });
+  else if (error instanceof SyntaxError || "status" in error) res.status(400).json({ error: "Invalid request body." });
+  else { console.error(error.message); res.status(500).json({ error: "We couldn't complete that request. Please try again." }); }
 });
 app.listen(Number(process.env.PORT || 3001), "127.0.0.1", () => console.log("Book Tale API running at http://localhost:" + (process.env.PORT || 3001) + " (" + mode + ")"));
+
