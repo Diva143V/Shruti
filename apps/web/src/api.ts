@@ -4,6 +4,7 @@ import type {
   GroupMemoryItem,
   GroupMemoryNominateRequest,
   GroupMemoryReviewRequest,
+  JournalEntry,
   MemoryReflectionResponse,
   MemoryRetainRequest,
   RecapRequest,
@@ -139,5 +140,31 @@ export function reviewGroupMemory(bookId: string, payload: GroupMemoryReviewRequ
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
+  });
+}
+
+export function getJournalRemote() {
+  return request<{ entries: JournalEntry[]; persistent: boolean }>("/api/journal");
+}
+
+export function saveJournalRemote(entry: JournalEntry) {
+  return request<JournalEntry>("/api/journal", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(entry),
+  });
+}
+
+export function updateJournalNoteRemote(id: string, recapNote: string) {
+  return request<JournalEntry>(`/api/journal/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ recapNote: recapNote.trim() || undefined }),
+  });
+}
+
+export function deleteJournalRemote(id: string) {
+  return request<{ deleted: true; id: string }>(`/api/journal/${encodeURIComponent(id)}`, {
+    method: "DELETE",
   });
 }

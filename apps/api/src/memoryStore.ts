@@ -1,4 +1,5 @@
 import pg from "pg";
+import { createPostgresPool, runWithTransaction } from "./db.js";
 import { GroupMemoryError, type GroupMemoryItem } from "./memory.js";
 
 export interface MemoryWork {
@@ -81,24 +82,19 @@ export async function createSqlMemoryStore(db: MemoryDatabase): Promise<MemorySt
   };
 }
 
+export async function openPostgresMemoryStoreFromPool(pool: pg.Pool): Promise<MemoryStore> {
+  return createSqlMemoryStore({
+    query: (sql, params) => pool.query(sql, params),
+    transaction: (callback) => runWithTransaction(pool, callback),
+  });
+}
+
 export async function openPostgresMemoryStore(connectionString: string): Promise<MemoryStore> {
-  const pool = new pg.Pool({ connectionString, max: 4, connectionTimeoutMillis: 5000, statement_timeout: 5000 });
-  pool.on("error", () => console.warn("Memory database connection failed (DatabaseError)."));
+  const pool = createPostgresPool(connectionString);
   try {
     return await createSqlMemoryStore({
       query: (sql, params) => pool.query(sql, params),
-      async transaction(callback) {
-        const client = await pool.connect();
-        try {
-          await client.query("BEGIN");
-          const result = await callback(client);
-          await client.query("COMMIT");
-          return result;
-        } catch (error) {
-          await client.query("ROLLBACK");
-          throw error;
-        } finally { client.release(); }
-      },
+      transaction: (callback) => runWithTransaction(pool, callback),
       close: () => pool.end(),
     });
   } catch (error) { await pool.end(); throw error; }

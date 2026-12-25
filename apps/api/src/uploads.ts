@@ -7,6 +7,13 @@ import type { Book, SourcePassage } from "@book-tale/shared";
 import { books as catalogBooks } from "./books.js";
 import { callChatModel, mode } from "./debate.js";
 import { generateUploadTemplate } from "./uploadTemplate.js";
+import type { UploadStore } from "./uploadStore.js";
+
+let uploadStore: UploadStore | undefined;
+
+export function setUploadStore(store: UploadStore | undefined): void {
+  uploadStore = store;
+}
 
 const root =
   process.env.UPLOAD_DIR || fileURLToPath(new URL("../../../data/uploads", import.meta.url));
@@ -97,6 +104,7 @@ async function extractCoverImage(
 }
 
 export async function listUploads(owner: string): Promise<Book[]> {
+  if (uploadStore) return uploadStore.list(owner);
   const directory = join(root, owner);
   await mkdir(directory, { recursive: true });
   const names = await readdir(directory);
@@ -115,6 +123,7 @@ export async function listUploads(owner: string): Promise<Book[]> {
 
 export async function getUpload(owner: string, id: string): Promise<UploadedBook | undefined> {
   if (!UUID_RE.test(id)) return undefined;
+  if (uploadStore) return uploadStore.get(owner, id);
   try {
     return JSON.parse(await readFile(join(root, owner, id, "book.json"), "utf8"));
   } catch (error) {
@@ -128,6 +137,7 @@ export async function getUploadCover(
   id: string
 ): Promise<{ data: Buffer; mime: string } | undefined> {
   if (!UUID_RE.test(id)) return undefined;
+  if (uploadStore) return uploadStore.getCover(owner, id);
   const dir = join(root, owner, id);
   for (const candidate of [
     { file: "cover.png", mime: "image/png" },
@@ -145,6 +155,7 @@ export async function getUploadCover(
 
 export async function deleteUpload(owner: string, id: string): Promise<boolean> {
   if (!UUID_RE.test(id)) return false;
+  if (uploadStore) return uploadStore.remove(owner, id);
   const dir = join(root, owner, id);
   try {
     await readFile(join(dir, "book.json"));
@@ -239,6 +250,15 @@ export async function createUpload(owner: string, file: Express.Multer.File): Pr
     throw new UploadError("This PDF couldn't be read. Try an unlocked, text-based PDF.");
   } finally {
     await parser.destroy();
+  }
+
+  if (uploadStore) {
+    await uploadStore.save(
+      owner,
+      record,
+      cover ? { data: cover.data, mime: cover.mime } : null
+    );
+    return record.book;
   }
 
   const directory = join(root, owner);

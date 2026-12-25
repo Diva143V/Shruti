@@ -90,6 +90,7 @@ export interface HealthResponse {
   mode: "demo" | "live";
   voiceReady: boolean;
   memoryMode?: MemoryMode;
+  dbReady?: boolean;
 }
 
 export interface JournalEntry {

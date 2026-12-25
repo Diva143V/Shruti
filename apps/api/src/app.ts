@@ -17,16 +17,19 @@ import {
   type ReaderMemory,
 } from "./memory.js";
 import type { AppConfig } from "./config.js";
+import { createNoopJournalStore, type JournalStore } from "./journalStore.js";
 import type { createMemoryWorkflow } from "./memoryWorkflow.js";
 import { createUpload, deleteUpload, getUpload, getUploadCover, listUploads, selectPassages, UploadError } from "./uploads.js";
 
 export function createApp(
   config: AppConfig,
   workflow: ReturnType<typeof createMemoryWorkflow>,
-  options: { voiceReady?: boolean } = {}
+  options: { voiceReady?: boolean; journalStore?: JournalStore; dbReady?: boolean } = {}
 ) {
 const memoryAdapter = workflow.adapter;
 const voiceReady = Boolean(options.voiceReady);
+const journalStore = options.journalStore ?? createNoopJournalStore();
+const dbReady = Boolean(options.dbReady);
 const app = express();
 if (config.trustProxy) {
   app.set("trust proxy", 1);
@@ -56,8 +59,73 @@ app.use("/api", (req, res, next) => {
   next();
 });
 app.get("/api/health", (_req, res) =>
-  res.json({ status: "ok", mode, memoryMode: config.hindsightMode, voiceReady })
+  res.json({ status: "ok", mode, memoryMode: config.hindsightMode, voiceReady, dbReady })
 );
+
+const journalEntrySchema = z.object({
+  id: z.string().trim().min(1).max(128),
+  bookId: z.string().trim().min(1).max(160),
+  bookTitle: z.string().trim().min(1).max(200),
+  bookAuthor: z.string().trim().min(1).max(160),
+  bookGenre: z.string().trim().min(1).max(100),
+  thesis: z.string().trim().min(1).max(1000),
+  savedAt: z.string().datetime(),
+  mode: z.enum(["demo", "live"]),
+  turnCount: z.number().int().min(1).max(24),
+  messages: z.array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().trim().min(1).max(4000) })).min(1).max(24),
+  recapNote: z.string().trim().max(2000).optional(),
+});
+const journalNoteSchema = z.object({
+  recapNote: z.string().trim().max(2000).optional(),
+});
+app.get("/api/journal", async (_req, res) => {
+  const entries = await journalStore.list(res.locals.owner);
+  res.json({ entries, persistent: journalStore.persistent });
+});
+app.post("/api/journal", rateLimit(30, "journal-write"), async (req, res) => {
+  if (!journalStore.persistent) {
+    res.status(503).json({ error: "Database persistence is not configured." });
+    return;
+  }
+  const parsed = journalEntrySchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Provide a valid journal entry." });
+    return;
+  }
+  const saved = await journalStore.upsert(res.locals.owner, parsed.data);
+  res.status(201).json(saved);
+});
+app.patch("/api/journal/:id", rateLimit(30, "journal-write"), async (req, res) => {
+  if (!journalStore.persistent) {
+    res.status(503).json({ error: "Database persistence is not configured." });
+    return;
+  }
+  const parsed = journalNoteSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Provide a valid takeaway note." });
+    return;
+  }
+  const id = Array.isArray(req.params.id) ? (req.params.id[0] ?? "") : req.params.id;
+  const updated = await journalStore.updateNote(res.locals.owner, id, parsed.data.recapNote);
+  if (!updated) {
+    res.status(404).json({ error: "Journal entry not found." });
+    return;
+  }
+  res.json(updated);
+});
+app.delete("/api/journal/:id", rateLimit(30, "journal-write"), async (req, res) => {
+  if (!journalStore.persistent) {
+    res.status(503).json({ error: "Database persistence is not configured." });
+    return;
+  }
+  const id = Array.isArray(req.params.id) ? (req.params.id[0] ?? "") : req.params.id;
+  const deleted = await journalStore.remove(res.locals.owner, id);
+  if (!deleted) {
+    res.status(404).json({ error: "Journal entry not found." });
+    return;
+  }
+  res.json({ deleted: true, id });
+});
 app.get("/api/books", async (_req, res) => res.json([...books, ...await listUploads(res.locals.owner)]));
 app.get("/api/books/:id/cover", async (req, res) => {
   const cover = await getUploadCover(res.locals.owner, req.params.id);

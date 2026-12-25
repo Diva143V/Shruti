@@ -1,9 +1,13 @@
 import { loadConfig } from "./config.js";
 import { createApp } from "./app.js";
+import { createPostgresPool } from "./db.js";
 import { invalidateGroupDigestCache } from "./debate.js";
+import { createNoopJournalStore, createPostgresJournalStore } from "./journalStore.js";
 import { getMemoryAdapter, logMemoryError } from "./memory.js";
-import { openPostgresMemoryStore, createEphemeralMemoryStore } from "./memoryStore.js";
+import { createEphemeralMemoryStore, openPostgresMemoryStoreFromPool } from "./memoryStore.js";
 import { createMemoryWorkflow } from "./memoryWorkflow.js";
+import { createPostgresUploadStore } from "./uploadStore.js";
+import { setUploadStore } from "./uploads.js";
 import { attachVoiceGateway } from "./voiceGateway.js";
 
 const config = loadConfig();
@@ -12,20 +16,42 @@ if (config.hindsightMode === "live" && !databaseUrl) {
   console.error("Live memory requires MEMORY_DATABASE_URL for durable recovery.");
   process.exit(1);
 }
+
+const pool = databaseUrl ? createPostgresPool(databaseUrl) : undefined;
 try {
-  const store = databaseUrl && config.hindsightMode !== "off"
-    ? await openPostgresMemoryStore(databaseUrl) : createEphemeralMemoryStore();
-  if (config.hindsightMode === "demo" && !databaseUrl) console.warn("Demo memory is ephemeral. Set MEMORY_DATABASE_URL to enable restart recovery.");
+  const store =
+    pool && config.hindsightMode !== "off"
+      ? await openPostgresMemoryStoreFromPool(pool)
+      : createEphemeralMemoryStore();
+  const journalStore = pool ? await createPostgresJournalStore(pool) : createNoopJournalStore();
+  if (pool) {
+    setUploadStore(await createPostgresUploadStore(pool));
+    console.log("Postgres persistence enabled (memory, journal, uploads).");
+  } else if (config.hindsightMode === "demo") {
+    console.warn("Demo memory is ephemeral. Set MEMORY_DATABASE_URL to enable restart recovery.");
+  }
+
   const workflow = createMemoryWorkflow(store, getMemoryAdapter(config), {
     onGroupApproved: invalidateGroupDigestCache,
   });
-  const app = createApp(config, workflow, { voiceReady: true });
+  const app = createApp(config, workflow, {
+    voiceReady: true,
+    journalStore,
+    dbReady: Boolean(pool),
+  });
   workflow.start();
-  const server = app.listen(config.port, config.host, () => console.log(`Book Tale API listening on ${config.host}:${config.port} (${config.sarvamMode})`));
+  const server = app.listen(config.port, config.host, () =>
+    console.log(`Book Tale API listening on ${config.host}:${config.port} (${config.sarvamMode})`)
+  );
   const voiceGateway = attachVoiceGateway(server, { config, workflow });
   const shutdown = () => {
     server.close(() => {
-      void voiceGateway.closeAll().then(() => workflow.stop()).then(() => process.exit(0)).catch(() => process.exit(1));
+      void voiceGateway
+        .closeAll()
+        .then(() => workflow.stop())
+        .then(() => pool?.end())
+        .then(() => process.exit(0))
+        .catch(() => process.exit(1));
     });
     setTimeout(() => process.exit(1), 10_000).unref();
   };
@@ -33,5 +59,6 @@ try {
   process.on("SIGINT", shutdown);
 } catch (error) {
   logMemoryError("startup", error);
+  await pool?.end().catch(() => {});
   process.exitCode = 1;
 }

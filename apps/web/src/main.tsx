@@ -2,7 +2,13 @@ import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ArrowRight, BookOpen, MessageSquare, Radio } from "lucide-react";
 import type { Book, HealthResponse, JournalEntry, Message } from "@book-tale/shared";
-import { request } from "./api";
+import {
+  deleteJournalRemote,
+  getJournalRemote,
+  request,
+  saveJournalRemote,
+  updateJournalNoteRemote,
+} from "./api";
 import { Library } from "./components/Library";
 import { Debate } from "./components/Debate";
 import { Journal } from "./components/Journal";
@@ -35,7 +41,30 @@ function App() {
       try {
         // Establish the upload-owner cookie before subsequent API calls.
         setBooks(await request<Book[]>("/api/books"));
-        setHealth(await request<HealthResponse>("/api/health"));
+        const nextHealth = await request<HealthResponse>("/api/health");
+        setHealth(nextHealth);
+        if (nextHealth.dbReady) {
+          try {
+            const remote = await getJournalRemote();
+            if (remote.persistent) {
+              const local = listJournal();
+              const merged = new Map<string, JournalEntry>();
+              for (const entry of remote.entries) merged.set(entry.id, entry);
+              for (const entry of local) {
+                if (!merged.has(entry.id)) {
+                  merged.set(entry.id, entry);
+                  void saveJournalRemote(entry).catch(() => {});
+                }
+              }
+              const sorted = [...merged.values()].sort((a, b) =>
+                b.savedAt.localeCompare(a.savedAt)
+              );
+              setJournalEntries(sorted);
+            }
+          } catch {
+            // Keep local journal entries visible if remote sync fails temporarily.
+          }
+        }
       } catch (err) {
         setError(err instanceof Error ? err.message : "Unable to load the library.");
       } finally {
@@ -86,6 +115,9 @@ function App() {
       recapNote: payload.recapNote,
     });
     setJournalEntries(entries);
+    if (health?.dbReady) {
+      void saveJournalRemote(entry).catch(() => {});
+    }
     return entry;
   }
 
@@ -173,8 +205,14 @@ function App() {
             entries={journalEntries}
             books={books}
             health={health}
-            onUpdateNote={(id, note) => setJournalEntries(updateJournalNote(id, note))}
-            onDelete={(id) => setJournalEntries(deleteJournalEntry(id))}
+            onUpdateNote={(id, note) => {
+              setJournalEntries(updateJournalNote(id, note));
+              if (health?.dbReady) void updateJournalNoteRemote(id, note).catch(() => {});
+            }}
+            onDelete={(id) => {
+              setJournalEntries(deleteJournalEntry(id));
+              if (health?.dbReady) void deleteJournalRemote(id).catch(() => {});
+            }}
             onStartBook={start}
           />
         ) : isDebate ? (

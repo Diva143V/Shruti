@@ -220,7 +220,7 @@ export function Journal({
       <section className="journal-hero">
         <div className="journal-hero-copy">
           <span className="eyebrow">
-            <Bookmark size={13} /> Saved in this browser
+            <Bookmark size={13} /> {health?.dbReady ? "Synced to Supabase" : "Saved in this browser"}
           </span>
           <h1>Debate Journal</h1>
           <p>
