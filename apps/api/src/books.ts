@@ -396,8 +396,8 @@ const pilotCards: Partial<Record<string, PilotCardMetadata>> = {
       "dichotomy of control",
       "hegemonikon",
       "logos",
-      "inner citadel",
-      "amor fati",
+      "sympatheia",
+      "eudaimonia",
     ],
     starterPrompts: [
       "If Marcus tells himself to accept hardship calmly, doesn't that risk normalizing avoidable injustice?",
@@ -486,17 +486,17 @@ const pilotCards: Partial<Record<string, PilotCardMetadata>> = {
       },
       {
         id: "rep-soul-city",
-        section: "Book II & Book IV (city-soul analogy)",
+        section: "Book II, Book IV & Book VII (city-soul analogy & kallipolis)",
         paraphrase:
-          "Plato examines justice in a constructed city—kallipolis—as a larger mirror of the soul, arguing that both flourish when reason guides spirit and appetite rather than each part grasping another's role.",
+          "Plato examines justice in a constructed city—later named kallipolis in Book VII—as a larger mirror of the soul, arguing that both flourish when reason guides spirit and appetite rather than each part grasping another's role.",
         limitNote:
           "The Socratic dialogue form leaves open how literally Plato expects this rigid class hierarchy to be implemented as a real constitution.",
       },
       {
         id: "rep-guardians",
-        section: "Book III & Book V (guardian education & philosopher-kings)",
+        section: "Books II–III & V–VI (guardian education, noble lie & philosopher-kings)",
         paraphrase:
-          "To prevent rulers from governing for profit or popularity, the guardians are educated strictly in truth, stripped of private wealth, and expected to rule from knowledge of the good—including using a 'noble lie' to preserve civic unity.",
+          "To prevent rulers from governing for profit or popularity, the guardians' education and stories are censored (Books II–III), private wealth is withheld, a 'noble lie' sustains civic unity (Book III), and philosopher-kings rule from knowledge of the good (Books V–VI).",
         limitNote:
           "The reliance on censored stories, a founding myth, and rule by an unaccountable elite stands in sharp tension with Mill's case for open dissent in On Liberty.",
       },

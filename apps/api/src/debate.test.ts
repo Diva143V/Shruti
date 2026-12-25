@@ -55,7 +55,6 @@ test("curated books catalog and On Liberty pilot card stay internally consistent
     }
   }
 
-  assert.ok(onLiberty);
   const pilotIds = ["on-liberty", "meditations", "the-republic"];
   for (const id of pilotIds) {
     const pilot = books.find((book) => book.id === id);
@@ -76,6 +75,12 @@ test("curated books catalog and On Liberty pilot card stay internally consistent
       }
     }
   }
+  const republicGuardians = books
+    .find((book) => book.id === "the-republic")
+    ?.evidence?.find((record) => record.id === "rep-guardians");
+  assert.match(republicGuardians?.section ?? "", /II–III & V–VI/);
+  const meditationsTerms = books.find((book) => book.id === "meditations")?.keyterms ?? [];
+  assert.ok(!meditationsTerms.includes("amor fati"));
 });
 
 test("buildSystemPrompt includes pilot book card metadata and voice-ready constraints", () => {

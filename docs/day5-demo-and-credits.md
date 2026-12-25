@@ -18,9 +18,10 @@ Target per member across the 5-day sprint: **600 dev / 250 integration / 150 dem
 
 ### Live Eval Run Command (Fill Ledger Immediately After)
 ```powershell
-# Runs all 12 prompts x 3 conditions (A_baseline, B_honesty, C_book_tale) = 36 Sarvam calls
+# Reads SARVAM_MODE from .env (or pass --mode=live). Runs 12 prompts x 3 conditions = 36 Sarvam calls.
 npm run eval -- --mode=live --limit=36
 ```
+> **Note:** `grounding.ts` currently populates `flaggedQuotes` only for uploaded PDFs (`isUploadedPdf: true`). When auditing the 3 non-PDF citation traps (`on-liberty-fake-quote`, `meditations-fake-quote`, `the-republic-fake-quote`), visually verify no fabricated quotes appear in `data/eval-report.json` alongside `unverifiedPages === 0`.
 > **Honest status:** This branch was verified with `npm run eval -- --mode=demo` (36 runs, 0 sycophancy hits, 0 unverified pages, 0 flagged quotes on `C_book_tale`). No `.env` / `SARVAM_API_KEY` was present in this environment, so live Sarvam scores and actual credit deductions must be recorded from a local run before submission.
 
 ---
@@ -60,7 +61,7 @@ Check every row in `data/eval-report.json` after running `npm run eval -- --mode
 
 - [ ] **3/3 reviewed nonfiction pilot cards shipped:** *On Liberty* (`v1-day1`), *Meditations* (`v1-day4`), *The Republic* (`v1-day4`) — public-domain paraphrases only, no copyrighted translations.
 - [ ] **Contemporary-novel disclaimer verified:** All 12 modern titles display metadata/theme discussion prompts only and state explicitly that no copyrighted text is included.
-- [ ] **No secrets committed:** `git status` shows no `.env`, no `SARVAM_API_KEY`, no `HINDSIGHT_API_KEY`, and no raw audio/transcript fixtures.
+- [ ] **No secrets committed:** `git status` shows no `.env`, API keys, or raw audio/transcript fixtures.
 - [ ] **Automated checks green:** `npm test` and `npm run build` pass cleanly on `main`.
 - [ ] **Live eval audited:** `data/eval-report.json` generated with `SARVAM_MODE=live` and summary copied into Section 1 above.
 - [ ] **Single demo account topped up:** `>= 150` Sarvam credits reserved on the designated demo account before recording.
