@@ -17,19 +17,41 @@ export const mode = process.env.SARVAM_MODE === "live" ? "live" : "demo";
 
 const MAX_PROMPT_MEMORIES = 3;
 const MAX_PROMPT_MEMORY_CHARS = 280;
+const MAX_MEMORY_TITLE_CHARS = 120;
+const MAX_COUNTER_QUESTION_CHARS = 200;
 const MAX_DIGEST_TENSIONS = 2;
 const MAX_DIGEST_TENSION_CHARS = 200;
+const MAX_DIGEST_CACHE_ENTRIES = 200;
+const MAX_DIGEST_EPOCH_ENTRIES = 500;
 
-const digestCache = new Map<string, DigestResponse>();
+interface DigestCacheEntry {
+  bookId: string;
+  groupKey: string;
+  response: DigestResponse;
+}
+
+const digestCache = new Map<string, DigestCacheEntry>();
 const digestEpochs = new Map<string, number>();
 
+function epochKeyFor(bookId: string, groupKey: string): string {
+  return JSON.stringify([bookId, groupKey]);
+}
+
+function setBounded<K, V>(map: Map<K, V>, key: K, value: V, maxEntries: number): void {
+  if (map.has(key)) {
+    map.delete(key);
+  } else if (map.size >= maxEntries) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+  map.set(key, value);
+}
+
 export function invalidateGroupDigestCache(groupKey: string, bookId: string): void {
-  const epochKey = `${bookId}:${groupKey}`;
-  digestEpochs.set(epochKey, (digestEpochs.get(epochKey) ?? 0) + 1);
-  const prefix = `${bookId}:`;
-  const suffix = `:${groupKey}`;
-  for (const key of digestCache.keys()) {
-    if (key.startsWith(prefix) && key.endsWith(suffix)) {
+  const epochKey = epochKeyFor(bookId, groupKey);
+  setBounded(digestEpochs, epochKey, (digestEpochs.get(epochKey) ?? 0) + 1, MAX_DIGEST_EPOCH_ENTRIES);
+  for (const [key, entry] of digestCache.entries()) {
+    if (entry.bookId === bookId && entry.groupKey === groupKey) {
       digestCache.delete(key);
     }
   }
@@ -46,6 +68,7 @@ function normalizeReaderMemories(memories: ReaderMemory[] | undefined): ReaderMe
   return memories
     .map((memory) => ({
       ...memory,
+      ...(memory.bookTitle ? { bookTitle: capMemoryText(memory.bookTitle, MAX_MEMORY_TITLE_CHARS) } : {}),
       text: capMemoryText(memory.text, MAX_PROMPT_MEMORY_CHARS),
     }))
     .filter((memory) => memory.text.length > 0)
@@ -59,6 +82,9 @@ function normalizeGroupMemories(memories: GroupMemoryItem[] | undefined): GroupM
     .map((memory) => ({
       ...memory,
       distilledArgument: capMemoryText(memory.distilledArgument, MAX_PROMPT_MEMORY_CHARS),
+      ...(memory.counterQuestion
+        ? { counterQuestion: capMemoryText(memory.counterQuestion, MAX_COUNTER_QUESTION_CHARS) }
+        : {}),
     }))
     .filter((memory) => memory.distilledArgument.length > 0)
     .slice(0, MAX_PROMPT_MEMORIES);
@@ -163,10 +189,12 @@ export interface SystemPromptOptions {
   groupMemories?: GroupMemoryItem[];
 }
 
-export function buildSystemPrompt(
+function assembleSystemPrompt(
   book: Book,
-  sources: SourcePassage[] = [],
-  options: SystemPromptOptions = {}
+  sources: SourcePassage[],
+  options: SystemPromptOptions,
+  readerMemories: ReaderMemory[],
+  groupMemories: GroupMemoryItem[]
 ): string {
   const parts = [
     "You are an AI Socratic book debate partner taking the strongest fair reading of the selected book.",
@@ -196,11 +224,23 @@ export function buildSystemPrompt(
     );
   }
 
-  const readerMemories = normalizeReaderMemories(options.readerMemories);
-  const groupMemories = normalizeGroupMemories(options.groupMemories);
   parts.push(...buildMemoryInstructions(readerMemories, groupMemories));
 
   return parts.join(" ");
+}
+
+export function buildSystemPrompt(
+  book: Book,
+  sources: SourcePassage[] = [],
+  options: SystemPromptOptions = {}
+): string {
+  return assembleSystemPrompt(
+    book,
+    sources,
+    options,
+    normalizeReaderMemories(options.readerMemories),
+    normalizeGroupMemories(options.groupMemories)
+  );
 }
 
 export function buildDigestPrompt(
@@ -299,7 +339,10 @@ export interface DigestOptions {
   callModel?: (systemPrompt: string, messages: Message[]) => Promise<string>;
   skipCache?: boolean;
   groupKey?: string;
+  groupRevision?: string;
   groupTensions?: string[];
+  /** Called only on a cache miss so reflection never runs on hits. Return null on transient failure to skip caching. */
+  resolveGroupTensions?: () => Promise<string[] | null>;
   signal?: AbortSignal;
 }
 
@@ -378,12 +421,16 @@ export async function debate(
     }
   } else {
     content = await invokeModel(
-      buildSystemPrompt(book, sources, {
-        interruptedSegment: options.interruptedSegment,
-        isFirstTurn: messages.length === 1,
+      assembleSystemPrompt(
+        book,
+        sources,
+        {
+          interruptedSegment: options.interruptedSegment,
+          isFirstTurn: messages.length === 1,
+        },
         readerMemories,
-        groupMemories,
-      }),
+        groupMemories
+      ),
       messages
     );
   }
@@ -452,25 +499,43 @@ export async function generateDigest(
 ): Promise<DigestResponse> {
   const activeMode = options.mode ?? mode;
   const isUploadedPdf = book.source === "upload";
-  const groupTensions = normalizeGroupTensions(options.groupTensions);
   const groupSuffix = options.groupKey?.trim() || "solo";
-  const epochKey = `${book.id}:${groupSuffix}`;
-  const startEpoch = digestEpochs.get(epochKey) ?? 0;
+  const revision = options.groupRevision?.trim() || "0";
+  const epochKey = epochKeyFor(book.id, groupSuffix);
   const useCache = !isUploadedPdf && activeMode === "live" && !options.skipCache && !options.callModel;
   const sourcesKey = sources.map((s) => s.page).join(",");
-  const cacheKey = `${book.id}:${book.cardVersion ?? "default"}:${sourcesKey}:${groupSuffix}`;
+  const cacheKey = JSON.stringify([book.id, book.cardVersion ?? "default", sourcesKey, groupSuffix, revision]);
 
   if (useCache) {
     const cached = digestCache.get(cacheKey);
     if (cached) {
-      return { ...cached, cached: true };
+      // Refresh LRU order on hit.
+      setBounded(digestCache, cacheKey, cached, MAX_DIGEST_CACHE_ENTRIES);
+      return { ...cached.response, cached: true };
     }
   }
+
+  // Capture epoch BEFORE async tension reflection so an approval committing during
+  // reflection prevents the stale snapshot from populating the cache afterward.
+  const startEpoch = digestEpochs.get(epochKey) ?? 0;
+  let cacheable = useCache;
+  let resolvedTensions = options.groupTensions;
+  if (options.resolveGroupTensions) {
+    const loaded = await options.resolveGroupTensions();
+    if (loaded === null) {
+      resolvedTensions = [];
+      cacheable = false;
+    } else {
+      resolvedTensions = loaded;
+    }
+  }
+  const groupTensions = normalizeGroupTensions(resolvedTensions);
 
   let script: string;
   if (activeMode === "demo") {
     script = buildDemoDigestScript(book, sources);
   } else {
+    options.signal?.throwIfAborted();
     const invokeModel =
       options.callModel ??
       ((prompt, messages) =>
@@ -491,8 +556,17 @@ export async function generateDigest(
     cached: false,
   };
 
-  if (useCache && (digestEpochs.get(epochKey) ?? 0) === startEpoch) {
-    digestCache.set(cacheKey, response);
+  if (
+    cacheable &&
+    !options.signal?.aborted &&
+    (digestEpochs.get(epochKey) ?? 0) === startEpoch
+  ) {
+    setBounded(
+      digestCache,
+      cacheKey,
+      { bookId: book.id, groupKey: groupSuffix, response },
+      MAX_DIGEST_CACHE_ENTRIES
+    );
   }
 
   return response;
@@ -546,9 +620,10 @@ function parseRecapJson(raw: string): Omit<RecapResponse, "mode"> | null {
   }
   const validated = recapSchema.safeParse(parsedJson);
   if (!validated.success) return null;
-  const openQuestion = validated.data.openQuestion.endsWith("?")
-    ? validated.data.openQuestion
-    : `${validated.data.openQuestion.replace(/[.!]+$/, "")}?`;
+  const baseQuestion = validated.data.openQuestion.replace(/[.!]+$/, "").trim();
+  const openQuestion = baseQuestion.endsWith("?")
+    ? baseQuestion
+    : `${baseQuestion.slice(0, 299).trimEnd()}?`;
   return { ...validated.data, openQuestion };
 }
 

@@ -144,6 +144,8 @@ export function deriveGroupHash(inviteCode: string): string {
   return sha256Hex(normalized).slice(0, 16);
 }
 
+const GROUP_BANK_PREFIX = "book-tale-grp-";
+
 export function deriveGroupBankId(inviteCode: string, bookId: string): string {
   if (!isCuratedBookId(bookId)) {
     throw new GroupMemoryError(
@@ -151,7 +153,18 @@ export function deriveGroupBankId(inviteCode: string, bookId: string): string {
       400
     );
   }
-  return `book-tale-grp-${deriveGroupHash(inviteCode)}-${bookId}`;
+  return `${GROUP_BANK_PREFIX}${deriveGroupHash(inviteCode)}-${bookId}`;
+}
+
+export function parseGroupBankId(bankId: string): { groupKey: string; bookId: string } | undefined {
+  if (!bankId.startsWith(GROUP_BANK_PREFIX)) return undefined;
+  const rest = bankId.slice(GROUP_BANK_PREFIX.length);
+  const sep = rest.indexOf("-");
+  if (sep <= 0) return undefined;
+  const groupKey = rest.slice(0, sep);
+  const bookId = rest.slice(sep + 1);
+  if (!/^[a-f0-9]{16}$/.test(groupKey) || !bookId) return undefined;
+  return { groupKey, bookId };
 }
 
 export function createNoopAdapter(): MemoryAdapter {
