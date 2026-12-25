@@ -1312,10 +1312,13 @@ svg {
   border-right: 1px solid var(--border);
   background: #f4f0e7;
   min-height: 0;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
 }
 
 .sidebar-current {
+  flex-shrink: 0;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -1355,6 +1358,7 @@ svg {
 }
 
 .session-meter {
+  flex-shrink: 0;
   padding: 10px 4px 16px;
   border-bottom: 1px solid var(--border);
   margin-bottom: 14px;
@@ -1389,8 +1393,8 @@ svg {
 }
 
 .shelf-section {
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 auto;
+  min-height: 220px;
   display: flex;
   flex-direction: column;
 }
@@ -2491,6 +2495,7 @@ svg {
 }
 
 .sidebar-connected {
+  flex-shrink: 0;
   padding-bottom: 12px;
   margin-bottom: 12px;
   border-bottom: 1px solid var(--border);
@@ -2990,10 +2995,12 @@ svg {
 }
 
 .sidebar-memory-box {
+  flex-shrink: 0;
+  margin-bottom: 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
-  overflow: hidden;
+  overflow: visible;
 }
 
 .memory-accordion-toggle {
@@ -3142,6 +3149,26 @@ svg {
 .voice-reset-btn:hover {
   color: var(--ink);
   background: var(--surface-warm);
+}
+
+.voice-preview-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  margin-top: 4px;
+  padding: 6px 10px;
+  border: 1px solid var(--green);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sage);
+  color: var(--green);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.voice-preview-btn:hover:not(:disabled) {
+  background: var(--surface-sage-deep);
 }
 
 .sarvam-key-section {

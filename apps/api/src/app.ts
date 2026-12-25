@@ -20,7 +20,7 @@ import type { AppConfig } from "./config.js";
 import { createNoopJournalStore, type JournalStore } from "./journalStore.js";
 import type { createMemoryWorkflow } from "./memoryWorkflow.js";
 import { createUpload, deleteUpload, getUpload, getUploadCover, listUploads, selectPassages, UploadError } from "./uploads.js";
-import { VOICE_OPTIONS } from "./voiceCatalog.js";
+import { resolveVoiceSettings, VOICE_OPTIONS, voiceSettingsSchema } from "./voiceCatalog.js";
 import { clearSarvamKey, getSarvamKeyStatus, resolveSarvamKey, setSarvamKey } from "./userKeys.js";
 
 export function createApp(
@@ -64,6 +64,133 @@ app.get("/api/health", (_req, res) =>
   res.json({ status: "ok", mode, memoryMode: config.hindsightMode, voiceReady, dbReady })
 );
 app.get("/api/voice/options", (_req, res) => res.json(VOICE_OPTIONS));
+
+const PREVIEW_CACHE_MAX = 40;
+const previewAudioCache = new Map<string, Buffer>();
+const previewRequestSchema = z.object({
+  voice: voiceSettingsSchema.optional(),
+  text: z.string().trim().min(1).max(140).optional(),
+});
+
+function defaultPreviewText(languageCode: string): string {
+  switch (languageCode) {
+    case "hi-IN":
+      return "नमस्ते! आज हम किस किताब पर बहस करें?";
+    case "bn-IN":
+      return "নমস্কার! আজ আমরা কোন বই নিয়ে আলোচনা করব?";
+    case "ta-IN":
+      return "வணக்கம்! இன்று எந்தப் புத்தகத்தைப் பற்றி விவாதிக்கலாம்?";
+    case "te-IN":
+      return "నమస్కారం! ఈరోజు మనం ఏ పుస్తకం గురించి చర్చిద్దాం?";
+    case "mr-IN":
+      return "नमस्कार! आज आपण कोणत्या पुस्तकावर चर्चा करायची?";
+    case "gu-IN":
+      return "નમસ્તે! આજે આપણે કયા પુસ્તક પર ચર્ચા કરીશું?";
+    case "kn-IN":
+      return "ನಮಸ್ಕಾರ! ಇಂದು ನಾವು ಯಾವ ಪುಸ್ತಕದ ಬಗ್ಗೆ ಚರ್ಚಿಸೋಣ?";
+    case "ml-IN":
+      return "നമസ്കാരം! ഇന്ന് നമുക്ക് ഏത് പുസ്തകത്തെക്കുറിച്ച് ചർച്ച ചെയ്യാം?";
+    case "pa-IN":
+      return "ਸਤ ਸ੍ਰੀ ਅਕਾਲ! ਅੱਜ ਅਸੀਂ ਕਿਸ ਕਿਤਾਬ 'ਤੇ ਚਰਚਾ ਕਰੀਏ?";
+    case "od-IN":
+      return "ନମସ୍କାର! ଆଜି ଆମେ କେଉଁ ବହି ବିଷୟରେ ଆଲୋଚନା କରିବା?";
+    default:
+      return "Hello! Which claim from this book would you like to challenge today?";
+  }
+}
+
+app.post("/api/voice/preview", rateLimit(15, "voice-preview"), async (req, res) => {
+  const parsed = previewRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid voice preview settings." });
+    return;
+  }
+  const voice = resolveVoiceSettings(parsed.data.voice);
+  const sampleText = parsed.data.text ?? defaultPreviewText(voice.languageCode);
+  const apiKey = resolveSarvamKey(res.locals.owner, config.sarvamApiKey);
+
+  if (config.sarvamMode !== "live" || !apiKey) {
+    res.status(422).json({ error: "Add a Sarvam API key or enable live mode to preview voices." });
+    return;
+  }
+
+  const cacheKey = JSON.stringify([
+    voice.ttsModel,
+    voice.speaker,
+    voice.languageCode,
+    voice.pace,
+    voice.pitch,
+    voice.loudness,
+    voice.ttsModel === "bulbul:v4-pro" ? null : voice.temperature,
+    sampleText,
+  ]);
+  const cached = previewAudioCache.get(cacheKey);
+  if (cached) {
+    res.setHeader("Content-Type", "audio/mpeg");
+    res.setHeader("Cache-Control", "private, max-age=3600");
+    res.send(cached);
+    return;
+  }
+
+  await withRequestSignal(res, async signal => {
+    try {
+      const timeoutSignal = AbortSignal.timeout(voice.ttsModel === "bulbul:v4-pro" ? 90_000 : 25_000);
+      const upstream = await fetch("https://api.sarvam.ai/text-to-speech", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "api-subscription-key": apiKey,
+        },
+        signal: AbortSignal.any([timeoutSignal, signal]),
+        body: JSON.stringify({
+          text: sampleText,
+          language_code: voice.languageCode,
+          model: voice.ttsModel,
+          speaker: voice.speaker,
+          pace: voice.pace,
+          pitch: voice.pitch,
+          loudness: voice.loudness,
+          ...(voice.ttsModel === "bulbul:v4-pro" ? {} : { temperature: voice.temperature }),
+          output_audio_codec: "mp3",
+          speech_sample_rate: 22050,
+        }),
+      });
+      if (!upstream.ok) {
+        if (upstream.status === 422) {
+          res.status(422).json({ error: "This voice model is not enabled on your Sarvam account." });
+          return;
+        }
+        if (upstream.status === 400) {
+          res.status(400).json({ error: "Sarvam rejected this speaker or language combination." });
+          return;
+        }
+        res.status(502).json({ error: "Unable to preview voice right now." });
+        return;
+      }
+      const data = (await upstream.json()) as { audios?: string[] };
+      const b64 = data.audios?.[0];
+      if (!b64) {
+        res.status(502).json({ error: "Preview returned empty audio." });
+        return;
+      }
+      const audioBuffer = Buffer.from(b64, "base64");
+      if (previewAudioCache.size >= PREVIEW_CACHE_MAX) {
+        const oldest = previewAudioCache.keys().next().value;
+        if (oldest !== undefined) previewAudioCache.delete(oldest);
+      }
+      previewAudioCache.set(cacheKey, audioBuffer);
+      if (!res.destroyed) {
+        res.setHeader("Content-Type", "audio/mpeg");
+        res.setHeader("Cache-Control", "private, max-age=3600");
+        res.send(audioBuffer);
+      }
+    } catch (error) {
+      if (signal.aborted || res.destroyed) return;
+      logMemoryError("voice-preview", error);
+      res.status(502).json({ error: "Unable to preview voice right now." });
+    }
+  });
+});
 
 const sarvamKeySchema = z.object({
   apiKey: z.string().trim().min(8).max(256).regex(/^\S+$/, "API key must not contain spaces."),
