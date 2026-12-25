@@ -61,6 +61,58 @@ export interface ReadingProgress {
   updatedAt: string;
 }
 
+export type BookEmotionMood =
+  | "suspense"
+  | "solemn"
+  | "contemplative"
+  | "warm"
+  | "intimate"
+  | "lively"
+  | "scholarly"
+  | "devotional";
+
+export type AmbientBedId =
+  | "none"
+  | "library-warm"
+  | "rain-monsoon"
+  | "storm-wind"
+  | "forest-breeze"
+  | "ocean-waves"
+  | "hearth-fire"
+  | "tanpura-temple"
+  | "spacecraft-hum";
+
+export type SfxCueId =
+  | "page-flip"
+  | "thunder"
+  | "rain-swell"
+  | "door-creak"
+  | "knock"
+  | "footsteps"
+  | "fire-crackle"
+  | "wave-wash"
+  | "temple-bell"
+  | "conch-swell"
+  | "war-drum"
+  | "radio-ping"
+  | "wind-gust"
+  | "chime-complete"
+  | "mic-start"
+  | "mic-end";
+
+export interface BookAudioProfile {
+  speaker: string;
+  pace: number;
+  pitch: number;
+  loudness: number;
+  temperature: number;
+  mood: BookEmotionMood;
+  ambience: AmbientBedId;
+  sfxPalette: SfxCueId[];
+  regionalSpeakers?: Partial<Record<VoiceLanguageCode, string>>;
+  emotionHint?: string;
+}
+
 export interface Book {
   id: string;
   title: string;
@@ -85,6 +137,7 @@ export interface Book {
   evidence?: BookEvidenceRecord[];
   structure?: PdfStructure;
   hasPdfBinary?: boolean;
+  audioProfile?: BookAudioProfile;
 }
 
 export interface Message {

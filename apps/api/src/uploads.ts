@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { PDFParse } from "pdf-parse";
 import type { Book, BookPagesResponse, SourcePassage } from "@book-tale/shared";
 import { books as catalogBooks } from "./books.js";
+import { inferAudioProfileForUpload } from "./bookAudioProfiles.js";
 import { callChatModel, mode } from "./debate.js";
 import { analyzePdfStructure } from "./pdfStructure.js";
 import { generateUploadTemplate } from "./uploadTemplate.js";
@@ -325,6 +326,7 @@ export async function createUpload(owner: string, file: Express.Multer.File): Pr
       }),
     ]);
 
+    const audioProfile = inferAudioProfileForUpload(title, template.genre, pages);
     const id = randomUUID();
     record = {
       book: {
@@ -342,6 +344,7 @@ export async function createUpload(owner: string, file: Express.Multer.File): Pr
         createdAt: new Date().toISOString(),
         structure,
         hasPdfBinary: true,
+        audioProfile,
         reference:
           template.templateSource === "auto"
             ? "Template drafted automatically from sampled pages of your PDF. Debate responses cite retrieved PDF pages."

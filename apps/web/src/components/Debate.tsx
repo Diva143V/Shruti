@@ -63,11 +63,20 @@ import {
   retainMemory,
   writeStoredGroupCode,
   writeStoredUseMemory,
+  writeStoredVoiceSettings,
 } from "../api";
+import { audioEngine } from "../audio/audioEngine";
+import {
+  buildBookSignatureVoice,
+  isUsingBookSignatureVoice,
+  MOOD_LABELS,
+  readSoundPrefs,
+} from "../audio/soundPrefs";
 import { useSpeechPlayer } from "../hooks/useSpeechPlayer";
 import { createVoiceClient, type VoiceClient } from "../voice";
 import { BookCover } from "./BookCover";
 import { BookDialog } from "./BookDialog";
+import { SoundMixer } from "./SoundMixer";
 import { VoiceSettingsPanel } from "./VoiceSettingsPanel";
 
 interface Turn extends Message {
@@ -221,6 +230,22 @@ export function Debate({
   const voiceAvailable = Boolean(health?.voiceReady) && !micBlocked;
   const isVoiceBusy = voiceState === "listening" || voiceState === "finalizing" || voiceState === "responding";
   const isAnyBusy = busy || isVoiceBusy;
+  const usingDefaultVoiceSlot = voiceSettings.speaker === "sanchita_en_companion";
+  const effectiveVoiceSettings = useMemo(
+    () =>
+      book.audioProfile && usingDefaultVoiceSlot
+        ? buildBookSignatureVoice(book, voiceSettings.languageCode, voiceSettings.ttsModel)
+        : voiceSettings,
+    [book, usingDefaultVoiceSlot, voiceSettings]
+  );
+  const usingBookVoice = isUsingBookSignatureVoice(book, effectiveVoiceSettings);
+  const bookMoodLabel = book.audioProfile ? MOOD_LABELS[book.audioProfile.mood] : undefined;
+
+  const handleResetBookVoice = () => {
+    const next: VoiceSettings = { ...voiceSettings, speaker: "sanchita_en_companion" };
+    writeStoredVoiceSettings(next);
+    setVoiceSettings(next);
+  };
 
   const connected = useMemo(
     () =>
@@ -316,19 +341,40 @@ export function Debate({
     return () => abort.abort();
   }, []);
 
-  const handleSpeakMessage = (text: string, index: number) =>
-    speech.play(`msg-${index}`, text.slice(0, 2000), voiceSettings, {
+  const handleSpeakMessage = (text: string, index: number) => {
+    const key = `msg-${index}`;
+    const isStopping = speech.activeKey === key || speech.busyKey === key;
+    if (!isStopping) {
+      const prefs = readSoundPrefs();
+      audioEngine.setPrefs(prefs);
+      if (prefs.ambienceEnabled && book.audioProfile?.ambience) {
+        audioEngine.startAmbience(book.audioProfile.ambience);
+      }
+    }
+    return speech.play(key, text.slice(0, 2000), effectiveVoiceSettings, {
       maxChunkChars: 2000,
+      mood: book.audioProfile?.mood,
       onBeforePlay: () => stopPreviewRef.current?.(),
     });
+  };
 
   useEffect(() => {
+    audioEngine.setDucking(
+      isVoiceBusy || digestSpeaking || speech.activeKey !== null || speech.busyKey !== null
+    );
+  }, [isVoiceBusy, digestSpeaking, speech.activeKey, speech.busyKey]);
+
+  useEffect(() => {
+    audioEngine.setPrefs(readSoundPrefs());
     return () => {
       stopPreviewRef.current?.();
       speech.stop();
       controller.current?.abort();
       digestController.current?.abort();
       recapController.current?.abort();
+      audioEngine.clearScheduledCues();
+      audioEngine.stopAmbience();
+      audioEngine.setDucking(false);
     };
   }, []);
 
@@ -438,10 +484,12 @@ export function Debate({
     setError("");
 
     if (voiceState === "listening") {
+      audioEngine.playSfx("mic-end");
       client.endTurn();
       return;
     }
     if (voiceState === "responding") {
+      audioEngine.playSfx("mic-end");
       const heard = client.stopReply();
       if (pendingVoiceModeRef.current === "digest" && heard) {
         setInterruptedSegment(heard);
@@ -451,13 +499,16 @@ export function Debate({
 
     pendingVoiceModeRef.current = "debate";
     try {
+      const prefs = readSoundPrefs();
+      audioEngine.setPrefs(prefs);
+      audioEngine.playSfx("mic-start");
       await client.startTurn({
         mode: "debate",
         useMemory: memoryEnabled ? useMemory : false,
         groupCode: validGroupCode,
         messages: messagesRef.current.map(({ role, content }) => ({ role, content })),
         interruptedSegment,
-        voice: voiceSettings,
+        voice: effectiveVoiceSettings,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Unable to start microphone.";
@@ -503,11 +554,16 @@ export function Debate({
     setDigestError("");
     pendingVoiceModeRef.current = "digest";
     try {
+      const prefs = readSoundPrefs();
+      audioEngine.setPrefs(prefs);
+      if (prefs.ambienceEnabled && book.audioProfile?.ambience) {
+        audioEngine.startAmbience(book.audioProfile.ambience);
+      }
       setDigestSpeaking(true);
       await client.startDigest({
         groupCode: validGroupCode,
         useMemory: memoryEnabled ? useMemory : false,
-        voice: voiceSettings,
+        voice: effectiveVoiceSettings,
       });
     } catch (err) {
       pendingVoiceModeRef.current = "debate";
@@ -805,12 +861,15 @@ export function Debate({
             idPrefix="debate"
             activeMode={activeMode}
             voiceOptions={voiceOptions}
-            voiceSettings={voiceSettings}
+            voiceSettings={effectiveVoiceSettings}
             onChange={setVoiceSettings}
             languageLabel="Language (STT & TTS)"
             previewDisabled={isAnyBusy}
             onBeforePreview={() => speech.stop()}
             stopPreviewRef={stopPreviewRef}
+            bookMoodLabel={bookMoodLabel}
+            usingBookVoice={usingBookVoice}
+            onResetBookVoice={handleResetBookVoice}
           />
         )}
 
@@ -898,6 +957,11 @@ export function Debate({
               <BookOpen size={15} />
               <span className="hide-xs">Read</span>
             </a>
+            <SoundMixer
+              book={book}
+              usingBookVoice={usingBookVoice}
+              onResetBookVoice={handleResetBookVoice}
+            />
             <button
               type="button"
               className="ghost btn-sm"
@@ -1171,7 +1235,7 @@ export function Debate({
                                   title={
                                     speech.activeKey === `msg-${index}`
                                       ? "Stop narration"
-                                      : `Narrate with ${voiceSettings.speaker}`
+                                      : `Narrate with ${effectiveVoiceSettings.speaker}`
                                   }
                                 >
                                   {speech.busyKey === `msg-${index}` ? (

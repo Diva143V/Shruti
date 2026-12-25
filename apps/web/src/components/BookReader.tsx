@@ -21,9 +21,17 @@ import {
   speakMessage,
   updateBookStructure,
   writeLocalProgress,
+  writeStoredVoiceSettings,
 } from "../api";
+import { audioEngine } from "../audio/audioEngine";
+import {
+  buildBookSignatureVoice,
+  isUsingBookSignatureVoice,
+  readSoundPrefs,
+} from "../audio/soundPrefs";
 import { getBookStory, type StoryPage } from "../bookStories";
 import { PdfPageCanvas } from "./PdfPageCanvas";
+import { SoundMixer } from "./SoundMixer";
 import "./BookReader.css";
 
 function playChunk(chunk: string, signal: AbortSignal): Promise<void> {
@@ -117,6 +125,7 @@ function UploadedPdfReader({
   const [audioState, setAudioState] = useState<"idle" | "loading" | "playing">("idle");
   const [audioError, setAudioError] = useState("");
   const [fallbackNotice, setFallbackNotice] = useState("");
+  const [, setVoiceRev] = useState(0);
   const narration = useRef<AbortController | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const saveTimerRef = useRef<number | undefined>(undefined);
@@ -132,11 +141,14 @@ function UploadedPdfReader({
 
   useEffect(() => {
     heading.current?.focus();
+    audioEngine.setPrefs(readSoundPrefs());
   }, []);
 
   useEffect(() => {
     return () => {
       narration.current?.abort();
+      audioEngine.stopAmbience();
+      audioEngine.setDucking(false);
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     };
   }, []);
@@ -223,6 +235,8 @@ function UploadedPdfReader({
   const stopNarration = useCallback(() => {
     narration.current?.abort();
     narration.current = null;
+    audioEngine.clearScheduledCues();
+    audioEngine.setDucking(false);
     setAudioState("idle");
   }, []);
 
@@ -230,11 +244,15 @@ function UploadedPdfReader({
     (target: number) => {
       const clamped = Math.max(1, Math.min(target, totalPages));
       stopNarration();
+      audioEngine.playSfx("page-flip");
       setAudioError("");
       setFallbackNotice("");
       setCurrentPage(clamped);
       setPageInput(String(clamped));
-      if (clamped >= storyEnd) setCompleted(true);
+      if (clamped >= storyEnd) {
+        setCompleted(true);
+        audioEngine.playSfx("chime-complete");
+      }
     },
     [totalPages, storyEnd, stopNarration]
   );
@@ -284,7 +302,20 @@ function UploadedPdfReader({
     setFallbackNotice("");
 
     try {
-      const voice = live ? readStoredVoiceSettings() : undefined;
+      const prefs = readSoundPrefs();
+      audioEngine.setPrefs(prefs);
+      if (prefs.ambienceEnabled && book.audioProfile?.ambience) {
+        audioEngine.startAmbience(book.audioProfile.ambience);
+      }
+      audioEngine.setDucking(true);
+      audioEngine.schedulePageCues(text, book.audioProfile?.sfxPalette, Math.max(8_000, text.length * 55));
+
+      const stored = readStoredVoiceSettings();
+      const voice = live
+        ? book.audioProfile && stored.speaker === "sanchita_en_companion"
+          ? buildBookSignatureVoice(book, stored.languageCode, stored.ttsModel)
+          : stored
+        : undefined;
       const parts = chunkText(text, 1800);
       for (const part of parts) {
         signal.throwIfAborted();
@@ -292,7 +323,7 @@ function UploadedPdfReader({
         if (voice) {
           setAudioState("loading");
           try {
-            ({ chunks } = await speakMessage(part, voice, signal));
+            ({ chunks } = await speakMessage(part, voice, signal, book.audioProfile?.mood));
           } catch (err) {
             signal.throwIfAborted();
             const detail =
@@ -331,6 +362,8 @@ function UploadedPdfReader({
     } finally {
       if (narration.current === controller) {
         narration.current = null;
+        audioEngine.clearScheduledCues();
+        audioEngine.setDucking(false);
         setAudioState("idle");
       }
     }
@@ -414,6 +447,22 @@ function UploadedPdfReader({
             if (Number.isFinite(parsed)) goToPage(parsed);
           }}
         >
+          <SoundMixer
+            book={book}
+            usingBookVoice={(() => {
+              const stored = readStoredVoiceSettings();
+              const effective =
+                book.audioProfile && stored.speaker === "sanchita_en_companion"
+                  ? buildBookSignatureVoice(book, stored.languageCode, stored.ttsModel)
+                  : stored;
+              return isUsingBookSignatureVoice(book, effective);
+            })()}
+            onResetBookVoice={() => {
+              const stored = readStoredVoiceSettings();
+              writeStoredVoiceSettings({ ...stored, speaker: "sanchita_en_companion" });
+              setVoiceRev((v) => v + 1);
+            }}
+          />
           <label htmlFor="reader-jump-input">Page</label>
           <input
             id="reader-jump-input"
@@ -661,13 +710,22 @@ function CuratedStoryReader({
   const [audioState, setAudioState] = useState<"idle" | "loading" | "playing">("idle");
   const [audioError, setAudioError] = useState("");
   const [fallbackNotice, setFallbackNotice] = useState("");
+  const [, setVoiceRev] = useState(0);
   const narration = useRef<AbortController | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     heading.current?.focus();
+    audioEngine.setPrefs(readSoundPrefs());
   }, []);
-  useEffect(() => () => narration.current?.abort(), []);
+  useEffect(() => {
+    return () => {
+      narration.current?.abort();
+      audioEngine.clearScheduledCues();
+      audioEngine.stopAmbience();
+      audioEngine.setDucking(false);
+    };
+  }, []);
 
   const page = story?.[index];
   const last = Boolean(story?.length && index === story.length - 1);
@@ -675,6 +733,8 @@ function CuratedStoryReader({
   function stopNarration() {
     narration.current?.abort();
     narration.current = null;
+    audioEngine.clearScheduledCues();
+    audioEngine.setDucking(false);
     setAudioState("idle");
   }
 
@@ -683,10 +743,14 @@ function CuratedStoryReader({
     const next = Math.max(0, Math.min(story.length - 1, index + delta));
     if (next === index) return;
     stopNarration();
+    audioEngine.playSfx("page-flip");
     setAudioError("");
     setFallbackNotice("");
     setTurn({ page: story[index], isLast: last, direction: delta > 0 ? "next" : "previous" });
     setIndex(next);
+    if (next === story.length - 1) {
+      audioEngine.playSfx("chime-complete");
+    }
   }
 
   async function listen() {
@@ -701,16 +765,33 @@ function CuratedStoryReader({
     setAudioError("");
     setFallbackNotice("");
     try {
-      const voice = live ? readStoredVoiceSettings() : undefined;
+      const prefs = readSoundPrefs();
+      audioEngine.setPrefs(prefs);
+      if (prefs.ambienceEnabled && book.audioProfile?.ambience) {
+        audioEngine.startAmbience(book.audioProfile.ambience);
+      }
+      audioEngine.setDucking(true);
+      const stored = readStoredVoiceSettings();
+      const voice = live
+        ? book.audioProfile && stored.speaker === "sanchita_en_companion"
+          ? buildBookSignatureVoice(book, stored.languageCode, stored.ttsModel)
+          : stored
+        : undefined;
       for (let current = index; current < story.length; current++) {
         const reading = story[current];
         const isCurrentLast = current === story.length - 1;
         const text = `${reading.title}. ${reading.text}`;
+        audioEngine.clearScheduledCues();
+        audioEngine.schedulePageCues(
+          text,
+          book.audioProfile?.sfxPalette,
+          Math.max(8_000, text.length * 55)
+        );
         let chunks: string[] = [];
         if (voice) {
           setAudioState("loading");
           try {
-            ({ chunks } = await speakMessage(text, voice, signal));
+            ({ chunks } = await speakMessage(text, voice, signal, book.audioProfile?.mood));
           } catch (err) {
             signal.throwIfAborted();
             const detail =
@@ -741,8 +822,14 @@ function CuratedStoryReader({
           signal.throwIfAborted();
         }
         if (current + 1 < story.length) {
+          audioEngine.playSfx("page-flip");
           setTurn({ page: reading, isLast: isCurrentLast, direction: "next" });
           setIndex(current + 1);
+          if (current + 1 === story.length - 1) {
+            audioEngine.playSfx("chime-complete");
+          }
+        } else {
+          audioEngine.playSfx("chime-complete");
         }
       }
     } catch {
@@ -753,6 +840,8 @@ function CuratedStoryReader({
     } finally {
       if (narration.current === controller) {
         narration.current = null;
+        audioEngine.clearScheduledCues();
+        audioEngine.setDucking(false);
         setAudioState("idle");
       }
     }
@@ -784,6 +873,27 @@ function CuratedStoryReader({
       </header>
       {page ? (
         <>
+          <div className="story-sound-bar">
+            <SoundMixer
+              book={book}
+              usingBookVoice={(() => {
+                const stored = readStoredVoiceSettings();
+                const effective =
+                  book.audioProfile && stored.speaker === "sanchita_en_companion"
+                    ? buildBookSignatureVoice(book, stored.languageCode, stored.ttsModel)
+                    : stored;
+                return isUsingBookSignatureVoice(book, effective);
+              })()}
+              onResetBookVoice={() => {
+                const stored = readStoredVoiceSettings();
+                writeStoredVoiceSettings({
+                  ...stored,
+                  speaker: "sanchita_en_companion",
+                });
+                setVoiceRev((v) => v + 1);
+              }}
+            />
+          </div>
           <div className="story-book">
             <article className="story-sheet" aria-live="polite" aria-atomic="true">
               <h2>{page.title}</h2>

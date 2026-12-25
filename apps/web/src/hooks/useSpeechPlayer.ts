@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { chunkText, type VoiceSettings } from "@book-tale/shared";
+import { chunkText, type BookEmotionMood, type VoiceSettings } from "@book-tale/shared";
 import { speakMessage } from "../api";
 
 export interface SpeechPlayerState {
@@ -11,7 +11,7 @@ export interface SpeechPlayerState {
     key: string,
     text: string,
     voice: VoiceSettings,
-    options?: { maxChunkChars?: number; onBeforePlay?: () => void }
+    options?: { maxChunkChars?: number; mood?: BookEmotionMood; onBeforePlay?: () => void }
   ) => Promise<void>;
   stop: () => void;
   clearError: () => void;
@@ -52,7 +52,7 @@ export function useSpeechPlayer(): SpeechPlayerState {
       key: string,
       text: string,
       voice: VoiceSettings,
-      options?: { maxChunkChars?: number; onBeforePlay?: () => void }
+      options?: { maxChunkChars?: number; mood?: BookEmotionMood; onBeforePlay?: () => void }
     ) => {
       if (activeKey === key || busyKey === key) {
         stop();
@@ -79,7 +79,7 @@ export function useSpeechPlayer(): SpeechPlayerState {
         for (let partIdx = 0; partIdx < parts.length; partIdx += 1) {
           if (abort.signal.aborted) break;
           setProgress({ part: partIdx + 1, total: parts.length });
-          const { chunks } = await speakMessage(parts[partIdx], voice, abort.signal);
+          const { chunks } = await speakMessage(parts[partIdx], voice, abort.signal, options?.mood);
           if (abort.signal.aborted) break;
           if (!chunks.length) {
             throw new Error("No audio returned.");

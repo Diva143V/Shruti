@@ -25,6 +25,7 @@ import { fetchVisvarupaVerses } from "./visvarupa.js";
 import { resolveVoiceSettings, VOICE_OPTIONS, voiceSettingsSchema } from "./voiceCatalog.js";
 import { chunkTextForPro } from "./voiceGateway.js";
 import { clearSarvamKey, getSarvamKeyStatus, hasSessionSarvamKey, resolveSarvamKey, setSarvamKey } from "./userKeys.js";
+import { applyProEmotionTags } from "./emotionTags.js";
 import { TranslateError, translateRequestSchema, translateText } from "./translate.js";
 
 export function createApp(
@@ -231,6 +232,18 @@ const speakAudioCache = new Map<string, string[]>();
 const speakRequestSchema = z.object({
   text: z.string().trim().min(1).max(2000),
   voice: voiceSettingsSchema.optional(),
+  mood: z
+    .enum([
+      "suspense",
+      "solemn",
+      "contemplative",
+      "warm",
+      "intimate",
+      "lively",
+      "scholarly",
+      "devotional",
+    ])
+    .optional(),
 });
 
 app.post("/api/voice/speak", rateLimitByIp(20, "voice-speak"), async (req, res) => {
@@ -255,7 +268,7 @@ app.post("/api/voice/speak", rateLimitByIp(20, "voice-speak"), async (req, res) 
     voice.pace,
     voice.pitch,
     voice.loudness,
-    voice.ttsModel === "bulbul:v4-pro" ? null : voice.temperature,
+    voice.ttsModel === "bulbul:v4-pro" ? parsed.data.mood ?? null : voice.temperature,
     parsed.data.text,
   ]);
   if (useSharedCache) {
@@ -280,6 +293,7 @@ app.post("/api/voice/speak", rateLimitByIp(20, "voice-speak"), async (req, res) 
       for (const chunk of textChunks) {
         signal.throwIfAborted();
         aggregateDeadline.throwIfAborted();
+        const ttsText = applyProEmotionTags(chunk, voice.ttsModel, parsed.data.mood);
         const upstream = await fetch("https://api.sarvam.ai/text-to-speech", {
           method: "POST",
           headers: {
@@ -292,7 +306,7 @@ app.post("/api/voice/speak", rateLimitByIp(20, "voice-speak"), async (req, res) 
             signal,
           ]),
           body: JSON.stringify({
-            text: chunk,
+            text: ttsText,
             language_code: voice.languageCode,
             model: voice.ttsModel,
             speaker: voice.speaker,

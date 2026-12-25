@@ -35,9 +35,18 @@ import {
   saveReadingProgress,
   writeDebatePassageSeed,
   writeLocalProgress,
+  writeStoredVoiceSettings,
 } from "../api";
+import { audioEngine } from "../audio/audioEngine";
+import {
+  buildBookSignatureVoice,
+  isUsingBookSignatureVoice,
+  MOOD_LABELS,
+  readSoundPrefs,
+} from "../audio/soundPrefs";
 import { useSpeechPlayer } from "../hooks/useSpeechPlayer";
 import { BookCover } from "./BookCover";
+import { SoundMixer } from "./SoundMixer";
 import { VoiceSettingsPanel, type KeyStatusState } from "./VoiceSettingsPanel";
 
 type ViewMode = "original" | "side-by-side" | "translated";
@@ -222,6 +231,22 @@ export function Narration({
   const isSarvamTranslateLocked = translateModel === "sarvam-translate:v1" && !customPrompt.trim();
   const passageReady = Boolean((viewMode === "translated" ? translated?.translatedText : originalText)?.trim()) && !pageLoading && !translateBusy;
   const isNarrating = speech.activeKey !== null || speech.busyKey !== null;
+  const usingDefaultVoiceSlot = voiceSettings.speaker === "sanchita_en_companion";
+  const effectiveVoiceSettings = useMemo(
+    () =>
+      book.audioProfile && usingDefaultVoiceSlot
+        ? buildBookSignatureVoice(book, voiceSettings.languageCode, voiceSettings.ttsModel)
+        : voiceSettings,
+    [book, usingDefaultVoiceSlot, voiceSettings]
+  );
+  const usingBookVoice = isUsingBookSignatureVoice(book, effectiveVoiceSettings);
+  const bookMoodLabel = book.audioProfile ? MOOD_LABELS[book.audioProfile.mood] : undefined;
+
+  const handleResetBookVoice = () => {
+    const next: VoiceSettings = { ...voiceSettings, speaker: "sanchita_en_companion" };
+    writeStoredVoiceSettings(next);
+    setVoiceSettings(next);
+  };
 
   const passageLabel = isUpload
     ? activePdfPage !== null
@@ -325,12 +350,23 @@ export function Narration({
   }, [book.id, requestedPage, sectionIndex, customExcerpt]);
 
   useEffect(() => {
+    audioEngine.setPrefs(readSoundPrefs());
     return () => {
       translateAbortRef.current?.abort();
       stopPreviewRef.current?.();
       speech.stop();
+      audioEngine.clearScheduledCues();
+      audioEngine.stopAmbience();
+      audioEngine.setDucking(false);
     };
   }, []);
+
+  useEffect(() => {
+    audioEngine.setDucking(isNarrating);
+    if (!isNarrating) {
+      audioEngine.clearScheduledCues();
+    }
+  }, [isNarrating]);
 
   function handleDebatePassage() {
     if (!passageReady) return;
@@ -352,11 +388,29 @@ export function Narration({
     const text =
       target === "translated" ? translated?.translatedText?.trim() ?? "" : originalText.trim();
     if (!text) return;
-    const speechVoice: VoiceSettings =
+    const isStopping = speech.activeKey === target || speech.busyKey === target;
+    if (!isStopping) {
+      const prefs = readSoundPrefs();
+      audioEngine.setPrefs(prefs);
+      if (prefs.ambienceEnabled && book.audioProfile?.ambience) {
+        audioEngine.startAmbience(book.audioProfile.ambience);
+      }
+      audioEngine.schedulePageCues(
+        text,
+        book.audioProfile?.sfxPalette,
+        Math.max(8_000, text.length * 55)
+      );
+    } else {
+      audioEngine.clearScheduledCues();
+    }
+    const baseVoice =
       target === "translated" && translated
-        ? { ...voiceSettings, languageCode: translated.targetLanguageCode }
-        : voiceSettings;
-    await speech.play(target, text, speechVoice, {
+        ? book.audioProfile && usingDefaultVoiceSlot
+          ? buildBookSignatureVoice(book, translated.targetLanguageCode, voiceSettings.ttsModel)
+          : { ...voiceSettings, languageCode: translated.targetLanguageCode }
+        : effectiveVoiceSettings;
+    await speech.play(target, text, baseVoice, {
+      mood: book.audioProfile?.mood,
       onBeforePlay: () => stopPreviewRef.current?.(),
     });
   }
@@ -414,6 +468,9 @@ export function Narration({
     const num = Number.parseInt(raw, 10);
     if (!Number.isFinite(num)) return;
     const clamped = Math.max(1, Math.min(pageCount || 1, num));
+    if (clamped !== requestedPage) {
+      audioEngine.playSfx("page-flip");
+    }
     if (clamped === requestedPage && pageError) setPageAttempt(attempt => attempt + 1);
     setRequestedPage(clamped);
     setPageInput(String(clamped));
@@ -459,12 +516,15 @@ export function Narration({
             onKeyStatusChange={setKeyStatusState}
             activeMode={activeMode}
             voiceOptions={voiceOptions}
-            voiceSettings={voiceSettings}
+            voiceSettings={effectiveVoiceSettings}
             onChange={setVoiceSettings}
             languageLabel="Narration language"
             previewDisabled={isNarrating}
             onBeforePreview={() => speech.stop()}
             stopPreviewRef={stopPreviewRef}
+            bookMoodLabel={bookMoodLabel}
+            usingBookVoice={usingBookVoice}
+            onResetBookVoice={handleResetBookVoice}
           />
         )}
 
@@ -978,6 +1038,12 @@ export function Narration({
             </div>
 
             <div className="narration-dock-right">
+              <SoundMixer
+                book={book}
+                placement="up"
+                usingBookVoice={usingBookVoice}
+                onResetBookVoice={handleResetBookVoice}
+              />
               <button
                 type="button"
                 className="ghost btn-sm"

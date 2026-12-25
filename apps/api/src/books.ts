@@ -5,6 +5,7 @@ import type {
   BookEvidenceRecord,
   VisvarupaCorpus,
 } from "@book-tale/shared";
+import { BOOK_AUDIO_PROFILES } from "./bookAudioProfiles.js";
 
 const entries: readonly [string, string, string, string, string][] = [
   ["pride-and-prejudice", "Pride and Prejudice", "Jane Austen", "Novels", "Social expectations and hasty first impressions routinely distort how accurately we judge another person's character."],
@@ -1463,4 +1464,7 @@ const sacredBooks: Book[] = sacredEntries.map((entry) => ({
   reference: `Classical Indian Sacred Text (${entry.verseCountLabel}) indexed live via Viśvarūpa MCP · graph data CC BY 4.0. Verified verse loci link directly to the Viśvarūpa reader.`,
 }));
 
-export const books: Book[] = [...classicBooks, ...modernBooks, ...sacredBooks];
+export const books: Book[] = [...classicBooks, ...modernBooks, ...sacredBooks].map((book) => ({
+  ...book,
+  ...(BOOK_AUDIO_PROFILES[book.id] ? { audioProfile: BOOK_AUDIO_PROFILES[book.id] } : {}),
+}));

@@ -78,6 +78,9 @@ export function VoiceSettingsPanel({
   stopPreviewRef,
   onKeyConfigured,
   onKeyStatusChange,
+  bookMoodLabel,
+  usingBookVoice = true,
+  onResetBookVoice,
 }: {
   idPrefix: string;
   activeMode: "demo" | "live";
@@ -90,6 +93,9 @@ export function VoiceSettingsPanel({
   onKeyConfigured?: (configured: boolean) => void;
   onKeyStatusChange?: (status: KeyStatusState) => void;
   stopPreviewRef?: React.MutableRefObject<(() => void) | null>;
+  bookMoodLabel?: string;
+  usingBookVoice?: boolean;
+  onResetBookVoice?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [fineTuneOpen, setFineTuneOpen] = useState(false);
@@ -283,6 +289,26 @@ export function VoiceSettingsPanel({
 
       {open && (
         <div className="memory-controls voice-controls">
+          {(bookMoodLabel || (onResetBookVoice && !usingBookVoice)) && (
+            <div className="voice-mood-row">
+              {bookMoodLabel && (
+                <span className="pill pill-muted pill-sm">Tone: {bookMoodLabel}</span>
+              )}
+              {onResetBookVoice && !usingBookVoice && (
+                <button
+                  type="button"
+                  className="reader-link-btn"
+                  onClick={() => {
+                    setCustomSpeakerMode(false);
+                    onResetBookVoice();
+                  }}
+                >
+                  <RotateCcw size={11} style={{ verticalAlign: "-1px", marginRight: 4 }} />
+                  Reset to book’s voice
+                </button>
+              )}
+            </div>
+          )}
           <div className="group-code-field voice-select-field">
             <label htmlFor={`${idPrefix}-voice-model`}>Model</label>
             <select

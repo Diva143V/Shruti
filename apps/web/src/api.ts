@@ -206,12 +206,13 @@ export async function previewVoice(voice: VoiceSettings, signal?: AbortSignal): 
 export function speakMessage(
   text: string,
   voice: VoiceSettings,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  mood?: import("@book-tale/shared").BookEmotionMood
 ) {
   return request<{ format: string; chunks: string[] }>("/api/voice/speak", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text, voice }),
+    body: JSON.stringify({ text, voice, ...(mood ? { mood } : {}) }),
     signal,
   });
 }
