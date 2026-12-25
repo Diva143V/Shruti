@@ -1,5 +1,6 @@
 import { loadConfig } from "./config.js";
 import { createApp } from "./app.js";
+import { invalidateGroupDigestCache } from "./debate.js";
 import { getMemoryAdapter, logMemoryError } from "./memory.js";
 import { openPostgresMemoryStore, createEphemeralMemoryStore } from "./memoryStore.js";
 import { createMemoryWorkflow } from "./memoryWorkflow.js";
@@ -14,7 +15,9 @@ try {
   const store = databaseUrl && config.hindsightMode !== "off"
     ? await openPostgresMemoryStore(databaseUrl) : createEphemeralMemoryStore();
   if (config.hindsightMode === "demo" && !databaseUrl) console.warn("Demo memory is ephemeral. Set MEMORY_DATABASE_URL to enable restart recovery.");
-  const workflow = createMemoryWorkflow(store, getMemoryAdapter(config));
+  const workflow = createMemoryWorkflow(store, getMemoryAdapter(config), {
+    onGroupApproved: invalidateGroupDigestCache,
+  });
   const app = createApp(config, workflow);
   workflow.start();
   const server = app.listen(config.port, config.host, () => console.log(`Book Tale API listening on ${config.host}:${config.port} (${config.sarvamMode})`));

@@ -1,12 +1,20 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   createGroupQueueStore, createInMemoryAdapter, deriveBankId, deriveGroupBankId,
-  formatRetainedStance, GroupMemoryError, MemoryOperationIdentityError, logMemoryError, nominateGroupMemory, recalledRecord,
+  formatRetainedStance, GroupMemoryError, MemoryOperationIdentityError, logMemoryError, nominateGroupMemory, parseGroupBankId, recalledRecord,
   type GroupMemoryNominateRequest, type MemoryAdapter, type MemoryRetainRequest,
 } from "./memory.js";
 import type { MemoryStore, MemoryWork } from "./memoryStore.js";
 
-export function createMemoryWorkflow(store: MemoryStore, provider: MemoryAdapter) {
+export interface MemoryWorkflowOptions {
+  onGroupApproved?: (groupKey: string, bookId: string) => void;
+}
+
+export function createMemoryWorkflow(
+  store: MemoryStore,
+  provider: MemoryAdapter,
+  options: MemoryWorkflowOptions = {}
+) {
   const enabled = () => { if (provider.mode === "off") throw new GroupMemoryError("Group memory is disabled.", 503); };
   const writable = (clearing?: boolean) => { if (clearing) throw new GroupMemoryError("Memory deletion is still processing.", 409); };
   const start = (item: MemoryWork) => { item.operationId = randomUUID(); item.state = "queued"; };
@@ -78,13 +86,22 @@ export function createMemoryWorkflow(store: MemoryStore, provider: MemoryAdapter
             if (status === "failed" || status === "cancelled") result = "failed";
             // Missing status after acceptance is unresolved, never a new submission.
           }
-          if (result) await store.change(bank, current => {
-            const work = current.items.find(entry => entry.id === item.id);
-            if (!work || work.operationId !== item.operationId || (work.state !== "queued" && work.state !== "submitted")) return;
-            work.state = result;
-            if (work.group && result === "completed") work.group.status = "approved";
-            // TODO(phase-2): publish an idempotent digest invalidation after this commit.
-          });
+          if (result) {
+            let approvedBookId: string | undefined;
+            await store.change(bank, current => {
+              const work = current.items.find(entry => entry.id === item.id);
+              if (!work || work.operationId !== item.operationId || (work.state !== "queued" && work.state !== "submitted")) return;
+              work.state = result;
+              if (work.group && result === "completed") {
+                work.group.status = "approved";
+                approvedBookId = work.group.bookId;
+              }
+            });
+            const parsedBank = parseGroupBankId(bank);
+            if (approvedBookId && parsedBank) {
+              options.onGroupApproved?.(parsedBank.groupKey, approvedBookId);
+            }
+          }
         } catch (error) {
           logMemoryError("reconcile", error);
           if (error instanceof MemoryOperationIdentityError) await store.change(bank, current => {
@@ -132,6 +149,36 @@ export function createMemoryWorkflow(store: MemoryStore, provider: MemoryAdapter
     },
     async queue(code: string, book: string) {
       return (await store.read(deriveGroupBankId(code, book))).items.flatMap(item => item.group ? [{ ...item.group, ...(item.state === "blocked" ? { processing: "blocked" } : item.state === "failed" ? { processing: "failed" } : item.operationId && item.state !== "completed" ? { processing: "pending" } : {}) }] : []).reverse();
+    },
+    async groupRevision(code: string, book: string): Promise<string> {
+      const bank = deriveGroupBankId(code, book);
+      const approvedIds = (await store.read(bank)).items
+        .filter(item => item.group && item.state === "completed")
+        .map(item => item.id)
+        .sort();
+      return createHash("sha256").update(approvedIds.join(",")).digest("hex").slice(0, 12);
+    },
+    async groupTensions(code: string, book: string, signal?: AbortSignal): Promise<string[] | null> {
+      if (provider.mode === "off") return [];
+      const bank = deriveGroupBankId(code, book);
+      try {
+        if (provider.mode === "live") {
+          const timeoutSignal = AbortSignal.timeout(8_000);
+          const combined = signal ? AbortSignal.any([timeoutSignal, signal]) : timeoutSignal;
+          const raw = await adapter.reflect(
+            bank,
+            "Return at most two short unresolved group tensions, one per line.",
+            combined
+          );
+          if (!raw.trim()) return [];
+          return raw.split(/\n+/).map(line => line.replace(/^[-*\d. ]+/, "").trim()).filter(Boolean).slice(0, 2);
+        }
+        return (await adapter.recent?.(bank, 2) ?? []).map(item => recalledRecord(item).text).filter(Boolean).slice(0, 2);
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        logMemoryError("group-tensions", error);
+        return null;
+      }
     },
     async review(code: string, book: string, id: string, decision: "approved" | "rejected") {
       enabled();

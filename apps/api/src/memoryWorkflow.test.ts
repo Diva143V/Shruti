@@ -180,3 +180,25 @@ test("live reflection holds a database snapshot until it completes before accept
   await pendingSave;
   assert.equal(accepted, true);
 });
+
+test("onGroupApproved fires only after durable completion and skips failed or pending items", async t => {
+  const f = await fixture(); t.after(() => f.db.close());
+  const events: { groupKey: string; bookId: string }[] = [];
+  const workflow = createMemoryWorkflow(f.store, f.provider, {
+    onGroupApproved: (groupKey, bookId) => { events.push({ groupKey, bookId }); },
+  });
+  const item = await workflow.nominate(nomination);
+  await workflow.review(nomination.inviteCode, nomination.bookId, item.id, "approved");
+  await workflow.tick();
+  assert.equal(events.length, 0);
+  f.status("failed");
+  await workflow.tick();
+  assert.equal(events.length, 0);
+  await workflow.review(nomination.inviteCode, nomination.bookId, item.id, "approved");
+  f.status("completed");
+  await workflow.tick();
+  await workflow.tick();
+  assert.equal(events.length, 1);
+  assert.equal(events[0].bookId, "on-liberty");
+  assert.match(events[0].groupKey, /^[a-f0-9]{16}$/);
+});

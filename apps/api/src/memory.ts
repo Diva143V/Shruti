@@ -1,57 +1,25 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { Message } from "@book-tale/shared";
+import type {
+  GroupMemoryItem,
+  GroupMemoryNominateRequest,
+  GroupMemoryReviewRequest,
+  MemoryMode,
+  MemoryReflectionResponse,
+  MemoryRetainRequest,
+  ReaderMemory,
+} from "@book-tale/shared";
 import { books } from "./books.js";
-import type { AppConfig, MemoryMode } from "./config.js";
+import type { AppConfig } from "./config.js";
 
-/**
- * Local structural copies matching docs/diva_phase2_plan.md verbatim so Phase 3
- * stays conflict-free until Diva's Phase 2 PR lands in packages/shared/src/index.ts.
- */
-export interface ReaderMemory {
-  id?: string;
-  bookId?: string;
-  bookTitle?: string;
-  text: string;
-}
-
-export interface MemoryReflectionResponse {
-  mode: MemoryMode;
-  text: string;
-  memoryCount: number;
-  generatedAt: string;
-}
-
-export interface MemoryRetainRequest {
-  bookId: string;
-  bookTitle: string;
-  thesis: string;
-  messages: Message[];
-  recapNote?: string;
-}
-
-export interface GroupMemoryItem {
-  id: string;
-  bookId: string;
-  distilledArgument: string;
-  claimId?: string;
-  counterQuestion?: string;
-  status: "pending" | "approved" | "rejected";
-  createdAt: string;
-}
-
-export interface GroupMemoryNominateRequest {
-  inviteCode: string;
-  bookId: string;
-  distilledArgument: string;
-  claimId?: string;
-  counterQuestion?: string;
-}
-
-export interface GroupMemoryReviewRequest {
-  inviteCode: string;
-  itemId: string;
-  decision: "approved" | "rejected";
-}
+export type {
+  GroupMemoryItem,
+  GroupMemoryNominateRequest,
+  GroupMemoryReviewRequest,
+  MemoryMode,
+  MemoryReflectionResponse,
+  MemoryRetainRequest,
+  ReaderMemory,
+};
 
 export class GroupMemoryError extends Error {
   constructor(
@@ -175,6 +143,8 @@ export function deriveGroupHash(inviteCode: string): string {
   return sha256Hex(normalized).slice(0, 16);
 }
 
+const GROUP_BANK_PREFIX = "book-tale-grp-";
+
 export function deriveGroupBankId(inviteCode: string, bookId: string): string {
   if (!isCuratedBookId(bookId)) {
     throw new GroupMemoryError(
@@ -182,7 +152,18 @@ export function deriveGroupBankId(inviteCode: string, bookId: string): string {
       400
     );
   }
-  return `book-tale-grp-${deriveGroupHash(inviteCode)}-${bookId}`;
+  return `${GROUP_BANK_PREFIX}${deriveGroupHash(inviteCode)}-${bookId}`;
+}
+
+export function parseGroupBankId(bankId: string): { groupKey: string; bookId: string } | undefined {
+  if (!bankId.startsWith(GROUP_BANK_PREFIX)) return undefined;
+  const rest = bankId.slice(GROUP_BANK_PREFIX.length);
+  const sep = rest.indexOf("-");
+  if (sep <= 0) return undefined;
+  const groupKey = rest.slice(0, sep);
+  const bookId = rest.slice(sep + 1);
+  if (!/^[a-f0-9]{16}$/.test(groupKey) || !bookId) return undefined;
+  return { groupKey, bookId };
 }
 
 export function createNoopAdapter(): MemoryAdapter {

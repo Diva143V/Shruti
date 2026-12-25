@@ -11,6 +11,7 @@ import {
   deriveGroupHash,
   listGroupMemoryQueue,
   nominateGroupMemory,
+  parseGroupBankId,
   recallGroupMemory,
   recallReaderMemory,
   reflectGroupTensions,
@@ -41,6 +42,12 @@ test("deriveBankId and deriveGroupBankId are deterministic, isolated, and never 
   assert.equal(grp1, grp2);
   assert.notEqual(grp1, grpOtherBook);
   assert.ok(!grp1.toLowerCase().includes("sunday-club-42"));
+  assert.deepEqual(parseGroupBankId(grp1), {
+    groupKey: deriveGroupHash(code1),
+    bookId: "on-liberty",
+  });
+  assert.equal(parseGroupBankId("book-tale-grp-bad-on-liberty"), undefined);
+  assert.equal(parseGroupBankId(bankA1), undefined);
 });
 
 test("deriveGroupBankId and nominateGroupMemory reject uploaded PDF UUIDs", () => {

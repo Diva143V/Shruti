@@ -72,6 +72,8 @@ export interface DebateRequest {
   bookId: string;
   messages: Message[];
   interruptedSegment?: SpokenSegment;
+  useMemory?: boolean;
+  groupCode?: string;
 }
 
 export interface DebateResponse {
@@ -79,12 +81,15 @@ export interface DebateResponse {
   mode: "demo" | "live";
   sources: SourcePassage[];
   grounding?: CitationCheck;
+  recalledMemories?: ReaderMemory[];
+  groupMemories?: GroupMemoryItem[];
 }
 
 export interface HealthResponse {
   status: "ok";
   mode: "demo" | "live";
   voiceReady: false;
+  memoryMode?: MemoryMode;
 }
 
 export interface JournalEntry {
@@ -155,6 +160,7 @@ export type VoiceServerEvent =
 
 export interface DigestRequest {
   bookId: string;
+  groupCode?: string;
 }
 
 export interface DigestResponse {
@@ -177,4 +183,52 @@ export interface RecapResponse {
   strongestCounterargument: string;
   openQuestion: string;
   mode: "demo" | "live";
+}
+
+export type MemoryMode = "off" | "demo" | "live";
+
+export interface ReaderMemory {
+  id?: string;
+  bookId?: string;
+  bookTitle?: string;
+  text: string;
+}
+
+export interface MemoryReflectionResponse {
+  mode: MemoryMode;
+  text: string;
+  memoryCount: number;
+  generatedAt: string;
+}
+
+export interface MemoryRetainRequest {
+  bookId: string;
+  bookTitle: string;
+  thesis: string;
+  messages: Message[];
+  recapNote?: string;
+}
+
+export interface GroupMemoryItem {
+  id: string;
+  bookId: string;
+  distilledArgument: string;
+  claimId?: string;
+  counterQuestion?: string;
+  status: "pending" | "approved" | "rejected";
+  createdAt: string;
+}
+
+export interface GroupMemoryNominateRequest {
+  inviteCode: string;
+  bookId: string;
+  distilledArgument: string;
+  claimId?: string;
+  counterQuestion?: string;
+}
+
+export interface GroupMemoryReviewRequest {
+  inviteCode: string;
+  itemId: string;
+  decision: "approved" | "rejected";
 }
