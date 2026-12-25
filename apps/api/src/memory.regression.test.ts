@@ -70,6 +70,13 @@ test("a blank reflection never labels a nonempty saved-debate collection as empt
   await assert.rejects(() => reflectReaderJourney("test-owner", adapter), (e: unknown) => e instanceof GroupMemoryError && e.status === 502);
 });
 
+test("reflectReaderJourney preserves GroupMemoryError 409 while writes are still pending", async () => {
+  const adapter = createInMemoryAdapter();
+  adapter.count = async () => 1;
+  adapter.reflect = async () => { throw new GroupMemoryError("Memory processing must finish before reflection.", 409); };
+  await assert.rejects(() => reflectReaderJourney("test-owner", adapter), (e: unknown) => e instanceof GroupMemoryError && e.status === 409);
+});
+
 test("REST operations use stable identity, async extraction and a token recall budget", async () => {
   const calls: { url: string; body: Record<string, unknown> }[] = [];
   const adapter = createHindsightAdapter({ baseUrl: "https://memory.example", fetchImpl: async (url, init) => {

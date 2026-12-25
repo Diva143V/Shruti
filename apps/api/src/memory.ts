@@ -145,7 +145,6 @@ async function withTimeout<T>(
       promise,
       new Promise<T>((resolve) => {
         timer = setTimeout(() => resolve(fallback), timeoutMs);
-
       }),
     ]);
   } finally {
@@ -554,6 +553,7 @@ export async function reflectReaderJourney(
       generatedAt,
     };
   } catch (error) {
+    if (error instanceof GroupMemoryError) throw error;
     logMemoryError("reflect", error);
     throw new GroupMemoryError("Unable to synthesize or count saved debate memory right now.", 502);
   }

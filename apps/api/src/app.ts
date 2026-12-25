@@ -251,15 +251,32 @@ async function withRequestSignal<T>(res: express.Response, work: (signal: AbortS
   if (res.destroyed) controller.abort();
   try { return await work(controller.signal); } finally { res.off("close", onClose); }
 }
+const MAX_DIGEST_CACHE = 100;
+const digestResponseCache = new Map<string, Awaited<ReturnType<typeof generateDigest>>>();
+
 function digestForRequest(book: Parameters<typeof generateDigest>[0], sources: Parameters<typeof generateDigest>[1], res: express.Response) {
-  // TODO(phase-2): reflect tensions BEFORE generating a digest that uses them.
-  // The current DigestOptions has no signal. Use its existing model injection seam.
-  return withRequestSignal(res, signal => {
+  // TODO(phase-2): reflect tensions BEFORE generating a digest that uses them,
+  // and collapse this cache back into generateDigest once DigestOptions accepts signal.
+  const useCache = book.source !== "upload" && config.sarvamMode === "live";
+  const cacheKey = `${book.id}:${book.cardVersion ?? "default"}:${(sources ?? []).map(s => s.page).join(",")}`;
+  if (useCache) {
+    const cached = digestResponseCache.get(cacheKey);
+    if (cached) return Promise.resolve({ ...cached, cached: true });
+  }
+  return withRequestSignal(res, async signal => {
     signal.throwIfAborted();
-    return generateDigest(book, sources, {
+    const digest = await generateDigest(book, sources, {
       mode: config.sarvamMode,
       callModel: (prompt, messages) => callChatModel(prompt, messages, { maxTokens: 300, temperature: 0.5, signal }),
     });
+    if (useCache && !signal.aborted) {
+      if (!digestResponseCache.has(cacheKey) && digestResponseCache.size >= MAX_DIGEST_CACHE) {
+        const oldest = digestResponseCache.keys().next().value;
+        if (oldest !== undefined) digestResponseCache.delete(oldest);
+      }
+      digestResponseCache.set(cacheKey, digest);
+    }
+    return digest;
   });
 }
 

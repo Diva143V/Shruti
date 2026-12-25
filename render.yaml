@@ -28,3 +28,5 @@ services:
         value: https://api.hindsight.ai
       - key: HINDSIGHT_API_KEY
         sync: false
+      - key: MEMORY_DATABASE_URL
+        sync: false
