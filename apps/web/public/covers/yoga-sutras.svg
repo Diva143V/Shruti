@@ -1,0 +1,32 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#163529"/>
+      <stop offset="56%" stop-color="#2b5b49"/>
+      <stop offset="100%" stop-color="#769c84"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ebdfbc" stop-opacity="0.78"/>
+      <stop offset="100%" stop-color="#ebdfbc" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <rect x="44" y="44" width="936" height="936" fill="none" stroke="#ebdfbc" stroke-width="2.5" opacity="0.35"/>
+  <rect x="58" y="58" width="908" height="908" fill="none" stroke="#ebdfbc" stroke-width="1" opacity="0.22"/>
+  <text x="512" y="120" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="20" font-weight="700" letter-spacing="4" fill="#ebdfbc" opacity="0.88">4 PĀDAS · 195 SŪTRAS</text>
+  <text x="512" y="182" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="68" font-weight="600" letter-spacing="-0.5" fill="#f7f5ed">Patañjali’s</text>
+  <text x="512" y="256" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="68" font-weight="600" letter-spacing="-0.5" fill="#f7f5ed">Yoga Sūtras</text>
+  
+      <circle cx="512" cy="480" r="205" fill="url(#glow)" opacity="0.42"/>
+      <g fill="none" stroke="#ebdfbc">
+        <path d="M512 610 C425 565 390 480 422 405 C455 445 488 470 512 490 C536 470 569 445 602 405 C634 480 599 565 512 610 Z" fill="#ebdfbc" fill-opacity="0.16" stroke-width="3.5"/>
+        <path d="M512 585 C470 515 470 400 512 315 C554 400 554 515 512 585 Z" fill="#ebdfbc" fill-opacity="0.22" stroke-width="4"/>
+        <line x1="290" y1="640" x2="734" y2="640" stroke-width="2.5" opacity="0.65"/>
+        <line x1="350" y1="668" x2="674" y2="668" stroke-width="2" opacity="0.45"/>
+        <circle cx="512" cy="272" r="14" fill="#ebdfbc" opacity="0.88"/>
+      </g>
+    
+  <line x1="360" y1="846" x2="664" y2="846" stroke="#ebdfbc" stroke-width="2" opacity="0.5"/>
+  <text x="512" y="900" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="24" font-weight="700" letter-spacing="4.5" fill="#f7f5ed" opacity="0.92">PATAÑJALI</text>
+  <text x="512" y="938" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="19" font-style="italic" fill="#ebdfbc" opacity="0.75">Viśvarūpa · CC BY 4.0</text>
+</svg>

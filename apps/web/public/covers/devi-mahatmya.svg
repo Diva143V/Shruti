@@ -1,0 +1,30 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#4e1a1e"/>
+      <stop offset="56%" stop-color="#872e2b"/>
+      <stop offset="100%" stop-color="#cc7d3a"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffe0a3" stop-opacity="0.78"/>
+      <stop offset="100%" stop-color="#ffe0a3" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <rect x="44" y="44" width="936" height="936" fill="none" stroke="#ffe0a3" stroke-width="2.5" opacity="0.35"/>
+  <rect x="58" y="58" width="908" height="908" fill="none" stroke="#ffe0a3" stroke-width="1" opacity="0.22"/>
+  <text x="512" y="120" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="20" font-weight="700" letter-spacing="4" fill="#ffe0a3" opacity="0.88">13 CHAPTERS · 588 VERSES</text>
+  <text x="512" y="182" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="68" font-weight="600" letter-spacing="-0.5" fill="#fff4e2">Devī</text>
+  <text x="512" y="256" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="68" font-weight="600" letter-spacing="-0.5" fill="#fff4e2">Māhātmya</text>
+  
+      <circle cx="512" cy="480" r="215" fill="url(#glow)" opacity="0.55"/>
+      <g fill="#ffe0a3" fill-opacity="0.16" stroke="#ffe0a3" stroke-width="3">
+        <ellipse cx="512" cy="340" rx="46" ry="120" transform="rotate(0 512 480)"/><ellipse cx="512" cy="340" rx="46" ry="120" transform="rotate(45 512 480)"/><ellipse cx="512" cy="340" rx="46" ry="120" transform="rotate(90 512 480)"/><ellipse cx="512" cy="340" rx="46" ry="120" transform="rotate(135 512 480)"/><ellipse cx="512" cy="340" rx="46" ry="120" transform="rotate(180 512 480)"/><ellipse cx="512" cy="340" rx="46" ry="120" transform="rotate(225 512 480)"/><ellipse cx="512" cy="340" rx="46" ry="120" transform="rotate(270 512 480)"/><ellipse cx="512" cy="340" rx="46" ry="120" transform="rotate(315 512 480)"/>
+      </g>
+      <circle cx="512" cy="480" r="68" fill="#4e1a1e" stroke="#ffe0a3" stroke-width="5"/>
+      <path d="M475 495 L512 425 L549 495 L512 530 Z" fill="#ffe0a3" opacity="0.88"/>
+    
+  <line x1="360" y1="846" x2="664" y2="846" stroke="#ffe0a3" stroke-width="2" opacity="0.5"/>
+  <text x="512" y="900" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="24" font-weight="700" letter-spacing="4.5" fill="#fff4e2" opacity="0.92">MĀRKAṆḌEYA PURĀṆA</text>
+  <text x="512" y="938" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="19" font-style="italic" fill="#ffe0a3" opacity="0.75">Viśvarūpa · CC BY 4.0</text>
+</svg>

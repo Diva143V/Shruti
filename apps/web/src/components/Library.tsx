@@ -22,17 +22,27 @@ const PREFERRED_GENRE_ORDER = [
   "Action & Sci-Fi",
   "Romance",
   "Mystery & Satire",
+  "Sacred texts",
   "Philosophy",
   "Personal essays",
 ];
 const PAGE_SIZE = 24;
 
-type LibraryTab = "modern" | "classics" | "upload";
+type LibraryTab = "modern" | "classics" | "sacred" | "upload";
 
 function bookMatchesTab(book: Book, tab: LibraryTab): boolean {
   if (tab === "upload") return book.source === "upload";
-  if (tab === "classics") return book.source === "sample" && book.coverIndex !== undefined;
-  return book.source === "sample" && book.coverIndex === undefined;
+  if (tab === "sacred") return book.source === "sample" && book.collection === "sacred";
+  if (tab === "classics") {
+    return (
+      book.source === "sample" &&
+      (book.collection === "classics" || (book.collection === undefined && book.coverIndex !== undefined))
+    );
+  }
+  return (
+    book.source === "sample" &&
+    (book.collection === "modern" || (book.collection === undefined && book.coverIndex === undefined))
+  );
 }
 
 export function Library({
@@ -67,6 +77,10 @@ export function Library({
   );
   const classicsCount = useMemo(
     () => books.filter((b) => bookMatchesTab(b, "classics")).length,
+    [books]
+  );
+  const sacredCount = useMemo(
+    () => books.filter((b) => bookMatchesTab(b, "sacred")).length,
     [books]
   );
   const uploadCount = useMemo(
@@ -333,6 +347,20 @@ export function Library({
           <button
             type="button"
             role="tab"
+            aria-selected={tab === "sacred"}
+            className={tab === "sacred" ? "active" : ""}
+            onClick={() => {
+              setTab("sacred");
+              setGenre("All books");
+              setPage(1);
+            }}
+          >
+            Sacred texts
+            <span className="tab-count">{sacredCount}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
             aria-selected={tab === "upload"}
             className={tab === "upload" ? "active" : ""}
             onClick={() => {
@@ -392,7 +420,7 @@ export function Library({
         </div>
       </div>
 
-      {activeGenres.length > 1 && (
+      {activeGenres.length > 2 && (
         <div className="genre-chips" role="group" aria-label="Filter by genre">
           {activeGenres.map((value) => (
             <button
@@ -447,7 +475,10 @@ export function Library({
           <div className="library-footer">
             <span className="library-count">
               Showing {visible.length} of {filtered.length}{" "}
-              {filtered.length === 1 ? "book" : "books"} · Contemporary titles include theme prompts only (no copyrighted text).
+              {filtered.length === 1 ? "book" : "books"}
+              {tab === "sacred"
+                ? " · Live verse links via Viśvarūpa MCP (graph data CC BY 4.0)."
+                : " · Contemporary titles include theme prompts only (no copyrighted text)."}
             </span>
             {totalPages > 1 && (
               <nav className="pagination" aria-label="Book pages">

@@ -11,6 +11,7 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  ExternalLink,
   FileText,
   GitFork,
   Headphones,
@@ -31,6 +32,7 @@ import {
 } from "lucide-react";
 import type {
   Book,
+  BookReferenceLink,
   CitationCheck,
   DebateResponse,
   DigestResponse,
@@ -64,6 +66,7 @@ interface Turn extends Message {
   grounding?: CitationCheck;
   recalledMemories?: ReaderMemory[];
   groupMemories?: GroupMemoryItem[];
+  verseRefs?: BookReferenceLink[];
 }
 
 const MAX_MESSAGES = 24;
@@ -366,6 +369,7 @@ export function Debate({
           grounding: result.grounding,
           recalledMemories: result.recalledMemories,
           groupMemories: result.groupMemories,
+          verseRefs: result.verseRefs,
         },
       ]);
       setInterruptedSegment(undefined);
@@ -1100,6 +1104,27 @@ export function Debate({
                         </div>
                         <div className="message-bubble">
                           <p>{message.content}</p>
+
+                          {!isUser && !!message.verseRefs?.length && (
+                            <div className="verse-chip-row" aria-label="Cited Viśvarūpa verses">
+                              {message.verseRefs
+                                .filter((ref) => ref.url.startsWith("https://visvarupa.pages.dev/"))
+                                .map((ref) => (
+                                  <a
+                                    key={ref.locus}
+                                    href={ref.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="verse-chip"
+                                    title={ref.excerpt ? `${ref.label}: ${ref.excerpt}` : ref.label}
+                                  >
+                                    <BookOpen size={11} aria-hidden="true" />
+                                    <span>{ref.locus}</span>
+                                    <ExternalLink size={11} aria-hidden="true" />
+                                  </a>
+                                ))}
+                            </div>
+                          )}
 
                           {!isUser && (recalled.length > 0 || groupMem.length > 0) && (
                             <div className="memory-badges-row">

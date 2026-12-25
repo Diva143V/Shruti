@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, BookOpen, FileText, GitFork, Info, Trash2, X } from "lucide-react";
+import { ArrowRight, BookOpen, ExternalLink, FileText, GitFork, Info, Trash2, X } from "lucide-react";
 import type { Book } from "@book-tale/shared";
 import { BookCover } from "./BookCover";
 
@@ -86,6 +86,9 @@ export function BookDialog({
             {book.templateSource === "auto" && (
               <span className="template-source-pill">Drafted from your PDF</span>
             )}
+            {book.collection === "sacred" && (
+              <span className="pill pill-visvarupa">Viśvarūpa · CC BY 4.0</span>
+            )}
           </div>
 
           <h2 id="book-dialog-title">{book.title}</h2>
@@ -106,6 +109,31 @@ export function BookDialog({
             <Info size={15} />
             <span>{book.reference}</span>
           </p>
+
+          {book.collection === "sacred" && book.evidence && book.evidence.some((ev) => ev.url) && (
+            <div className="connected-section">
+              <span className="eyebrow connected-eyebrow">
+                <BookOpen size={12} /> Verified verse loci
+              </span>
+              <div className="verse-chip-row dialog-verse-row">
+                {book.evidence
+                  .filter((ev) => ev.url && ev.url.startsWith("https://visvarupa.pages.dev/"))
+                  .map((ev) => (
+                    <a
+                      key={ev.id}
+                      href={ev.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="verse-chip"
+                      title={ev.paraphrase}
+                    >
+                      <span>{ev.section}</span>
+                      <ExternalLink size={11} aria-hidden="true" />
+                    </a>
+                  ))}
+              </div>
+            </div>
+          )}
 
           {connected.length > 0 && (
             <div className="connected-section">

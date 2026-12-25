@@ -1,0 +1,30 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1e3447"/>
+      <stop offset="56%" stop-color="#6e4e35"/>
+      <stop offset="100%" stop-color="#d89c46"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffe6ad" stop-opacity="0.78"/>
+      <stop offset="100%" stop-color="#ffe6ad" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <rect x="44" y="44" width="936" height="936" fill="none" stroke="#ffe6ad" stroke-width="2.5" opacity="0.35"/>
+  <rect x="58" y="58" width="908" height="908" fill="none" stroke="#ffe6ad" stroke-width="1" opacity="0.22"/>
+  <text x="512" y="120" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="20" font-weight="700" letter-spacing="4" fill="#ffe6ad" opacity="0.88">SAṂHITĀS · 18,366 VERSES</text>
+  <text x="512" y="182" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="68" font-weight="600" letter-spacing="-0.5" fill="#fff5df">Vedic</text>
+  <text x="512" y="256" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="68" font-weight="600" letter-spacing="-0.5" fill="#fff5df">Saṃhitās</text>
+  
+      <circle cx="512" cy="495" r="220" fill="url(#glow)" opacity="0.6"/>
+      <line x1="368.8" y1="517.3" x2="250.3" y2="498.5" stroke="#ffe6ad" stroke-width="2.5" opacity="0.48"/><line x1="379.3" y1="481.7" x2="269.4" y2="433.4" stroke="#ffe6ad" stroke-width="2.5" opacity="0.48"/><line x1="398.5" y1="449.8" x2="304.5" y2="375.2" stroke="#ffe6ad" stroke-width="2.5" opacity="0.48"/><line x1="425.1" y1="423.9" x2="353.2" y2="327.9" stroke="#ffe6ad" stroke-width="2.5" opacity="0.48"/><line x1="457.5" y1="405.6" x2="412.3" y2="294.5" stroke="#ffe6ad" stroke-width="2.5" opacity="0.48"/><line x1="493.4" y1="396.2" x2="478.0" y2="277.2" stroke="#ffe6ad" stroke-width="2.5" opacity="0.48"/><line x1="530.6" y1="396.2" x2="546.0" y2="277.2" stroke="#ffe6ad" stroke-width="2.5" opacity="0.48"/><line x1="566.5" y1="405.6" x2="611.7" y2="294.5" stroke="#ffe6ad" stroke-width="2.5" opacity="0.48"/><line x1="598.9" y1="423.9" x2="670.8" y2="327.9" stroke="#ffe6ad" stroke-width="2.5" opacity="0.48"/><line x1="625.5" y1="449.8" x2="719.5" y2="375.2" stroke="#ffe6ad" stroke-width="2.5" opacity="0.48"/><line x1="644.7" y1="481.7" x2="754.6" y2="433.4" stroke="#ffe6ad" stroke-width="2.5" opacity="0.48"/><line x1="655.2" y1="517.3" x2="773.7" y2="498.5" stroke="#ffe6ad" stroke-width="2.5" opacity="0.48"/>
+      <path d="M512 310 C455 390 420 450 420 515 C420 582 465 628 512 628 C559 628 604 582 604 515 C604 450 569 390 512 310 Z" fill="#ffe6ad" fill-opacity="0.2" stroke="#ffe6ad" stroke-width="5"/>
+      <path d="M512 395 C478 446 462 485 462 526 C462 566 485 596 512 596 C539 596 562 566 562 526 C562 485 546 446 512 395 Z" fill="#ffe6ad" opacity="0.72"/>
+      <rect x="370" y="640" width="284" height="22" rx="4" fill="#ffe6ad" opacity="0.65"/>
+      <rect x="340" y="668" width="344" height="26" rx="4" fill="#18222e" opacity="0.82"/>
+    
+  <line x1="360" y1="846" x2="664" y2="846" stroke="#ffe6ad" stroke-width="2" opacity="0.5"/>
+  <text x="512" y="900" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="24" font-weight="700" letter-spacing="4.5" fill="#fff5df" opacity="0.92">ṚG · ATHARVA · YAJUR</text>
+  <text x="512" y="938" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="19" font-style="italic" fill="#ffe6ad" opacity="0.75">Viśvarūpa · CC BY 4.0</text>
+</svg>

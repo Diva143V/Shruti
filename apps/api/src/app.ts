@@ -20,6 +20,7 @@ import type { AppConfig } from "./config.js";
 import { createNoopJournalStore, type JournalStore } from "./journalStore.js";
 import type { createMemoryWorkflow } from "./memoryWorkflow.js";
 import { createUpload, deleteUpload, getUpload, getUploadCover, listUploads, selectPassages, UploadError } from "./uploads.js";
+import { fetchVisvarupaVerses } from "./visvarupa.js";
 
 export function createApp(
   config: AppConfig,
@@ -185,20 +186,25 @@ app.post("/api/debate", rateLimit(30, "debate"), async (req, res) => {
       if (!book) { res.status(404).json({ error: "Book not found. Choose a book from your library." }); return; }
       const userOnlyQuery = messages.filter(m => m.role === "user").slice(-3).map(m => m.content).join(" ");
       const sources = uploaded ? selectPassages(uploaded.pages, userOnlyQuery) : [];
-      let readerMemories: ReaderMemory[] = [];
-      let groupMemories: GroupMemoryItem[] = [];
-      if (config.hindsightMode !== "off" && parsed.data.useMemory !== false) {
-        const query = messages.at(-1)!.content;
-        [readerMemories, groupMemories] = await Promise.all([
-          recallReaderMemory(res.locals.owner, bookId, query, memoryAdapter, signal),
-          book.source === "sample" && parsed.data.groupCode ? recallGroupMemory(parsed.data.groupCode, bookId, query, memoryAdapter, signal) : Promise.resolve([]),
-        ]);
-      }
+      const query = messages.at(-1)!.content;
+      const recallEnabled = config.hindsightMode !== "off" && parsed.data.useMemory !== false;
+      const [readerMemories, groupMemories, verseRefs] = await Promise.all([
+        recallEnabled
+          ? recallReaderMemory(res.locals.owner, bookId, query, memoryAdapter, signal)
+          : Promise.resolve<ReaderMemory[]>([]),
+        recallEnabled && book.source === "sample" && parsed.data.groupCode
+          ? recallGroupMemory(parsed.data.groupCode, bookId, query, memoryAdapter, signal)
+          : Promise.resolve<GroupMemoryItem[]>([]),
+        book.mcpCorpus
+          ? fetchVisvarupaVerses(book, query, { signal })
+          : Promise.resolve([]),
+      ]);
       if (signal.aborted) return;
       const result = await debate(book, messages, sources, {
         interruptedSegment,
         readerMemories,
         groupMemories,
+        verseRefs,
         signal,
       });
       if (!res.destroyed && !res.writableEnded && !signal.aborted) {

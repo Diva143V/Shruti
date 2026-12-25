@@ -5,12 +5,33 @@ export interface BookConnection {
 
 export type TemplateSource = "curated" | "auto" | "default";
 
+export type BookCollection = "modern" | "classics" | "sacred";
+
+export type VisvarupaCorpus =
+  | "mbh"
+  | "ram"
+  | "veda"
+  | "upan"
+  | "gita"
+  | "devi"
+  | "trika"
+  | "ashta"
+  | "yoga";
+
 export interface BookEvidenceRecord {
   id: string;
   paraphrase: string;
   section: string;
   page?: number;
+  url?: string;
   limitNote?: string;
+}
+
+export interface BookReferenceLink {
+  locus: string;
+  label: string;
+  url: string;
+  excerpt?: string;
 }
 
 export interface BookClaim {
@@ -28,6 +49,8 @@ export interface Book {
   reference: string;
   genre: string;
   source: "sample" | "upload";
+  collection?: BookCollection;
+  mcpCorpus?: VisvarupaCorpus;
   coverIndex?: number;
   coverUrl?: string;
   pageCount?: number;
@@ -83,6 +106,7 @@ export interface DebateResponse {
   grounding?: CitationCheck;
   recalledMemories?: ReaderMemory[];
   groupMemories?: GroupMemoryItem[];
+  verseRefs?: BookReferenceLink[];
 }
 
 export interface HealthResponse {

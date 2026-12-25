@@ -32,11 +32,11 @@ const samplePassages: SourcePassage[] = [
   },
 ];
 
-test("curated books catalog and all three pilot cards stay internally consistent", () => {
-  assert.equal(books.length, 24);
+test("curated books catalog and all twelve pilot cards stay internally consistent", () => {
+  assert.equal(books.length, 33);
   const validIds = new Set(books.map((book) => book.id));
   const distinctGenres = new Set(books.map((book) => book.genre));
-  assert.ok(distinctGenres.size >= 7, `Expected >= 7 genres, got ${distinctGenres.size}`);
+  assert.ok(distinctGenres.size >= 8, `Expected >= 8 genres, got ${distinctGenres.size}`);
 
   const coverIndices = books
     .map((book) => book.coverIndex)
@@ -55,7 +55,22 @@ test("curated books catalog and all three pilot cards stay internally consistent
     }
   }
 
-  const pilotIds = ["on-liberty", "meditations", "the-republic"];
+  const sacredBooks = books.filter((book) => book.collection === "sacred");
+  assert.equal(sacredBooks.length, 9);
+  for (const sacred of sacredBooks) {
+    assert.ok(sacred.mcpCorpus, `${sacred.id} missing mcpCorpus`);
+    assert.equal(sacred.cardVersion, "v1-visvarupa", `${sacred.id} unexpected cardVersion`);
+    for (const ev of sacred.evidence ?? []) {
+      assert.match(ev.url ?? "", /^https:\/\/visvarupa\.pages\.dev\//, `${sacred.id}/${ev.id} missing canonical Viśvarūpa URL`);
+    }
+  }
+
+  const pilotIds = [
+    "on-liberty",
+    "meditations",
+    "the-republic",
+    ...sacredBooks.map((book) => book.id),
+  ];
   for (const id of pilotIds) {
     const pilot = books.find((book) => book.id === id);
     assert.ok(pilot, `Missing pilot card ${id}`);
@@ -81,6 +96,37 @@ test("curated books catalog and all three pilot cards stay internally consistent
   assert.match(republicGuardians?.section ?? "", /II–III & V–VI/);
   const meditationsTerms = books.find((book) => book.id === "meditations")?.keyterms ?? [];
   assert.ok(!meditationsTerms.includes("amor fati"));
+});
+
+test("buildSystemPrompt and debate inject live Viśvarūpa verseRefs and echo them", async () => {
+  const gita = books.find((book) => book.id === "bhagavad-gita");
+  assert.ok(gita);
+  const verseRefs = [
+    {
+      locus: "bg:2.47",
+      label: "Bhagavad Gītā 2.47",
+      url: "https://visvarupa.pages.dev/explore/bhagavad-gita/read/2?v=bg:2.47",
+      excerpt: "Thy right is to work only; but never to the fruits thereof.",
+    },
+  ];
+  let capturedPrompt = "";
+  const result = await debate(
+    gita,
+    [{ role: "user", content: "What does the Gita say about karma and results?" }],
+    [],
+    {
+      mode: "live",
+      verseRefs,
+      callModel: async (systemPrompt) => {
+        capturedPrompt = systemPrompt;
+        return "In bg:2.47, Krishna separates right action from clinging to outcomes. Can accountability survive without tracking results?";
+      },
+    }
+  );
+  assert.match(capturedPrompt, /Live Viśvarūpa verse passages/i);
+  assert.match(capturedPrompt, /bg:2\.47/);
+  assert.match(capturedPrompt, /never include raw URLs in prose/i);
+  assert.deepEqual(result.verseRefs, verseRefs);
 });
 
 test("buildSystemPrompt includes pilot book card metadata and voice-ready constraints", () => {

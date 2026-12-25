@@ -1,0 +1,31 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#10283d"/>
+      <stop offset="56%" stop-color="#20506b"/>
+      <stop offset="100%" stop-color="#b88a44"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fbe19b" stop-opacity="0.78"/>
+      <stop offset="100%" stop-color="#fbe19b" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <rect x="44" y="44" width="936" height="936" fill="none" stroke="#fbe19b" stroke-width="2.5" opacity="0.35"/>
+  <rect x="58" y="58" width="908" height="908" fill="none" stroke="#fbe19b" stroke-width="1" opacity="0.22"/>
+  <text x="512" y="120" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="20" font-weight="700" letter-spacing="4" fill="#fbe19b" opacity="0.88">18 CHAPTERS · 701 VERSES</text>
+  <text x="512" y="182" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="68" font-weight="600" letter-spacing="-0.5" fill="#fff8e8">Bhagavad</text>
+  <text x="512" y="256" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="68" font-weight="600" letter-spacing="-0.5" fill="#fff8e8">Gītā</text>
+  
+      <circle cx="512" cy="480" r="220" fill="url(#glow)" opacity="0.58"/>
+      <g fill="none" stroke="#fbe19b">
+        <path d="M512 260 L692 560 L332 560 Z" stroke-width="4" opacity="0.88"/>
+        <path d="M512 635 L692 335 L332 335 Z" stroke-width="2.5" opacity="0.48"/>
+        <circle cx="512" cy="480" r="78" stroke-width="4" fill="#fbe19b" fill-opacity="0.16"/>
+        <path d="M512 402 C540 450 562 475 590 480 C562 485 540 510 512 558 C484 510 462 485 434 480 C462 475 484 450 512 402 Z" fill="#fbe19b" opacity="0.82"/>
+      </g>
+    
+  <line x1="360" y1="846" x2="664" y2="846" stroke="#fbe19b" stroke-width="2" opacity="0.5"/>
+  <text x="512" y="900" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="24" font-weight="700" letter-spacing="4.5" fill="#fff8e8" opacity="0.92">VYĀSA · KURUKṢETRA</text>
+  <text x="512" y="938" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="19" font-style="italic" fill="#fbe19b" opacity="0.75">Viśvarūpa · CC BY 4.0</text>
+</svg>

@@ -24,6 +24,7 @@ import {
 } from "./memory.js";
 import type { createMemoryWorkflow } from "./memoryWorkflow.js";
 import { getUpload, selectPassages } from "./uploads.js";
+import { fetchVisvarupaVerses } from "./visvarupa.js";
 
 const MAX_AUDIO_FRAME_BYTES = 16_000; // 500 ms of 16 kHz mono linear16 PCM
 const MAX_UTTERANCE_MS = 45_000;
@@ -746,22 +747,25 @@ export function attachVoiceGateway(
             .join(" ");
           const sources = book.source === "upload" ? selectPassages(uploadPages, userQuery) : [];
 
-          let readerMemories = [] as Awaited<ReturnType<typeof recallReaderMemory>>;
-          let groupMemories = [] as Awaited<ReturnType<typeof recallGroupMemory>>;
-          if (config.hindsightMode !== "off" && ctx.useMemory !== false) {
-            [readerMemories, groupMemories] = await Promise.all([
-              recallReaderMemory(owner, book.id, userText, workflow.adapter, abort.signal),
-              book.source === "sample" && ctx.groupCode
-                ? recallGroupMemory(ctx.groupCode, book.id, userText, workflow.adapter, abort.signal)
-                : Promise.resolve([]),
-            ]);
-          }
+          const recallEnabled = config.hindsightMode !== "off" && ctx.useMemory !== false;
+          const [readerMemories, groupMemories, verseRefs] = await Promise.all([
+            recallEnabled
+              ? recallReaderMemory(owner, book.id, userText, workflow.adapter, abort.signal)
+              : Promise.resolve([] as Awaited<ReturnType<typeof recallReaderMemory>>),
+            recallEnabled && book.source === "sample" && ctx.groupCode
+              ? recallGroupMemory(ctx.groupCode, book.id, userText, workflow.adapter, abort.signal)
+              : Promise.resolve([] as Awaited<ReturnType<typeof recallGroupMemory>>),
+            book.mcpCorpus
+              ? fetchVisvarupaVerses(book, userText, { signal: abort.signal })
+              : Promise.resolve([]),
+          ]);
           if (!isCurrent()) return;
 
           const systemPrompt = buildSystemPrompt(book, sources, {
             interruptedSegment: ctx.interruptedSegment,
             readerMemories,
             groupMemories,
+            verseRefs,
           });
 
           let sentenceBuf = "";
