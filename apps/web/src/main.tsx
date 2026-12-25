@@ -11,6 +11,7 @@ import {
 } from "./api";
 import { Home } from "./components/Home";
 import { Library } from "./components/Library";
+import { Narration } from "./components/Narration";
 import { Debate } from "./components/Debate";
 import { Journal } from "./components/Journal";
 import { BookCover } from "./components/BookCover";
@@ -78,16 +79,27 @@ function App() {
     void load();
   }, []);
 
+  const isRead = route === "#/read" || route.startsWith("#/read/");
   const isDebate = route.startsWith("#/debate/");
   const isJournal = route === "#/journal";
   const isLibrary = route === "#/library";
-  const isHome = !isDebate && !isJournal && !isLibrary;
-  const bookId = isDebate ? route.slice("#/debate/".length) : "";
+  const isHome = !isRead && !isDebate && !isJournal && !isLibrary;
+  const bookId = isDebate
+    ? route.slice("#/debate/".length)
+    : route.startsWith("#/read/")
+      ? route.slice("#/read/".length)
+      : "";
   const book = books.find((item) => item.id === bookId);
 
   function start(selectedBook: Book) {
     setLastBook(selectedBook.id);
     location.hash = "/debate/" + selectedBook.id;
+    window.scrollTo({ top: 0 });
+  }
+
+  function startRead(selectedBook: Book) {
+    setLastBook(selectedBook.id);
+    location.hash = "/read/" + selectedBook.id;
     window.scrollTo({ top: 0 });
   }
 
@@ -97,7 +109,7 @@ function App() {
     });
     setBooks((previous) => previous.filter((item) => item.id !== target.id));
     if (lastBook === target.id) setLastBook("");
-    if (route === "#/debate/" + target.id) {
+    if (route === "#/debate/" + target.id || route === "#/read/" + target.id) {
       location.hash = "/library";
     }
   }
@@ -155,6 +167,13 @@ function App() {
               href="#/library"
             >
               Library
+            </a>
+            <a
+              className={isRead ? "active" : ""}
+              aria-current={isRead ? "page" : undefined}
+              href={lastBook ? "#/read/" + lastBook : "#/read/"}
+            >
+              Read
             </a>
             <a
               className={isDebate ? "active" : ""}
@@ -227,6 +246,46 @@ function App() {
             }}
             onStartBook={start}
           />
+        ) : isRead ? (
+          book ? (
+            <Narration
+              key={book.id}
+              book={book}
+              books={books}
+              health={health}
+              onSelectRead={startRead}
+              onDebate={start}
+            />
+          ) : (
+            <main className="choose-book-state">
+              <div className="empty-state-icon">
+                <BookOpen size={28} strokeWidth={1.6} />
+              </div>
+              <h1>Choose a book to read &amp; narrate</h1>
+              <p>
+                Open an uploaded PDF page by page, explore curated pilot cards and
+                sacred texts, translate or code-switch any passage, and listen with
+                Sarvam voices.
+              </p>
+              <div className="quick-pick-grid">
+                {books.slice(0, 4).map((item) => (
+                  <button
+                    type="button"
+                    key={item.id}
+                    className="quick-pick-card"
+                    onClick={() => startRead(item)}
+                  >
+                    <BookCover book={item} />
+                    <strong>{item.title}</strong>
+                    <small>{item.author}</small>
+                  </button>
+                ))}
+              </div>
+              <a className="outline" href="#/library">
+                Explore the full library <ArrowRight size={16} />
+              </a>
+            </main>
+          )
         ) : isDebate ? (
           book ? (
             <Debate

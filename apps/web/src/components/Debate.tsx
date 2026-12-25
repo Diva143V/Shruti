@@ -16,7 +16,6 @@ import {
   GitFork,
   Headphones,
   Info,
-  KeyRound,
   Loader2,
   Mic,
   MicOff,
@@ -25,7 +24,6 @@ import {
   RotateCcw,
   Share2,
   ShieldCheck,
-  SlidersHorizontal,
   Sparkles,
   Square,
   UserRound,
@@ -37,6 +35,7 @@ import type {
   Book,
   BookReferenceLink,
   CitationCheck,
+  DebatePassageSeed,
   DebateResponse,
   DigestResponse,
   GroupMemoryItem,
@@ -45,38 +44,31 @@ import type {
   Message,
   ReaderMemory,
   RecapResponse,
-  SarvamKeyStatus,
   SourcePassage,
   SpokenSegment,
-  TtsModel,
-  VoiceLanguageCode,
   VoiceOptionsResponse,
   VoiceSessionState,
   VoiceSettings,
 } from "@book-tale/shared";
 import {
-  FALLBACK_VOICE_SETTINGS,
-  clearSarvamKey,
-  getSarvamKeyStatus,
+  consumeDebatePassageSeed,
   getVoiceOptions,
   nominateGroupMemory,
   postDigest,
   postRecap,
-  previewVoice,
   readStoredGroupCode,
   readStoredUseMemory,
   readStoredVoiceSettings,
   request,
   retainMemory,
-  saveSarvamKey,
-  speakMessage,
   writeStoredGroupCode,
   writeStoredUseMemory,
-  writeStoredVoiceSettings,
 } from "../api";
+import { useSpeechPlayer } from "../hooks/useSpeechPlayer";
 import { createVoiceClient, type VoiceClient } from "../voice";
 import { BookCover } from "./BookCover";
 import { BookDialog } from "./BookDialog";
+import { VoiceSettingsPanel } from "./VoiceSettingsPanel";
 
 interface Turn extends Message {
   sources?: SourcePassage[];
@@ -147,6 +139,7 @@ export function Debate({
   }) => JournalEntry;
 }) {
   const [messages, setMessages] = useState<Turn[]>([]);
+  const [passageSeed, setPassageSeed] = useState<DebatePassageSeed | null>(null);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -188,28 +181,8 @@ export function Debate({
   const [voiceStreamText, setVoiceStreamText] = useState("");
   const [voiceOptions, setVoiceOptions] = useState<VoiceOptionsResponse | null>(null);
   const [voiceSettings, setVoiceSettings] = useState<VoiceSettings>(() => readStoredVoiceSettings());
-  const [voicePanelOpen, setVoicePanelOpen] = useState(false);
-  const [voiceFineTuneOpen, setVoiceFineTuneOpen] = useState(false);
-  const [customSpeakerMode, setCustomSpeakerMode] = useState(false);
-  const [customSpeakerDraft, setCustomSpeakerDraft] = useState(() => readStoredVoiceSettings().speaker);
-  const [sarvamKeyStatus, setSarvamKeyStatus] = useState<SarvamKeyStatus | null>(null);
-  const [sarvamKeyDraft, setSarvamKeyDraft] = useState("");
-  const [sarvamKeyBusy, setSarvamKeyBusy] = useState(false);
-  const [sarvamKeyMsg, setSarvamKeyMsg] = useState("");
-  const [sarvamKeyErr, setSarvamKeyErr] = useState("");
-  const keyMutatedRef = useRef(false);
-  const [previewBusy, setPreviewBusy] = useState(false);
-  const [previewPlaying, setPreviewPlaying] = useState(false);
-  const [previewError, setPreviewError] = useState("");
-  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
-  const previewUrlRef = useRef<string | null>(null);
-  const previewAbortRef = useRef<AbortController | null>(null);
-  const [speakingIndex, setSpeakingIndex] = useState<number | null>(null);
-  const [speakingBusyIndex, setSpeakingBusyIndex] = useState<number | null>(null);
-  const [speakingError, setSpeakingError] = useState<{ index: number; message: string } | null>(null);
-  const speakAudioRef = useRef<HTMLAudioElement | null>(null);
-  const speakUrlRef = useRef<string | null>(null);
-  const speakAbortRef = useRef<AbortController | null>(null);
+  const stopPreviewRef = useRef<(() => void) | null>(null);
+  const speech = useSpeechPlayer();
 
   const controller = useRef<AbortController | null>(null);
   const digestController = useRef<AbortController | null>(null);
@@ -321,230 +294,36 @@ export function Debate({
   }, [book.id]);
 
   useEffect(() => {
+    const seed = consumeDebatePassageSeed(book.id);
+    if (!seed) return;
+    setPassageSeed(seed);
+    const quote = seed.text.length > 600 ? `${seed.text.slice(0, 600).trimEnd()}…` : seed.text;
+    setDraft((prev) =>
+      prev.trim()
+        ? prev
+        : `Regarding this passage (${seed.label}):\n\n"${quote}"\n\n`
+    );
+  }, [book.id]);
+
+  useEffect(() => {
     const abort = new AbortController();
     void getVoiceOptions(abort.signal)
-      .then((catalog) => {
-        setVoiceOptions(catalog);
-        const activeModel = catalog.models.find((m) => m.id === voiceSettings.ttsModel);
-        if (
-          activeModel &&
-          activeModel.supportsCustomSpeaker &&
-          !activeModel.speakers.some((s) => s.id === voiceSettings.speaker)
-        ) {
-          setCustomSpeakerMode(true);
-        }
-      })
+      .then((catalog) => setVoiceOptions(catalog))
       .catch(() => {
         // Keep safe local fallback settings when offline.
-      });
-    void getSarvamKeyStatus(abort.signal)
-      .then((status) => {
-        if (!keyMutatedRef.current) setSarvamKeyStatus(status);
-      })
-      .catch(() => {
-        // Ignore if unavailable.
       });
     return () => abort.abort();
   }, []);
 
-  const handleSaveSarvamKey = async () => {
-    const trimmed = sarvamKeyDraft.trim();
-    if (!trimmed) return;
-    keyMutatedRef.current = true;
-    setSarvamKeyBusy(true);
-    setSarvamKeyErr("");
-    setSarvamKeyMsg("");
-    try {
-      const next = await saveSarvamKey(trimmed);
-      setSarvamKeyStatus(next);
-      setSarvamKeyDraft("");
-      setSarvamKeyMsg(`Saved for this session (${next.masked ?? "active"}).`);
-    } catch (err) {
-      setSarvamKeyErr(err instanceof Error ? err.message : "Could not save API key.");
-    } finally {
-      setSarvamKeyBusy(false);
-    }
-  };
-
-  const handleClearSarvamKey = async () => {
-    keyMutatedRef.current = true;
-    setSarvamKeyBusy(true);
-    setSarvamKeyErr("");
-    setSarvamKeyMsg("");
-    try {
-      const next = await clearSarvamKey();
-      setSarvamKeyStatus(next);
-      setSarvamKeyMsg(
-        next.source === "env" ? "Cleared session key (using server .env key)." : "Cleared session key."
-      );
-    } catch (err) {
-      setSarvamKeyErr(err instanceof Error ? err.message : "Could not clear API key.");
-    } finally {
-      setSarvamKeyBusy(false);
-    }
-  };
-
-  const updateVoiceSettings = (patch: Partial<VoiceSettings>) => {
-    setVoiceSettings((prev) => {
-      const next = { ...prev, ...patch };
-      writeStoredVoiceSettings(next);
-      return next;
+  const handleSpeakMessage = (text: string, index: number) =>
+    speech.play(`msg-${index}`, text.slice(0, 2000), voiceSettings, {
+      onBeforePlay: () => stopPreviewRef.current?.(),
     });
-  };
-
-  const handleVoiceModelChange = (nextModelId: TtsModel) => {
-    const model = voiceOptions?.models.find((m) => m.id === nextModelId);
-    const defaultSpeaker =
-      model?.defaultSpeaker ?? (nextModelId === "bulbul:v3" ? "shubh" : "sanchita_en_companion");
-    setCustomSpeakerMode(false);
-    updateVoiceSettings({ ttsModel: nextModelId, speaker: defaultSpeaker });
-  };
-
-  const handleResetVoiceSettings = () => {
-    const defaults = voiceOptions?.defaults ?? FALLBACK_VOICE_SETTINGS;
-    setCustomSpeakerMode(false);
-    setVoiceSettings({ ...defaults });
-    writeStoredVoiceSettings(defaults);
-  };
-
-  const stopVoicePreview = () => {
-    previewAbortRef.current?.abort();
-    previewAbortRef.current = null;
-    if (previewAudioRef.current) {
-      previewAudioRef.current.pause();
-      previewAudioRef.current = null;
-    }
-    if (previewUrlRef.current) {
-      URL.revokeObjectURL(previewUrlRef.current);
-      previewUrlRef.current = null;
-    }
-    setPreviewBusy(false);
-    setPreviewPlaying(false);
-  };
-
-  const handlePreviewVoice = async () => {
-    if (previewPlaying || previewBusy) {
-      stopVoicePreview();
-      return;
-    }
-    setPreviewError("");
-    setPreviewBusy(true);
-    const abort = new AbortController();
-    previewAbortRef.current = abort;
-    try {
-      const blob = await previewVoice(voiceSettings, abort.signal);
-      if (abort.signal.aborted) return;
-      const url = URL.createObjectURL(blob);
-      const audio = new Audio(url);
-      previewUrlRef.current = url;
-      previewAudioRef.current = audio;
-      audio.onended = () => stopVoicePreview();
-      audio.onerror = () => {
-        stopVoicePreview();
-        setPreviewError("Could not play preview audio.");
-      };
-      setPreviewBusy(false);
-      setPreviewPlaying(true);
-      await audio.play();
-    } catch (err) {
-      if (abort.signal.aborted) return;
-      stopVoicePreview();
-      setPreviewError(err instanceof Error ? err.message : "Could not preview voice.");
-    }
-  };
-
-  const stopMessageNarration = () => {
-    speakAbortRef.current?.abort();
-    speakAbortRef.current = null;
-    if (speakAudioRef.current) {
-      speakAudioRef.current.pause();
-      speakAudioRef.current = null;
-    }
-    if (speakUrlRef.current) {
-      URL.revokeObjectURL(speakUrlRef.current);
-      speakUrlRef.current = null;
-    }
-    setSpeakingBusyIndex(null);
-    setSpeakingIndex(null);
-  };
-
-  const handleSpeakMessage = async (text: string, index: number) => {
-    if (speakingIndex === index || speakingBusyIndex === index) {
-      stopMessageNarration();
-      return;
-    }
-    stopVoicePreview();
-    stopMessageNarration();
-    setSpeakingError(null);
-    setSpeakingBusyIndex(index);
-
-    const abort = new AbortController();
-    speakAbortRef.current = abort;
-    try {
-      const { chunks } = await speakMessage(text.slice(0, 2000), voiceSettings, abort.signal);
-      if (abort.signal.aborted) return;
-      if (!chunks.length) {
-        stopMessageNarration();
-        setSpeakingError({ index, message: "No audio returned." });
-        return;
-      }
-      setSpeakingBusyIndex(null);
-      setSpeakingIndex(index);
-
-      for (const b64 of chunks) {
-        if (abort.signal.aborted) break;
-        const binary = window.atob(b64);
-        const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-        const blob = new Blob([bytes], { type: "audio/mpeg" });
-        const url = URL.createObjectURL(blob);
-        speakUrlRef.current = url;
-
-        await new Promise<void>((resolve, reject) => {
-          const audio = new Audio(url);
-          speakAudioRef.current = audio;
-          const onAbort = () => {
-            audio.pause();
-            resolve();
-          };
-          abort.signal.addEventListener("abort", onAbort, { once: true });
-          audio.onended = () => {
-            abort.signal.removeEventListener("abort", onAbort);
-            resolve();
-          };
-          audio.onerror = () => {
-            abort.signal.removeEventListener("abort", onAbort);
-            reject(new Error("Could not play narration audio."));
-          };
-          void audio.play().catch((playErr) => {
-            abort.signal.removeEventListener("abort", onAbort);
-            reject(playErr);
-          });
-        });
-
-        if (speakUrlRef.current === url) {
-          URL.revokeObjectURL(url);
-          speakUrlRef.current = null;
-        }
-        speakAudioRef.current = null;
-      }
-      if (speakAbortRef.current === abort) {
-        stopMessageNarration();
-      }
-    } catch (err) {
-      if (abort.signal.aborted) return;
-      stopMessageNarration();
-      setSpeakingError({
-        index,
-        message: err instanceof Error ? err.message : "Could not narrate this message.",
-      });
-    }
-  };
 
   useEffect(() => {
     return () => {
-      stopVoicePreview();
-      stopMessageNarration();
+      stopPreviewRef.current?.();
+      speech.stop();
       controller.current?.abort();
       digestController.current?.abort();
       recapController.current?.abort();
@@ -637,6 +416,7 @@ export function Debate({
         },
       ]);
       setInterruptedSegment(undefined);
+      setPassageSeed(null);
       setDraft("");
     } catch (err) {
       if (!active.signal.aborted) {
@@ -764,8 +544,8 @@ export function Debate({
     controller.current?.abort();
     controller.current = null;
     setBusy(false);
-    stopMessageNarration();
-    stopVoicePreview();
+    speech.stop();
+    stopPreviewRef.current?.();
     const heard = voiceClientRef.current?.stopReply();
     if (pendingVoiceModeRef.current === "digest" && heard) {
       setInterruptedSegment(heard);
@@ -1019,298 +799,17 @@ export function Debate({
         )}
 
         {health?.voiceReady && (
-          <div className="sidebar-memory-box">
-            <button
-              type="button"
-              className="memory-accordion-toggle"
-              aria-expanded={voicePanelOpen}
-              onClick={() => setVoicePanelOpen((prev) => !prev)}
-            >
-              <span className="memory-accordion-label">
-                <Volume2 size={13} /> Voice settings
-              </span>
-              {voicePanelOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-            </button>
-            {voicePanelOpen && (() => {
-              const models = voiceOptions?.models ?? [
-                {
-                  id: "bulbul:v4-flash" as const,
-                  label: "Bulbul v4 Flash (200+ personas)",
-                  defaultSpeaker: "sanchita_en_companion",
-                  supportsCustomSpeaker: true,
-                  speakers: [
-                    { id: "sanchita_en_companion", label: "Sanchita — Companion (EN)" },
-                    { id: "simran_en_customer", label: "Simran — Customer (EN)" },
-                    { id: "simran_enhi_customer", label: "Simran — Customer (EN/HI)" },
-                    { id: "shubh_enhi_ads", label: "Shubh — Ads (EN/HI)" },
-                  ],
-                },
-              ];
-              const languages = voiceOptions?.languages ?? [
-                { code: "en-IN" as const, label: "English (India)" },
-                { code: "hi-IN" as const, label: "Hindi" },
-              ];
-              const ranges = voiceOptions?.ranges ?? {
-                pace: { min: 0.5, max: 2.0, step: 0.05 },
-                pitch: { min: -0.5, max: 0.5, step: 0.05 },
-                loudness: { min: 0.1, max: 2.5, step: 0.1 },
-                temperature: { min: 0.01, max: 1.0, step: 0.05 },
-              };
-              const activeModel = models.find((m) => m.id === voiceSettings.ttsModel) ?? models[0];
-              return (
-                <div className="memory-controls voice-controls">
-                  <div className="group-code-field voice-select-field">
-                    <label htmlFor="voice-model-select">Model</label>
-                    <select
-                      id="voice-model-select"
-                      value={voiceSettings.ttsModel}
-                      onChange={(event) => handleVoiceModelChange(event.target.value as TtsModel)}
-                    >
-                      {models.map((model) => (
-                        <option key={model.id} value={model.id}>
-                          {model.label}
-                        </option>
-                      ))}
-                    </select>
-                    {activeModel.transportNote && <small>{activeModel.transportNote}</small>}
-                  </div>
-
-                  <div className="group-code-field voice-select-field">
-                    <label htmlFor="voice-speaker-select">Speaker / persona</label>
-                    <select
-                      id="voice-speaker-select"
-                      value={customSpeakerMode ? "__custom__" : voiceSettings.speaker}
-                      onChange={(event) => {
-                        if (event.target.value === "__custom__") {
-                          setCustomSpeakerDraft(voiceSettings.speaker);
-                          setCustomSpeakerMode(true);
-                          return;
-                        }
-                        setCustomSpeakerMode(false);
-                        setCustomSpeakerDraft(event.target.value);
-                        updateVoiceSettings({ speaker: event.target.value });
-                      }}
-                    >
-                      {activeModel.speakers.map((speaker) => (
-                        <option key={speaker.id} value={speaker.id}>
-                          {speaker.label}
-                        </option>
-                      ))}
-                      {activeModel.supportsCustomSpeaker && (
-                        <option value="__custom__">Custom persona ID…</option>
-                      )}
-                    </select>
-                    {activeModel.supportsCustomSpeaker && customSpeakerMode && (
-                      <input
-                        id="voice-custom-speaker"
-                        aria-label="Custom speaker persona ID"
-                        type="text"
-                        maxLength={64}
-                        placeholder="e.g. sanchita_en_companion"
-                        value={customSpeakerDraft}
-                        onChange={(event) => {
-                          const sanitized = event.target.value
-                            .toLowerCase()
-                            .replace(/[^a-z0-9_]/g, "");
-                          setCustomSpeakerDraft(sanitized);
-                          if (sanitized.length >= 2) {
-                            updateVoiceSettings({ speaker: sanitized });
-                          }
-                        }}
-                      />
-                    )}
-                    <button
-                      type="button"
-                      className="voice-preview-btn"
-                      disabled={isAnyBusy}
-                      onClick={() => void handlePreviewVoice()}
-                    >
-                      {previewBusy ? (
-                        <>
-                          <Loader2 size={12} className="spin" /> Loading preview…
-                        </>
-                      ) : previewPlaying ? (
-                        <>
-                          <Square size={11} fill="currentColor" /> Stop preview
-                        </>
-                      ) : (
-                        <>
-                          <Play size={12} /> Preview voice
-                        </>
-                      )}
-                    </button>
-                    {previewError && (
-                      <small className="sarvam-key-err" role="alert">
-                        {previewError}
-                      </small>
-                    )}
-                  </div>
-
-                  <div className="group-code-field voice-select-field">
-                    <label htmlFor="voice-language-select">Language (STT &amp; TTS)</label>
-                    <select
-                      id="voice-language-select"
-                      value={voiceSettings.languageCode}
-                      onChange={(event) =>
-                        updateVoiceSettings({
-                          languageCode: event.target.value as VoiceLanguageCode,
-                        })
-                      }
-                    >
-                      {languages.map((lang) => (
-                        <option key={lang.code} value={lang.code}>
-                          {lang.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <button
-                    type="button"
-                    className="voice-finetune-toggle"
-                    aria-expanded={voiceFineTuneOpen}
-                    onClick={() => setVoiceFineTuneOpen((prev) => !prev)}
-                  >
-                    <span>
-                      <SlidersHorizontal size={12} /> Fine-tune
-                    </span>
-                    {voiceFineTuneOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                  </button>
-
-                  {voiceFineTuneOpen && (
-                    <div className="voice-sliders">
-                      <label className="voice-slider-row">
-                        <span>Pace</span>
-                        <strong>{voiceSettings.pace.toFixed(2)}×</strong>
-                        <input
-                          type="range"
-                          min={ranges.pace.min}
-                          max={ranges.pace.max}
-                          step={ranges.pace.step}
-                          value={voiceSettings.pace}
-                          onChange={(event) =>
-                            updateVoiceSettings({ pace: Number(event.target.value) })
-                          }
-                        />
-                      </label>
-                      <label className="voice-slider-row">
-                        <span>Pitch</span>
-                        <strong>{voiceSettings.pitch.toFixed(2)}</strong>
-                        <input
-                          type="range"
-                          min={ranges.pitch.min}
-                          max={ranges.pitch.max}
-                          step={ranges.pitch.step}
-                          value={voiceSettings.pitch}
-                          onChange={(event) =>
-                            updateVoiceSettings({ pitch: Number(event.target.value) })
-                          }
-                        />
-                      </label>
-                      <label className="voice-slider-row">
-                        <span>Loudness</span>
-                        <strong>{voiceSettings.loudness.toFixed(1)}</strong>
-                        <input
-                          type="range"
-                          min={ranges.loudness.min}
-                          max={ranges.loudness.max}
-                          step={ranges.loudness.step}
-                          value={voiceSettings.loudness}
-                          onChange={(event) =>
-                            updateVoiceSettings({ loudness: Number(event.target.value) })
-                          }
-                        />
-                      </label>
-                      {activeModel.supportsTemperature !== false && (
-                        <label className="voice-slider-row">
-                          <span>Expressiveness</span>
-                          <strong>{voiceSettings.temperature.toFixed(2)}</strong>
-                          <input
-                            type="range"
-                            min={ranges.temperature.min}
-                            max={ranges.temperature.max}
-                            step={ranges.temperature.step}
-                            value={voiceSettings.temperature}
-                            onChange={(event) =>
-                              updateVoiceSettings({ temperature: Number(event.target.value) })
-                            }
-                          />
-                        </label>
-                      )}
-                    </div>
-                  )}
-
-                  <button
-                    type="button"
-                    className="voice-reset-btn"
-                    onClick={handleResetVoiceSettings}
-                  >
-                    <RotateCcw size={12} /> Reset defaults
-                  </button>
-
-                  <form
-                    className="group-code-field sarvam-key-section"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      void handleSaveSarvamKey();
-                    }}
-                  >
-                    <label htmlFor="sarvam-key-input">
-                      <KeyRound size={12} /> Sarvam API key
-                    </label>
-                    <small>
-                      {activeMode === "demo"
-                        ? "Server is in demo mode — session keys are stored, but live Sarvam calls require SARVAM_MODE=live."
-                        : sarvamKeyStatus?.source === "session"
-                          ? `Using session key (${sarvamKeyStatus.masked ?? "active"}).`
-                          : sarvamKeyStatus?.source === "env"
-                            ? "Using server .env key."
-                            : "No key configured — add your own for this session."}
-                    </small>
-                    <div className="sarvam-key-row">
-                      <input
-                        id="sarvam-key-input"
-                        type="password"
-                        autoComplete="off"
-                        placeholder="sk_…"
-                        value={sarvamKeyDraft}
-                        disabled={sarvamKeyBusy}
-                        onChange={(event) => setSarvamKeyDraft(event.target.value)}
-                      />
-                      <button
-                        type="submit"
-                        className="voice-key-btn"
-                        disabled={sarvamKeyBusy || !sarvamKeyDraft.trim()}
-                      >
-                        Save
-                      </button>
-                    </div>
-                    {sarvamKeyStatus?.source === "session" && (
-                      <button
-                        type="button"
-                        className="voice-reset-btn"
-                        disabled={sarvamKeyBusy}
-                        onClick={() => void handleClearSarvamKey()}
-                      >
-                        Clear session key
-                      </button>
-                    )}
-                    {sarvamKeyMsg && (
-                      <small className="sarvam-key-ok" role="status">
-                        {sarvamKeyMsg}
-                      </small>
-                    )}
-                    {sarvamKeyErr && (
-                      <small className="sarvam-key-err" role="alert">
-                        {sarvamKeyErr}
-                      </small>
-                    )}
-                    <small>Held in server memory for your session only — never logged or saved to disk.</small>
-                  </form>
-                </div>
-              );
-            })()}
-          </div>
+          <VoiceSettingsPanel
+            idPrefix="debate"
+            activeMode={activeMode}
+            voiceOptions={voiceOptions}
+            voiceSettings={voiceSettings}
+            onChange={setVoiceSettings}
+            languageLabel="Language (STT & TTS)"
+            previewDisabled={isAnyBusy}
+            onBeforePreview={() => speech.stop()}
+            stopPreviewRef={stopPreviewRef}
+          />
         )}
 
         {connected.length > 0 && (
@@ -1389,6 +888,14 @@ export function Debate({
             >
               <Info size={16} />
             </button>
+            <a
+              className="ghost btn-sm"
+              href={`#/read/${book.id}`}
+              title="Open this book in the Read & Narrate tab"
+            >
+              <BookOpen size={15} />
+              <span className="hide-xs">Read</span>
+            </a>
             <button
               type="button"
               className="ghost btn-sm"
@@ -1651,25 +1158,25 @@ export function Debate({
                               {health?.voiceReady && (
                                 <button
                                   type="button"
-                                  className={`speak-button${speakingIndex === index ? " playing" : ""}`}
+                                  className={`speak-button${speech.activeKey === `msg-${index}` ? " playing" : ""}`}
                                   onClick={() => void handleSpeakMessage(message.content, index)}
                                   aria-label={
-                                    speakingIndex === index || speakingBusyIndex === index
+                                    speech.activeKey === `msg-${index}` || speech.busyKey === `msg-${index}`
                                       ? "Stop narration"
                                       : "Narrate response"
                                   }
-                                  aria-pressed={speakingIndex === index}
+                                  aria-pressed={speech.activeKey === `msg-${index}`}
                                   title={
-                                    speakingIndex === index
+                                    speech.activeKey === `msg-${index}`
                                       ? "Stop narration"
                                       : `Narrate with ${voiceSettings.speaker}`
                                   }
                                 >
-                                  {speakingBusyIndex === index ? (
+                                  {speech.busyKey === `msg-${index}` ? (
                                     <>
                                       <Loader2 size={13} className="spin" /> Loading…
                                     </>
-                                  ) : speakingIndex === index ? (
+                                  ) : speech.activeKey === `msg-${index}` ? (
                                     <>
                                       <Square size={11} fill="currentColor" /> Stop
                                     </>
@@ -1701,9 +1208,9 @@ export function Debate({
                         </div>
                         <div className="message-bubble">
                           <p>{message.content}</p>
-                          {!isUser && speakingError?.index === index && (
+                          {!isUser && speech.error?.key === `msg-${index}` && (
                             <p className="inline-speak-error" role="alert">
-                              {speakingError.message}
+                              {speech.error.message}
                             </p>
                           )}
 
@@ -1887,6 +1394,24 @@ export function Debate({
                   onClick={() => setError("")}
                 >
                   <X size={16} />
+                </button>
+              </div>
+            )}
+
+            {passageSeed && (
+              <div className="debate-passage-seed" role="status">
+                <span>
+                  <strong>Passage from Read ({passageSeed.label}):</strong>{" "}
+                  “{passageSeed.text.slice(0, 120)}
+                  {passageSeed.text.length > 120 ? "…" : ""}”
+                </span>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="Dismiss passage context"
+                  onClick={() => setPassageSeed(null)}
+                >
+                  <X size={14} />
                 </button>
               </div>
             )}

@@ -179,6 +179,13 @@ export function BookDialog({
                 >
                   Start a debate <ArrowRight size={17} />
                 </button>
+                <a
+                  className="outline"
+                  href={`#/read/${encodeURIComponent(book.id)}`}
+                  onClick={onClose}
+                >
+                  <BookOpen size={16} /> Read &amp; narrate
+                </a>
                 <button type="button" className="ghost" onClick={onClose}>
                   Keep browsing
                 </button>

@@ -24,6 +24,8 @@ import { fetchVisvarupaVerses } from "./visvarupa.js";
 import { resolveVoiceSettings, VOICE_OPTIONS, voiceSettingsSchema } from "./voiceCatalog.js";
 import { chunkTextForPro } from "./voiceGateway.js";
 import { clearSarvamKey, getSarvamKeyStatus, hasSessionSarvamKey, resolveSarvamKey, setSarvamKey } from "./userKeys.js";
+import { TranslateError, translateRequestSchema, translateText } from "./translate.js";
+import type { BookPagesResponse } from "@book-tale/shared";
 
 export function createApp(
   config: AppConfig,
@@ -442,6 +444,56 @@ app.get("/api/books/:id/cover", async (req, res) => {
   res.setHeader("Content-Type", cover.mime);
   res.setHeader("Cache-Control", "private, max-age=86400");
   res.send(cover.data);
+});
+app.get("/api/books/:id/pages", async (req, res) => {
+  const bookId = readBookIdParam(req.params.id);
+  const uploaded = await getUpload(res.locals.owner, bookId);
+  if (!uploaded) {
+    res.status(404).json({ error: "Uploaded book pages not found." });
+    return;
+  }
+  const rawPage = Number.parseInt(typeof req.query.page === "string" ? req.query.page : "1", 10);
+  const rawLimit = Number.parseInt(typeof req.query.limit === "string" ? req.query.limit : "1", 10);
+  const pageCount = uploaded.pages.length;
+  const limit = Number.isFinite(rawLimit) ? Math.min(10, Math.max(1, rawLimit)) : 1;
+  const requestedPage = Number.isFinite(rawPage) ? Math.max(1, rawPage) : 1;
+  const page = pageCount > 0 ? Math.min(requestedPage, pageCount) : 1;
+  const start = page - 1;
+  const payload: BookPagesResponse = {
+    bookId,
+    pageCount,
+    page,
+    pages: uploaded.pages.slice(start, start + limit),
+  };
+  res.json(payload);
+});
+app.post("/api/translate", rateLimitByIp(20, "translate"), async (req, res) => {
+  const parsed = translateRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    const firstIssue = parsed.error.issues[0]?.message;
+    res.status(400).json({ error: firstIssue || "Provide valid text and translation settings." });
+    return;
+  }
+  await withRequestSignal(res, async signal => {
+    try {
+      const result = await translateText(parsed.data, {
+        sarvamMode: config.sarvamMode,
+        apiKey: resolveSarvamKey(res.locals.owner, config.sarvamApiKey),
+        signal,
+        useSharedCache: !hasSessionSarvamKey(res.locals.owner),
+      });
+      if (!res.destroyed && !res.writableEnded && !signal.aborted) {
+        res.json(result);
+      }
+    } catch (error) {
+      if (signal.aborted || res.destroyed || res.writableEnded) return;
+      if (error instanceof TranslateError) {
+        res.status(error.status).json({ error: error.message });
+        return;
+      }
+      rethrowOrSend502(error, res, "translate", "Unable to translate right now.");
+    }
+  });
 });
 app.delete("/api/books/:id", async (req, res) => {
   const deleted = await deleteUpload(res.locals.owner, req.params.id);
