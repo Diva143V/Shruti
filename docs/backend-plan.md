@@ -15,7 +15,7 @@ Consolidated backend plan unifying:
 | Module | Responsibility | Status |
 | --- | --- | --- |
 | `apps/api/src/index.ts` | Express 5 server, `book_tale_owner` cookie, `/api/health`, `/api/books`, `/api/books/upload`, `/api/books/:id/cover`, `DELETE /api/books/:id`, `/api/debate`, static `apps/web/dist` | Live (HTTP only) |
-| `apps/api/src/books.ts` | 12 curated books + **On Liberty** (`v1-day1`) pilot card (claims, evidence paraphrases, `limitNote`, keyterms) | Shipped on PR #1 |
+| `apps/api/src/books.ts` | 24 curated books (with painted square covers) + **On Liberty** (`v1-day1`) pilot card (claims, evidence paraphrases, `limitNote`, keyterms) | Shipped on `main` |
 | `apps/api/src/debate.ts` | `buildSystemPrompt`, `buildDigestPrompt`, `splitSpokenSegments`, `callChatModel`, `debate`, `generateDigest` (with pilot-book cache & `interruptedSegment` handoff) | Shipped on PR #1 (unit-tested, **not yet wired to `/api/digest`**) |
 | `apps/api/src/grounding.ts` | Page citation extraction, verbatim quote check, `INSUFFICIENT_EVIDENCE`, sycophancy check | Shipped & tested |
 | `apps/api/src/uploads.ts` | PDF parsing (`pdf-parse`), cover extraction, auto-template drafting, `selectPassages` | Live (needs retrieval fixes below) |
@@ -24,7 +24,7 @@ Consolidated backend plan unifying:
 ### Gaps & Bugs Found Before Cloud Deploy
 1. **Hardcoded loopback bind ([index.ts:65](../apps/api/src/index.ts#L65)):** `app.listen(port, "127.0.0.1", ...)` blocks external container health checks on Render/Docker. Must become `process.env.HOST || "0.0.0.0"`.
 2. **Missing `trust proxy` behind HTTPS reverse proxies:** `req.secure` drives the `secure` flag on `book_tale_owner` cookie ([index.ts:14](../apps/api/src/index.ts#L14)). Add `app.set("trust proxy", 1)` in production so `secure` cookies work cleanly behind Render/Cloudflare HTTPS.
-3. **`POST /api/debate` ignores `interruptedSegment`:** `requestSchema` in `index.ts` does not accept `interruptedSegment` yet even though `debate()` and `DebateRequest` support it.
+3. **`POST /api/debate` `interruptedSegment` wiring:** Shipped in `6fff66d` (validated via Zod and forwarded with `AbortSignal` in `1b09a51`).
 4. **No HTTP route for `generateDigest()` yet:** Needs `POST /api/digest` (or `GET /api/groups/:bookId/digest`).
 5. **`selectPassages` issues ([uploads.ts:266-297](../apps/api/src/uploads.ts#L266-L297)):**
    - 200-char overlap (`step 1000`, `window 1200`) lets duplicate chunks crowd out the top-5 slots.

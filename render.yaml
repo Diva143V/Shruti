@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: socratic-book-tale
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: "0.0.0.0"
+      - key: PORT
+        value: "3001"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: SARVAM_MODE
+        value: live
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: HINDSIGHT_MODE
+        value: demo
+      - key: HINDSIGHT_API_URL
+        value: https://api.hindsight.ai
+      - key: HINDSIGHT_API_KEY
+        sync: false

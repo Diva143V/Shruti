@@ -267,23 +267,59 @@ const STOPWORDS = new Set([
   "why", "how", "about", "into", "their", "there", "they", "them", "these",
   "those", "your", "you", "our", "should", "would", "could", "does", "did",
   "can", "will", "just", "more", "some", "any", "than", "then", "also", "been",
+  // Debate-meta stopwords that otherwise match PDF headers/footers
+  "book", "author", "page", "pages", "pdf", "agree", "disagree", "says",
+  "say", "mean", "means", "think", "really", "chapter", "section", "passage",
+  "quote", "claim", "reader", "readers", "text",
 ]);
 
+function tokenizeWords(value: string): string[] {
+  return value.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || [];
+}
+
+function jaccardSimilarity(a: Set<string>, b: Set<string>): number {
+  if (a.size === 0 || b.size === 0) return 0;
+  let shared = 0;
+  for (const token of a) {
+    if (b.has(token)) shared += 1;
+  }
+  return shared / (a.size + b.size - shared);
+}
+
 export function selectPassages(pages: SourcePassage[], query: string): SourcePassage[] {
-  const rawTerms = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || [])];
-  const terms = rawTerms.filter((term) => !STOPWORDS.has(term));
-  const activeTerms = terms.length > 0 ? terms : rawTerms;
+  const rawTerms = [...new Set(tokenizeWords(query))];
+  const filteredTerms = rawTerms.filter((term) => !STOPWORDS.has(term));
+  if (rawTerms.length > 0 && filteredTerms.length === 0) {
+    return [];
+  }
+  const activeTerms = filteredTerms;
+
   const chunks = pages.flatMap((page) => {
-    const sections: SourcePassage[] = [];
+    const sections: { page: number; text: string; tokens: string[]; tokenSet: Set<string> }[] = [];
     for (let start = 0; start < page.text.length; start += 1000) {
-      sections.push({ page: page.page, text: page.text.slice(start, start + 1200) });
+      const text = page.text.slice(start, start + 1200);
+      const tokens = tokenizeWords(text);
+      sections.push({ page: page.page, text, tokens, tokenSet: new Set(tokens) });
     }
     return sections;
   });
+
   const scored = chunks
     .map((chunk, index) => {
-      const lower = chunk.text.toLowerCase();
-      const score = activeTerms.reduce((sum, term) => sum + (lower.includes(term) ? 1 : 0), 0);
+      let score = 0;
+      if (activeTerms.length > 0) {
+        const tf = new Map<string, number>();
+        for (const token of chunk.tokens) {
+          tf.set(token, (tf.get(token) ?? 0) + 1);
+        }
+        for (const term of activeTerms) {
+          const hits = tf.get(term) ?? 0;
+          if (hits > 0) {
+            // Distinct term match + capped TF bonus so dense chunks outrank single mentions.
+            score += 2 + Math.min(hits - 1, 3);
+          }
+        }
+      }
       return { chunk, index, score };
     })
     .sort((a, b) => b.score - a.score || a.index - b.index);
@@ -291,8 +327,19 @@ export function selectPassages(pages: SourcePassage[], query: string): SourcePas
   if (activeTerms.length > 0 && (scored[0]?.score ?? 0) === 0) {
     return [];
   }
-  return scored
-    .filter((item) => item.score > 0 || activeTerms.length === 0)
-    .slice(0, 5)
-    .map((item) => item.chunk);
+
+  const selected: typeof scored = [];
+  for (const candidate of scored) {
+    if (activeTerms.length > 0 && candidate.score === 0) break;
+    const isDuplicate = selected.some(
+      (picked) =>
+        picked.chunk.page === candidate.chunk.page &&
+        jaccardSimilarity(picked.chunk.tokenSet, candidate.chunk.tokenSet) >= 0.72
+    );
+    if (isDuplicate) continue;
+    selected.push(candidate);
+    if (selected.length >= 5) break;
+  }
+
+  return selected.map((item) => ({ page: item.chunk.page, text: item.chunk.text }));
 }

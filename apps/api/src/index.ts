@@ -3,11 +3,33 @@ import multer from "multer";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { fileURLToPath } from "node:url";
+import { loadConfig } from "./config.js";
 import { books } from "./books.js";
 import { debate, mode } from "./debate.js";
 import { createUpload, deleteUpload, getUpload, getUploadCover, listUploads, selectPassages, UploadError } from "./uploads.js";
+
+const config = loadConfig();
 const app = express();
+if (config.trustProxy) {
+  app.set("trust proxy", 1);
+}
 app.use(express.json({ limit: "128kb" }));
+
+const rateBuckets = new Map<string, number[]>();
+function rateLimit(maxPerMinute: number, bucketName: string) {
+  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const key = `${bucketName}:${res.locals.owner || req.ip || "anon"}`;
+    const now = Date.now();
+    const recent = (rateBuckets.get(key) ?? []).filter((ts) => now - ts < 60_000);
+    if (recent.length >= maxPerMinute) {
+      res.status(429).json({ error: "Too many requests. Please wait a moment and try again." });
+      return;
+    }
+    recent.push(now);
+    rateBuckets.set(key, recent);
+    next();
+  };
+}
 app.use("/api", (req, res, next) => {
   const existing = req.headers.cookie?.split(";").map(value => value.trim()).find(value => /^book_tale_owner=[a-f0-9]{64}$/.test(value));
   res.locals.owner = existing?.split("=")[1] || randomBytes(32).toString("hex");
@@ -36,7 +58,7 @@ app.delete("/api/books/:id", async (req, res) => {
   res.json({ deleted: true, id: req.params.id });
 });
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024, files: 1, fields: 0 } });
-app.post("/api/books/upload", upload.single("file"), async (req, res) => {
+app.post("/api/books/upload", rateLimit(10, "upload"), upload.single("file"), async (req, res) => {
   if (!req.file) { res.status(400).json({ error: "Select a PDF to upload." }); return; }
   res.status(201).json(await createUpload(res.locals.owner, req.file));
 });
@@ -49,7 +71,7 @@ const requestSchema = z.object({
     evidenceIds: z.array(z.string().trim().min(1).max(64)).max(10).optional(),
   }).optional(),
 }).refine(value => value.messages.every((message, index) => message.role === (index % 2 === 0 ? "user" : "assistant")) && value.messages.at(-1)?.role === "user");
-app.post("/api/debate", async (req, res) => {
+app.post("/api/debate", rateLimit(30, "debate"), async (req, res) => {
   const parsed = requestSchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: "Provide a book and alternating conversation ending with a user message (maximum 24 messages)." }); return; }
   const { bookId, messages, interruptedSegment } = parsed.data;
@@ -64,7 +86,8 @@ app.post("/api/debate", async (req, res) => {
     if (res.destroyed || res.writableEnded || abortController.signal.aborted) return;
     const book = books.find(item => item.id === bookId) || uploaded?.book;
     if (!book) { res.status(404).json({ error: "Book not found. Choose a book from your library." }); return; }
-    const sources = uploaded ? selectPassages(uploaded.pages, messages.slice(-3).map(message => message.content).join(" ")) : [];
+    const userOnlyQuery = messages.filter(m => m.role === "user").slice(-3).map(m => m.content).join(" ");
+    const sources = uploaded ? selectPassages(uploaded.pages, userOnlyQuery) : [];
     const result = await debate(book, messages, sources, {
       interruptedSegment,
       signal: abortController.signal,
@@ -86,5 +109,14 @@ app.use((error: Error, _req: express.Request, res: express.Response, _next: expr
   else if (error instanceof SyntaxError || "status" in error) res.status(400).json({ error: "Invalid request body." });
   else { console.error(error.message); res.status(500).json({ error: "We couldn't complete that request. Please try again." }); }
 });
-app.listen(Number(process.env.PORT || 3001), "127.0.0.1", () => console.log("Book Tale API running at http://localhost:" + (process.env.PORT || 3001) + " (" + mode + ")"));
+const server = app.listen(config.port, config.host, () =>
+  console.log(`Book Tale API running at http://${config.host}:${config.port} (${mode})`)
+);
+function shutdown(signal: string) {
+  console.log(`Received ${signal}; shutting down gracefully…`);
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(1), 10_000).unref();
+}
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));
 
