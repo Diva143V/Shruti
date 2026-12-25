@@ -1448,7 +1448,7 @@ const sacredBooks: Book[] = sacredEntries.map((entry) => ({
   author: entry.author,
   genre: "Sacred texts",
   thesis: entry.thesis,
-  coverUrl: `/covers/${entry.id}.svg`,
+  coverUrl: `/covers/${entry.id}.webp`,
   source: "sample",
   collection: "sacred",
   mcpCorpus: entry.mcpCorpus,
