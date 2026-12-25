@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react";
-import { ArrowRight, BookOpen, FileText, GitFork, Info, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowRight, BookOpen, FileText, GitFork, Info, Trash2, X } from "lucide-react";
 import type { Book } from "@book-tale/shared";
 import { BookCover } from "./BookCover";
 
@@ -8,15 +8,20 @@ export function BookDialog({
   books = [],
   onClose,
   onStart,
+  onDelete,
   inDebate = false,
 }: {
   book: Book;
   books?: Book[];
   onClose: () => void;
   onStart: (book: Book) => void;
+  onDelete?: (book: Book) => Promise<void> | void;
   inDebate?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   useEffect(() => {
     const el = dialog.current;
@@ -31,6 +36,19 @@ export function BookDialog({
       return target ? { book: target, theme: conn.theme } : null;
     })
     .filter((item): item is { book: Book; theme: string } => item !== null);
+
+  async function handleConfirmDelete() {
+    if (!onDelete || deleting) return;
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      await onDelete(book);
+      onClose();
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : "Could not delete this book.");
+      setDeleting(false);
+    }
+  }
 
   return (
     <dialog
@@ -64,6 +82,9 @@ export function BookDialog({
             </span>
             {book.pageCount && (
               <span className="pill pill-muted">{book.pageCount} pages</span>
+            )}
+            {book.templateSource === "auto" && (
+              <span className="template-source-pill">Drafted from your PDF</span>
             )}
           </div>
 
@@ -110,6 +131,12 @@ export function BookDialog({
             </div>
           )}
 
+          {deleteError && (
+            <p className="error-banner dialog-delete-error" role="alert">
+              {deleteError}
+            </p>
+          )}
+
           <div className="dialog-actions">
             {inDebate ? (
               <button type="button" className="primary" onClick={onClose}>
@@ -128,6 +155,39 @@ export function BookDialog({
                   Keep browsing
                 </button>
               </>
+            )}
+
+            {book.source === "upload" && onDelete && (
+              <div className="dialog-delete-slot">
+                {confirmingDelete ? (
+                  <div className="inline-confirm">
+                    <button
+                      type="button"
+                      className="danger-btn btn-sm"
+                      disabled={deleting}
+                      onClick={() => void handleConfirmDelete()}
+                    >
+                      {deleting ? "Deleting…" : "Confirm delete"}
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost btn-sm"
+                      disabled={deleting}
+                      onClick={() => setConfirmingDelete(false)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="ghost btn-sm delete-book-btn"
+                    onClick={() => setConfirmingDelete(true)}
+                  >
+                    <Trash2 size={14} /> Delete book
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </div>

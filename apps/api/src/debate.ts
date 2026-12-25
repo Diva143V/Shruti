@@ -24,9 +24,16 @@ export function buildSystemPrompt(book: Book, sources: SourcePassage[] = []): st
   ].join(" ");
 }
 
+export interface ChatModelOptions {
+  maxTokens?: number;
+  temperature?: number;
+  timeoutMs?: number;
+}
+
 export async function callChatModel(
   systemPrompt: string,
   messages: Message[],
+  options: ChatModelOptions = {},
   fetchImpl: typeof fetch = fetch
 ): Promise<string> {
   if (!process.env.SARVAM_API_KEY) {
@@ -38,11 +45,11 @@ export async function callChatModel(
       "Content-Type": "application/json",
       "api-subscription-key": process.env.SARVAM_API_KEY,
     },
-    signal: AbortSignal.timeout(30000),
+    signal: AbortSignal.timeout(options.timeoutMs ?? 30000),
     body: JSON.stringify({
       model: "sarvam-105b-conversations",
-      max_tokens: 300,
-      temperature: 0.6,
+      max_tokens: options.maxTokens ?? 300,
+      temperature: options.temperature ?? 0.6,
       messages: [{ role: "system", content: systemPrompt }, ...messages],
     }),
   });

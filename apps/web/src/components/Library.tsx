@@ -22,10 +22,12 @@ const PAGE_SIZE = 12;
 export function Library({
   books,
   onUploaded,
+  onDeleted,
   onStart,
 }: {
   books: Book[];
   onUploaded: (book: Book) => void;
+  onDeleted: (book: Book) => Promise<void>;
   onStart: (book: Book) => void;
 }) {
   const [tab, setTab] = useState<"sample" | "upload">("sample");
@@ -52,21 +54,30 @@ export function Library({
     [books]
   );
 
+  const uploadGenres = useMemo(() => {
+    const unique = new Set(books.filter((b) => b.source === "upload").map((b) => b.genre));
+    return ["All books", ...[...unique].sort((a, b) => a.localeCompare(b))];
+  }, [books]);
+
+  const activeGenres = tab === "sample" ? SAMPLE_GENRES : uploadGenres;
+
   const genreCounts = useMemo(() => {
-    const counts: Record<string, number> = { "All books": sampleCount };
+    const counts: Record<string, number> = {
+      "All books": tab === "sample" ? sampleCount : uploadCount,
+    };
     for (const book of books) {
-      if (book.source === "sample") {
+      if (book.source === tab) {
         counts[book.genre] = (counts[book.genre] || 0) + 1;
       }
     }
     return counts;
-  }, [books, sampleCount]);
+  }, [books, tab, sampleCount, uploadCount]);
 
   const filtered = useMemo(() => {
     const q = query.toLowerCase().trim();
     const list = books.filter((book) => {
       if (book.source !== tab) return false;
-      if (tab === "sample" && genre !== "All books" && book.genre !== genre) return false;
+      if (genre !== "All books" && book.genre !== genre) return false;
       if (!q) return true;
       return `${book.title} ${book.author} ${book.genre}`.toLowerCase().includes(q);
     });
@@ -98,7 +109,7 @@ export function Library({
     }
     uploadLock.current = true;
     setUploading(true);
-    setStatus({ message: `Reading and indexing "${file.name}"…` });
+    setStatus({ message: `Reading "${file.name}", checking cover, and preparing template…` });
     const data = new FormData();
     data.append("file", file);
     try {
@@ -342,9 +353,9 @@ export function Library({
         </div>
       </div>
 
-      {tab === "sample" && (
+      {activeGenres.length > 1 && (
         <div className="genre-chips" role="group" aria-label="Filter by genre">
-          {SAMPLE_GENRES.map((value) => (
+          {activeGenres.map((value) => (
             <button
               type="button"
               key={value}
@@ -384,7 +395,7 @@ export function Library({
                 <div className="book-card-meta">
                   <span className="book-card-genre">
                     {book.source === "upload" && book.pageCount
-                      ? `${book.pageCount} pages · PDF`
+                      ? `${book.genre} · ${book.pageCount} pp`
                       : book.genre}
                   </span>
                   <h2>{book.title}</h2>
@@ -480,6 +491,15 @@ export function Library({
           books={books}
           onClose={() => setSelected(undefined)}
           onStart={onStart}
+          onDelete={
+            selected.source === "upload"
+              ? async (target) => {
+                  await onDeleted(target);
+                  setStatus({ message: `Deleted "${target.title}" from your uploads.` });
+                  setSelected(undefined);
+                }
+              : undefined
+          }
         />
       )}
     </main>

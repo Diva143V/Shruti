@@ -1,66 +1,266 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PDFParse } from "pdf-parse";
 import type { Book, SourcePassage } from "@book-tale/shared";
-const root = process.env.UPLOAD_DIR || fileURLToPath(new URL("../../../data/uploads", import.meta.url));
-export interface UploadedBook { book: Book; pages: SourcePassage[] }
+import { books as catalogBooks } from "./books.js";
+import { callChatModel, mode } from "./debate.js";
+import { generateUploadTemplate } from "./uploadTemplate.js";
+
+const root =
+  process.env.UPLOAD_DIR || fileURLToPath(new URL("../../../data/uploads", import.meta.url));
+const MAX_COVER_BYTES = 4 * 1024 * 1024;
+const UUID_RE = /^[a-f0-9-]{36}$/;
+
+export interface UploadedBook {
+  book: Book;
+  pages: SourcePassage[];
+}
+
 export class UploadError extends Error {}
+
+async function commitDirectory(temporary: string, target: string): Promise<void> {
+  // On Windows, Defender/indexers can briefly hold handles inside a new directory
+  // and cause rename() to fail with EPERM/EBUSY. Retry briefly, then copy+remove.
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      await rename(temporary, target);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES") {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 60 * (attempt + 1)));
+    }
+  }
+  await cp(temporary, target, { recursive: true });
+  await rm(temporary, { recursive: true, force: true });
+}
+
+function detectImageFormat(
+  bytes: Uint8Array
+): { ext: "png" | "jpg"; mime: "image/png" | "image/jpeg" } | null {
+  if (bytes.length < 8) return null;
+  // PNG signature: 89 50 4E 47
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    return { ext: "png", mime: "image/png" };
+  }
+  // JPEG signature: FF D8 FF
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return { ext: "jpg", mime: "image/jpeg" };
+  }
+  return null;
+}
+
+async function extractCoverImage(
+  parser: PDFParse
+): Promise<{ data: Uint8Array; ext: "png" | "jpg"; mime: "image/png" | "image/jpeg" } | null> {
+  try {
+    const images = await parser.getImage({
+      first: 1,
+      last: 1,
+      imageThreshold: 120,
+      imageBuffer: true,
+    });
+    const candidates = (images.pages[0]?.images ?? []).filter((img) => {
+      if (img.width < 240 || img.height < 240) return false;
+      const ratio = img.width / img.height;
+      return ratio >= 0.45 && ratio <= 1.8;
+    });
+    if (candidates.length === 0) return null;
+
+    // Prefer rendered page 1 screenshot so overlaid cover typography stays intact.
+    try {
+      const shot = await parser.getScreenshot({ first: 1, last: 1, scale: 1.25 });
+      const pageData = shot.pages[0]?.data;
+      if (pageData && pageData.length > 0 && pageData.length <= MAX_COVER_BYTES) {
+        const format = detectImageFormat(pageData);
+        if (format) return { data: pageData, ...format };
+      }
+    } catch {
+      // Fall back to largest embedded image below.
+    }
+
+    candidates.sort((a, b) => b.width * b.height - a.width * a.height);
+    for (const candidate of candidates) {
+      if (candidate.data.length > 0 && candidate.data.length <= MAX_COVER_BYTES) {
+        const format = detectImageFormat(candidate.data);
+        if (format) return { data: candidate.data, ...format };
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export async function listUploads(owner: string): Promise<Book[]> {
   const directory = join(root, owner);
   await mkdir(directory, { recursive: true });
   const names = await readdir(directory);
-  const records = await Promise.all(names.filter(name => /^[a-f0-9-]{36}$/.test(name)).map(async id => {
-    const record: UploadedBook = JSON.parse(await readFile(join(directory, id, "book.json"), "utf8"));
-    return record.book;
-  }));
+  const records = await Promise.all(
+    names
+      .filter((name) => UUID_RE.test(name))
+      .map(async (id) => {
+        const record: UploadedBook = JSON.parse(
+          await readFile(join(directory, id, "book.json"), "utf8")
+        );
+        return record.book;
+      })
+  );
   return records.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
 }
+
 export async function getUpload(owner: string, id: string): Promise<UploadedBook | undefined> {
-  if (!/^[a-f0-9-]{36}$/.test(id)) return undefined;
-  try { return JSON.parse(await readFile(join(root, owner, id, "book.json"), "utf8")); }
-  catch (error) {
+  if (!UUID_RE.test(id)) return undefined;
+  try {
+    return JSON.parse(await readFile(join(root, owner, id, "book.json"), "utf8"));
+  } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw error;
   }
 }
+
+export async function getUploadCover(
+  owner: string,
+  id: string
+): Promise<{ data: Buffer; mime: string } | undefined> {
+  if (!UUID_RE.test(id)) return undefined;
+  const dir = join(root, owner, id);
+  for (const candidate of [
+    { file: "cover.png", mime: "image/png" },
+    { file: "cover.jpg", mime: "image/jpeg" },
+  ]) {
+    try {
+      const data = await readFile(join(dir, candidate.file));
+      return { data, mime: candidate.mime };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  }
+  return undefined;
+}
+
+export async function deleteUpload(owner: string, id: string): Promise<boolean> {
+  if (!UUID_RE.test(id)) return false;
+  const dir = join(root, owner, id);
+  try {
+    await readFile(join(dir, "book.json"));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+  await rm(dir, { recursive: true, force: true });
+  return true;
+}
+
 export async function createUpload(owner: string, file: Express.Multer.File): Promise<Book> {
-  if (!file.originalname.toLowerCase().endsWith(".pdf") || file.buffer.subarray(0, 1024).indexOf("%PDF-") < 0) throw new UploadError("Choose a valid PDF file.");
+  if (
+    !file.originalname.toLowerCase().endsWith(".pdf") ||
+    file.buffer.subarray(0, 1024).indexOf("%PDF-") < 0
+  ) {
+    throw new UploadError("Choose a valid PDF file.");
+  }
+
   const parser = new PDFParse({ data: new Uint8Array(file.buffer) });
   let record: UploadedBook;
+  let cover: { data: Uint8Array; ext: "png" | "jpg"; mime: "image/png" | "image/jpeg" } | null =
+    null;
+
   try {
     const info = await parser.getInfo();
-    if (info.total > 600) throw new UploadError("This PDF has more than 600 pages. Upload a shorter book or an excerpt.");
+    if (info.total > 600) {
+      throw new UploadError("This PDF has more than 600 pages. Upload a shorter book or an excerpt.");
+    }
     const result = await parser.getText();
-    const pages = result.pages.map(page => ({ page: page.num, text: page.text.trim() })).filter(page => page.text.length > 0);
+    const pages = result.pages
+      .map((page) => ({ page: page.num, text: page.text.trim() }))
+      .filter((page) => page.text.length > 0);
     const length = pages.reduce((sum, page) => sum + page.text.length, 0);
-    if (length < 80) throw new UploadError("We couldn't find readable text. Upload a text-based PDF. Scanned pages need OCR first.");
-    if (length > 3_000_000) throw new UploadError("This PDF contains too much text. Upload a shorter excerpt.");
-    const title = typeof info.info?.Title === "string" && info.info.Title.trim() ? info.info.Title.trim().slice(0, 160) : file.originalname.replace(/\.pdf$/i, "").slice(0, 160);
-    const author = typeof info.info?.Author === "string" && info.info.Author.trim() ? info.info.Author.trim().slice(0, 120) : "Your uploaded book";
+    if (length < 80) {
+      throw new UploadError(
+        "We couldn't find readable text. Upload a text-based PDF. Scanned pages need OCR first."
+      );
+    }
+    if (length > 3_000_000) {
+      throw new UploadError("This PDF contains too much text. Upload a shorter excerpt.");
+    }
+
+    const title =
+      typeof info.info?.Title === "string" && info.info.Title.trim()
+        ? info.info.Title.trim().slice(0, 160)
+        : file.originalname.replace(/\.pdf$/i, "").slice(0, 160);
+    const author =
+      typeof info.info?.Author === "string" && info.info.Author.trim()
+        ? info.info.Author.trim().slice(0, 120)
+        : "Your uploaded book";
+
+    cover = await extractCoverImage(parser);
+    const template = await generateUploadTemplate({
+      title,
+      author,
+      pages,
+      catalogBooks,
+      mode,
+      callModel: (prompt) =>
+        callChatModel(prompt, [{ role: "user", content: "Generate the JSON debate card now." }], {
+          maxTokens: 400,
+          temperature: 0.3,
+          timeoutMs: 20000,
+        }),
+    });
+
+    const id = randomUUID();
     record = {
-      book: { id: randomUUID(), title, author, source: "upload", genre: "Uploaded PDF", pageCount: info.total, createdAt: new Date().toISOString(), thesis: "Choose a claim, theme, or character decision from this book to explore.", reference: "Relevant passages from your PDF will be used during the debate. Page references follow the PDF's page order." },
-      pages
+      book: {
+        id,
+        title,
+        author,
+        source: "upload",
+        genre: template.genre,
+        thesis: template.thesis,
+        starterPrompts: template.starterPrompts,
+        connections: template.connections,
+        templateSource: template.templateSource,
+        coverUrl: cover ? `/api/books/${id}/cover` : undefined,
+        pageCount: info.total,
+        createdAt: new Date().toISOString(),
+        reference:
+          template.templateSource === "auto"
+            ? "Template drafted automatically from sampled pages of your PDF. Debate responses cite retrieved PDF pages."
+            : "Relevant passages from your PDF will be used during the debate. Page references follow the PDF's page order.",
+      },
+      pages,
     };
   } catch (error) {
     if (error instanceof UploadError) throw error;
     throw new UploadError("This PDF couldn't be read. Try an unlocked, text-based PDF.");
-  } finally { await parser.destroy(); }
+  } finally {
+    await parser.destroy();
+  }
+
   const directory = join(root, owner);
   await mkdir(directory, { recursive: true });
   const temporary = join(directory, ".pending-" + record.book.id);
+  const targetDir = join(directory, record.book.id);
   await mkdir(temporary);
   try {
     await writeFile(join(temporary, "book.json"), JSON.stringify(record));
     await writeFile(join(temporary, "original.pdf"), file.buffer);
-    await rename(temporary, join(directory, record.book.id));
+    if (cover) {
+      await writeFile(join(temporary, `cover.${cover.ext}`), cover.data);
+    }
+    await commitDirectory(temporary, targetDir);
   } catch (error) {
     await rm(temporary, { recursive: true, force: true });
+    await rm(targetDir, { recursive: true, force: true });
     throw error;
   }
   return record.book;
 }
+
 const STOPWORDS = new Set([
   "the", "and", "for", "that", "this", "with", "from", "are", "was", "were",
   "have", "has", "had", "not", "but", "what", "which", "who", "when", "where",
@@ -91,6 +291,8 @@ export function selectPassages(pages: SourcePassage[], query: string): SourcePas
   if (activeTerms.length > 0 && (scored[0]?.score ?? 0) === 0) {
     return [];
   }
-  return scored.filter((item) => item.score > 0 || activeTerms.length === 0).slice(0, 5).map((item) => item.chunk);
+  return scored
+    .filter((item) => item.score > 0 || activeTerms.length === 0)
+    .slice(0, 5)
+    .map((item) => item.chunk);
 }
-

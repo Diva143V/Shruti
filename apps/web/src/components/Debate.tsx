@@ -76,6 +76,7 @@ export function Debate({
   health,
   onSelect,
   onEnd,
+  onDeleteBook,
   onSaveJournal,
 }: {
   book: Book;
@@ -83,6 +84,7 @@ export function Debate({
   health?: HealthResponse;
   onSelect: (book: Book) => void;
   onEnd: () => void;
+  onDeleteBook: (book: Book) => Promise<void>;
   onSaveJournal: (payload: {
     book: Book;
     messages: Message[];
@@ -107,7 +109,13 @@ export function Debate({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const recapInputRef = useRef<HTMLTextAreaElement>(null);
 
-  const starterPrompts = useMemo(() => getStarterPrompts(book), [book]);
+  const starterPrompts = useMemo(
+    () =>
+      book.starterPrompts && book.starterPrompts.length === 3
+        ? book.starterPrompts
+        : getStarterPrompts(book),
+    [book]
+  );
   const userTurnCount = Math.ceil(messages.length / 2);
   const isComplete = messages.length >= MAX_MESSAGES;
   const remainingChars = 4000 - draft.length;
@@ -411,6 +419,9 @@ export function Debate({
                     : book.source === "upload"
                       ? "Idea on the table"
                       : "Core thesis"}
+                  {book.templateSource === "auto" && (
+                    <span className="template-source-pill">Drafted from your PDF</span>
+                  )}
                 </span>
                 <div className="thesis-header-actions">
                   <button
@@ -823,6 +834,7 @@ export function Debate({
           books={books}
           inDebate
           onClose={() => setContext(false)}
+          onDelete={book.source === "upload" ? onDeleteBook : undefined}
           onStart={(nextBook) => {
             setContext(false);
             if (nextBook.id !== book.id) onSelect(nextBook);

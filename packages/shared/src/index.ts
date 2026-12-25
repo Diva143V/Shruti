@@ -3,6 +3,8 @@ export interface BookConnection {
   theme: string;
 }
 
+export type TemplateSource = "curated" | "auto" | "default";
+
 export interface Book {
   id: string;
   title: string;
@@ -12,9 +14,12 @@ export interface Book {
   genre: string;
   source: "sample" | "upload";
   coverIndex?: number;
+  coverUrl?: string;
   pageCount?: number;
   createdAt?: string;
   connections?: BookConnection[];
+  starterPrompts?: string[];
+  templateSource?: TemplateSource;
 }
 
 export interface Message {

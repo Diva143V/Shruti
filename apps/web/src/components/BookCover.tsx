@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { BookOpen } from "lucide-react";
 import type { Book } from "@book-tale/shared";
 
@@ -10,10 +11,18 @@ const CLOTH_PALETTES = [
   "cloth-teal",
 ] as const;
 
-function getClothPalette(id: string) {
+function getClothPalette(book: Book) {
+  const genre = book.genre.toLowerCase();
+  if (/philosoph|ethic|stoic|logic/.test(genre)) return "cloth-forest";
+  if (/novel|fiction|literature|romance|drama/.test(genre)) return "cloth-burgundy";
+  if (/science|tech|math|engineering|physics|computer/.test(genre)) return "cloth-slate";
+  if (/essay|memoir|biography|autobiography|diary|letter/.test(genre)) return "cloth-ochre";
+  if (/history|politic|law|sociolog|civic/.test(genre)) return "cloth-plum";
+  if (/business|econom|psycholog|self|health|finance/.test(genre)) return "cloth-teal";
+
   let hash = 0;
-  for (let i = 0; i < id.length; i += 1) {
-    hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
+  for (let i = 0; i < book.id.length; i += 1) {
+    hash = (hash * 31 + book.id.charCodeAt(i)) >>> 0;
   }
   return CLOTH_PALETTES[hash % CLOTH_PALETTES.length];
 }
@@ -25,8 +34,24 @@ export function BookCover({
   book: Book;
   compact?: boolean;
 }) {
+  const [imageFailed, setImageFailed] = useState(false);
+
   if (book.coverIndex === undefined) {
-    const palette = getClothPalette(book.id);
+    if (book.coverUrl && !imageFailed) {
+      return (
+        <div className="book-cover uploaded-cover-img-wrap">
+          <img
+            className="uploaded-cover-img"
+            src={book.coverUrl}
+            alt={`${book.title} cover`}
+            loading="lazy"
+            onError={() => setImageFailed(true)}
+          />
+        </div>
+      );
+    }
+
+    const palette = getClothPalette(book);
     return (
       <div
         className={`book-cover uploaded-cover ${palette}${compact ? " compact" : ""}`}

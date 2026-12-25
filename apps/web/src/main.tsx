@@ -57,6 +57,17 @@ function App() {
     window.scrollTo({ top: 0 });
   }
 
+  async function handleDeleteBook(target: Book) {
+    await request<{ deleted: true; id: string }>(`/api/books/${target.id}`, {
+      method: "DELETE",
+    });
+    setBooks((previous) => previous.filter((item) => item.id !== target.id));
+    if (lastBook === target.id) setLastBook("");
+    if (route === "#/debate/" + target.id) {
+      location.hash = "/library";
+    }
+  }
+
   function handleSaveJournal(payload: {
     book: Book;
     messages: Message[];
@@ -172,6 +183,7 @@ function App() {
               books={books}
               health={health}
               onSelect={start}
+              onDeleteBook={handleDeleteBook}
               onEnd={() => {
                 location.hash = "/library";
               }}
@@ -210,6 +222,7 @@ function App() {
           <Library
             books={books}
             onUploaded={(uploaded) => setBooks((previous) => [uploaded, ...previous])}
+            onDeleted={handleDeleteBook}
             onStart={start}
           />
         )}
