@@ -332,3 +332,101 @@ export interface SarvamKeyStatus {
   source: "session" | "env" | "none";
   masked?: string;
 }
+
+export type TranslateModel = "mayura:v1" | "sarvam-translate:v1";
+
+export type TranslateMode =
+  | "formal"
+  | "modern-colloquial"
+  | "classic-colloquial"
+  | "code-mixed";
+
+export interface BookPagesResponse {
+  bookId: string;
+  pageCount: number;
+  page: number;
+  pages: SourcePassage[];
+}
+
+export interface TranslateRequest {
+  text: string;
+  targetLanguageCode: VoiceLanguageCode;
+  sourceLanguageCode?: VoiceLanguageCode | "auto";
+  model?: TranslateModel;
+  mode?: TranslateMode;
+  customPrompt?: string;
+}
+
+export interface TranslateResponse {
+  translatedText: string;
+  strategy: "translate" | "prompt";
+  model: string;
+  mode: TranslateMode;
+  targetLanguageCode: VoiceLanguageCode;
+  cached: boolean;
+  truncated?: boolean;
+}
+
+export interface DebatePassageSeed {
+  bookId: string;
+  label: string;
+  text: string;
+  source: "original" | "translated";
+}
+
+export function chunkText(text: string, maxChars: number): string[] {
+  const normalized = text.replace(/\r\n/g, "\n").trim();
+  if (!normalized) return [];
+  if (normalized.length <= maxChars) return [normalized];
+
+  const blocks = normalized.split(/\n{2,}/);
+  const chunks: string[] = [];
+  let current = "";
+
+  const pushPiece = (piece: string) => {
+    const clean = piece.trim();
+    if (!clean) return;
+    if (clean.length > maxChars) {
+      if (current) {
+        chunks.push(current);
+        current = "";
+      }
+      const sentences = clean.split(/(?<=[.!?।॥])\s+/);
+      let sentenceBuf = "";
+      for (const sentence of sentences) {
+        if (!sentence) continue;
+        if (sentence.length > maxChars) {
+          if (sentenceBuf) {
+            chunks.push(sentenceBuf);
+            sentenceBuf = "";
+          }
+          for (let i = 0; i < sentence.length; i += maxChars) {
+            chunks.push(sentence.slice(i, i + maxChars).trim());
+          }
+          continue;
+        }
+        const next = sentenceBuf ? `${sentenceBuf} ${sentence}` : sentence;
+        if (next.length > maxChars) {
+          chunks.push(sentenceBuf);
+          sentenceBuf = sentence;
+        } else {
+          sentenceBuf = next;
+        }
+      }
+      if (sentenceBuf) chunks.push(sentenceBuf);
+      return;
+    }
+
+    const candidate = current ? `${current}\n\n${clean}` : clean;
+    if (candidate.length > maxChars) {
+      chunks.push(current);
+      current = clean;
+    } else {
+      current = candidate;
+    }
+  };
+
+  for (const block of blocks) pushPiece(block);
+  if (current) chunks.push(current);
+  return chunks;
+}

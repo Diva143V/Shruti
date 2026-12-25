@@ -1,4 +1,6 @@
 import type {
+  BookPagesResponse,
+  DebatePassageSeed,
   DigestRequest,
   DigestResponse,
   GroupMemoryItem,
@@ -10,6 +12,8 @@ import type {
   RecapRequest,
   RecapResponse,
   SarvamKeyStatus,
+  TranslateRequest,
+  TranslateResponse,
   VoiceOptionsResponse,
   VoiceSettings,
 } from "@book-tale/shared";
@@ -45,6 +49,51 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 const GROUP_CODE_KEY = "book-tale.group-code.v1";
 const USE_MEMORY_KEY = "book-tale.use-memory.v1";
 const VOICE_SETTINGS_KEY = "book-tale.voice-settings.v1";
+const DEBATE_PASSAGE_SEED_KEY = "book-tale.debate-passage-seed.v1";
+
+export function writeDebatePassageSeed(seed: DebatePassageSeed): void {
+  try {
+    const cleanText = seed.text.trim().slice(0, 2000);
+    if (!cleanText) return;
+    window.sessionStorage.setItem(
+      DEBATE_PASSAGE_SEED_KEY,
+      JSON.stringify({
+        bookId: seed.bookId,
+        label: seed.label.slice(0, 120),
+        text: cleanText,
+        source: seed.source,
+      })
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function consumeDebatePassageSeed(bookId: string): DebatePassageSeed | null {
+  try {
+    const raw = window.sessionStorage.getItem(DEBATE_PASSAGE_SEED_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<DebatePassageSeed>;
+    if (parsed.bookId !== bookId) return null;
+    window.sessionStorage.removeItem(DEBATE_PASSAGE_SEED_KEY);
+    if (
+      typeof parsed.text !== "string" ||
+      !parsed.text.trim() ||
+      typeof parsed.label !== "string" ||
+      (parsed.source !== "original" && parsed.source !== "translated")
+    ) {
+      return null;
+    }
+    return {
+      bookId,
+      label: parsed.label.slice(0, 120),
+      text: parsed.text.trim().slice(0, 2000),
+      source: parsed.source,
+    };
+  } catch {
+    return null;
+  }
+}
 
 export const FALLBACK_VOICE_SETTINGS: VoiceSettings = {
   ttsModel: "bulbul:v4-flash",
@@ -162,6 +211,34 @@ export function speakMessage(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text, voice }),
+    signal,
+  });
+}
+
+export function getBookPages(
+  bookId: string,
+  page = 1,
+  limit = 1,
+  signal?: AbortSignal
+) {
+  const qs = new URLSearchParams({
+    page: String(page),
+    limit: String(limit),
+  });
+  return request<BookPagesResponse>(
+    `/api/books/${encodeURIComponent(bookId)}/pages?${qs.toString()}`,
+    { signal }
+  );
+}
+
+export function postTranslate(
+  payload: TranslateRequest,
+  signal?: AbortSignal
+) {
+  return request<TranslateResponse>("/api/translate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
     signal,
   });
 }

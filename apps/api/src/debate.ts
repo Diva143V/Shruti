@@ -410,9 +410,11 @@ export async function callChatModel(
     }),
   });
   if (!response.ok) {
-    throw new Error(
+    const error = new Error(
       `Sarvam request failed (${response.status}). Check your account quota and API configuration.`
-    );
+    ) as Error & { status?: number };
+    error.status = response.status;
+    throw error;
   }
   const data = (await response.json()) as {
     choices?: { message?: { content?: string } }[];
