@@ -15,6 +15,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test apps/api/src/grounding.test.ts apps/api/src/uploadTemplate.test.ts apps/api/src/debate.test.ts apps/api/src/uploads.test.ts apps/api/src/memory.test.ts apps/api/src/memory.regression.test.ts apps/api/src/memoryWorkflow.test.ts apps/api/src/memoryRoutes.test.ts apps/api/src/voiceGateway.test.ts apps/api/src/voiceCatalog.test.ts apps/api/src/visvarupa.test.ts apps/api/src/translate.test.ts",
     "eval": "tsx eval/eval-debate.ts",
+    "db:seed": "node --import tsx apps/api/src/seed.ts",
     "build": "npm run typecheck && npm run build -w @book-tale/web",
     "start": "npm run start -w @book-tale/api"
   },

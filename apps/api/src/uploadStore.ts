@@ -6,6 +6,11 @@ function hashOwner(owner: string): string {
   return createHash("sha256").update(owner.trim()).digest("hex");
 }
 
+function stripNullBytesJson(value: unknown): string {
+  // Postgres jsonb strictly rejects \u0000 escape sequences produced by some PDF extractors.
+  return JSON.stringify(value).replaceAll("\\u0000", "");
+}
+
 export interface StoredUploadRecord {
   book: Book;
   pages: SourcePassage[];
@@ -112,8 +117,8 @@ export async function createPostgresUploadStore(pool: pg.Pool): Promise<UploadSt
           ownerHash,
           record.book.id,
           record.book.createdAt || new Date().toISOString(),
-          JSON.stringify(record.book),
-          JSON.stringify(record.pages),
+          stripNullBytesJson(record.book),
+          stripNullBytesJson(record.pages),
           cover?.mime ?? null,
           cover ? Buffer.from(cover.data) : null,
         ]
