@@ -5,10 +5,14 @@ import { BOOK_AUDIO_PROFILES, inferAudioProfileForUpload } from "./bookAudioProf
 import { applyProEmotionTags } from "./emotionTags.js";
 import { DEFAULT_VOICE_SETTINGS, VOICE_OPTIONS, voiceSettingsSchema } from "./voiceCatalog.js";
 
-test("all 33 catalog books have verified speakers and valid tuning ranges", () => {
+test("all 33 catalog books have distinct Flash personas and valid tuning ranges", () => {
   const v4Flash = VOICE_OPTIONS.models.find((m) => m.id === "bulbul:v4-flash");
   assert.ok(v4Flash);
   const validSpeakers = new Set(v4Flash.speakers.map((s) => s.id));
+  const proSpeakers = new Set(
+    VOICE_OPTIONS.models.find(model => model.id === "bulbul:v4-pro")?.speakers.map(speaker => speaker.id)
+  );
+  const usedSpeakers = new Set<string>();
 
   assert.equal(books.length, 33);
   for (const book of books) {
@@ -18,6 +22,9 @@ test("all 33 catalog books have verified speakers and valid tuning ranges", () =
       validSpeakers.has(profile.speaker),
       `Unknown speaker "${profile.speaker}" on ${book.id}`
     );
+    assert.ok(!usedSpeakers.has(profile.speaker), `Repeated narrator on ${book.id}: ${profile.speaker}`);
+    usedSpeakers.add(profile.speaker);
+    assert.ok(proSpeakers.has(profile.proSpeaker ?? profile.speaker), `Unknown Pro narrator on ${book.id}`);
     const parsed = voiceSettingsSchema.safeParse({
       ...DEFAULT_VOICE_SETTINGS,
       speaker: profile.speaker,

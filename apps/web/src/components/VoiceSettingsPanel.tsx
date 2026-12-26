@@ -29,7 +29,7 @@ import {
 const FALLBACK_MODELS = [
   {
     id: "bulbul:v4-flash" as const,
-    label: "Bulbul v4 Flash (120+ personas)",
+    label: "Bulbul v4 Flash",
     defaultSpeaker: "sanchita_en_companion",
     supportsCustomSpeaker: true,
     supportsTemperature: true,
@@ -81,6 +81,8 @@ export function VoiceSettingsPanel({
   bookMoodLabel,
   usingBookVoice = true,
   onResetBookVoice,
+  bookId,
+  showLanguage = true,
 }: {
   idPrefix: string;
   activeMode: "demo" | "live";
@@ -96,6 +98,8 @@ export function VoiceSettingsPanel({
   bookMoodLabel?: string;
   usingBookVoice?: boolean;
   onResetBookVoice?: () => void;
+  bookId?: string;
+  showLanguage?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [fineTuneOpen, setFineTuneOpen] = useState(false);
@@ -155,7 +159,7 @@ export function VoiceSettingsPanel({
       setCustomSpeakerMode(true);
       setCustomSpeakerDraft(voiceSettings.speaker);
     }
-  }, [voiceOptions, voiceSettings.ttsModel]);
+  }, [voiceOptions, voiceSettings.ttsModel, voiceSettings.speaker]);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -175,8 +179,9 @@ export function VoiceSettingsPanel({
   }, []);
 
   const update = (patch: Partial<VoiceSettings>) => {
+    if (previewBusy || previewPlaying) stopPreview();
     const next = { ...voiceSettings, ...patch };
-    writeStoredVoiceSettings(next);
+    writeStoredVoiceSettings(next, bookId);
     onChange(next);
   };
 
@@ -341,6 +346,9 @@ export function VoiceSettingsPanel({
                 update({ speaker: event.target.value });
               }}
             >
+              {!customSpeakerMode && !activeModel.speakers.some(speaker => speaker.id === voiceSettings.speaker) && (
+                <option value={voiceSettings.speaker}>{voiceSettings.speaker}</option>
+              )}
               {activeModel.speakers.map((speaker) => (
                 <option key={speaker.id} value={speaker.id}>
                   {speaker.label}
@@ -394,7 +402,7 @@ export function VoiceSettingsPanel({
             )}
           </div>
 
-          <div className="group-code-field voice-select-field">
+          {showLanguage && <div className="group-code-field voice-select-field">
             <label htmlFor={`${idPrefix}-voice-language`}>{languageLabel}</label>
             <select
               id={`${idPrefix}-voice-language`}
@@ -409,7 +417,7 @@ export function VoiceSettingsPanel({
                 </option>
               ))}
             </select>
-          </div>
+          </div>}
 
           <button
             type="button"
@@ -478,9 +486,11 @@ export function VoiceSettingsPanel({
             </div>
           )}
 
-          <button type="button" className="voice-reset-btn" onClick={handleReset}>
-            <RotateCcw size={12} /> Reset defaults
-          </button>
+          {!bookId && (
+            <button type="button" className="voice-reset-btn" onClick={handleReset}>
+              <RotateCcw size={12} /> Reset defaults
+            </button>
+          )}
 
           <form
             className="group-code-field sarvam-key-section"

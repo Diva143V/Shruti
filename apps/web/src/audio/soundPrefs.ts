@@ -5,7 +5,7 @@ import type {
   VoiceLanguageCode,
   VoiceSettings,
 } from "@book-tale/shared";
-import { FALLBACK_VOICE_SETTINGS } from "../api";
+import { FALLBACK_VOICE_SETTINGS, readStoredVoiceSettings } from "../api";
 
 export interface SoundPrefs {
   ambienceEnabled: boolean;
@@ -31,7 +31,7 @@ export const AMBIENT_LABELS: Record<AmbientBedId, string> = {
   "forest-breeze": "Forest breeze",
   "ocean-waves": "Ocean waves",
   "hearth-fire": "Warm hearth",
-  "tanpura-temple": "Temple tanpura",
+  "tanpura-temple": "Quiet courtyard",
   "spacecraft-hum": "Spacecraft hum",
 };
 
@@ -95,7 +95,7 @@ export function buildBookSignatureVoice(
     return { ...FALLBACK_VOICE_SETTINGS, languageCode, ttsModel };
   }
   const regional = languageCode !== "en-IN" ? profile.regionalSpeakers?.[languageCode] : undefined;
-  let speaker = regional ?? profile.speaker;
+  let speaker = regional ?? (ttsModel === "bulbul:v4-pro" ? profile.proSpeaker : undefined) ?? profile.speaker;
   if (ttsModel === "bulbul:v4-pro" && speaker === "sanchita_en_companion") {
     speaker = "aparna_en_companion";
   }
@@ -119,6 +119,12 @@ export function isUsingBookSignatureVoice(book: Book, current: VoiceSettings): b
   return (
     current.speaker === sig.speaker &&
     Math.abs(current.pace - sig.pace) < 0.01 &&
-    Math.abs(current.pitch - sig.pitch) < 0.01
+    Math.abs(current.pitch - sig.pitch) < 0.01 &&
+    Math.abs(current.loudness - sig.loudness) < 0.01 &&
+    Math.abs(current.temperature - sig.temperature) < 0.01
   );
+}
+
+export function readBookVoice(book: Book): VoiceSettings {
+  return readStoredVoiceSettings(book.id, buildBookSignatureVoice(book));
 }

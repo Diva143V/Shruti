@@ -92,6 +92,10 @@ export function SoundMixer({
             )}
           </div>
 
+          {usingBookVoice && profile?.narratorLabel && (
+            <small>Narrator · {profile.narratorLabel}</small>
+          )}
+
           <label className="sound-mixer-row">
             <input
               type="checkbox"
@@ -131,6 +135,16 @@ export function SoundMixer({
           </label>
 
           <div className="sound-mixer-actions">
+            {bed !== "none" && (
+              <button
+                type="button"
+                className="reader-link-btn"
+                disabled={!prefs.ambienceEnabled}
+                onClick={() => audioEngine.startAmbience(bed)}
+              >
+                Play ambience
+              </button>
+            )}
             <button
               type="button"
               className="reader-link-btn"

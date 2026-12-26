@@ -11,30 +11,36 @@ import {
   Square,
   Volume2,
 } from "lucide-react";
-import { chunkText, type Book, type SourcePassage } from "@book-tale/shared";
+import { chunkText, type Book, type SourcePassage, type VoiceOptionsResponse, type VoiceSettings } from "@book-tale/shared";
 import {
   getBookPages,
+  clearStoredBookVoiceSettings,
   getReadingProgress,
+  getVoiceOptions,
   readLocalProgress,
-  readStoredVoiceSettings,
   saveReadingProgress,
   speakMessage,
   updateBookStructure,
   writeLocalProgress,
-  writeStoredVoiceSettings,
 } from "../api";
 import { audioEngine } from "../audio/audioEngine";
 import {
   buildBookSignatureVoice,
   isUsingBookSignatureVoice,
+  readBookVoice,
   readSoundPrefs,
 } from "../audio/soundPrefs";
 import { getBookStory, type StoryPage } from "../bookStories";
 import { PdfPageCanvas } from "./PdfPageCanvas";
 import { SoundMixer } from "./SoundMixer";
+import { VoiceSettingsPanel } from "./VoiceSettingsPanel";
 import "./BookReader.css";
 
-function playChunk(chunk: string, signal: AbortSignal): Promise<void> {
+function playChunk(
+  chunk: string,
+  signal: AbortSignal,
+  onStart: (durationMs?: number) => void
+): Promise<void> {
   signal.throwIfAborted();
   const binary = window.atob(chunk);
   const bytes = new Uint8Array(binary.length);
@@ -42,8 +48,13 @@ function playChunk(chunk: string, signal: AbortSignal): Promise<void> {
   const url = URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" }));
   const audio = new Audio(url);
   return new Promise((resolve, reject) => {
+    function started() {
+      audio.removeEventListener("playing", started);
+      onStart(Number.isFinite(audio.duration) ? audio.duration * 1_000 : undefined);
+    }
     function finish(error?: unknown) {
       signal.removeEventListener("abort", stop);
+      audio.removeEventListener("playing", started);
       audio.onended = audio.onerror = null;
       URL.revokeObjectURL(url);
       if (error) reject(error);
@@ -54,13 +65,19 @@ function playChunk(chunk: string, signal: AbortSignal): Promise<void> {
       finish();
     }
     signal.addEventListener("abort", stop, { once: true });
+    audio.addEventListener("playing", started);
     audio.onended = () => finish();
     audio.onerror = () => finish(new Error("Unable to play audio."));
     void audio.play().catch(finish);
   });
 }
 
-function speakInBrowser(text: string, signal: AbortSignal): Promise<void> {
+function speakInBrowser(
+  text: string,
+  signal: AbortSignal,
+  voice: VoiceSettings,
+  onStart: (durationMs?: number) => void
+): Promise<void> {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) {
@@ -68,11 +85,13 @@ function speakInBrowser(text: string, signal: AbortSignal): Promise<void> {
       return;
     }
     const speech = new SpeechSynthesisUtterance(text);
-    speech.lang = "en";
-    speech.rate = 0.92;
+    speech.lang = voice.languageCode;
+    speech.rate = voice.pace;
+    speech.pitch = 1 + voice.pitch;
+    speech.onstart = () => onStart();
     function finish(error?: unknown) {
       signal.removeEventListener("abort", stop);
-      speech.onend = speech.onerror = null;
+      speech.onstart = speech.onend = speech.onerror = null;
       if (error) reject(error);
       else resolve();
     }
@@ -85,6 +104,14 @@ function speakInBrowser(text: string, signal: AbortSignal): Promise<void> {
     speech.onerror = () => finish(new Error("Unable to play browser narration."));
     window.speechSynthesis.speak(speech);
   });
+}
+
+function startPageSound(text: string, book: Book, pace: number) {
+  return (durationMs?: number) => {
+    const words = text.trim().split(/\s+/).length;
+    const estimate = (words * 60_000) / (145 * pace);
+    audioEngine.schedulePageCues(text, book.audioProfile?.sfxPalette, durationMs ?? estimate);
+  };
 }
 
 function UploadedPdfReader({
@@ -308,19 +335,14 @@ function UploadedPdfReader({
         audioEngine.startAmbience(book.audioProfile.ambience);
       }
       audioEngine.setDucking(true);
-      audioEngine.schedulePageCues(text, book.audioProfile?.sfxPalette, Math.max(8_000, text.length * 55));
-
-      const stored = readStoredVoiceSettings();
-      const voice = live
-        ? book.audioProfile && stored.speaker === "sanchita_en_companion"
-          ? buildBookSignatureVoice(book, stored.languageCode, stored.ttsModel)
-          : stored
-        : undefined;
+      const voice = readBookVoice(book);
       const parts = chunkText(text, 1800);
       for (const part of parts) {
         signal.throwIfAborted();
+        audioEngine.clearScheduledCues();
+        const startSound = startPageSound(part, book, voice.pace);
         let chunks: string[] = [];
-        if (voice) {
+        if (live) {
           setAudioState("loading");
           try {
             ({ chunks } = await speakMessage(part, voice, signal, book.audioProfile?.mood));
@@ -335,12 +357,14 @@ function UploadedPdfReader({
         setAudioState("playing");
         if (chunks.length) {
           setFallbackNotice("");
-          for (const chunk of chunks) {
-            await playChunk(chunk, signal);
+          for (const [i, chunk] of chunks.entries()) {
+            await playChunk(chunk, signal, duration => {
+              if (i === 0) startSound(chunks.length === 1 ? duration : undefined);
+            });
             signal.throwIfAborted();
           }
         } else {
-          if (!voice) {
+          if (!live) {
             setFallbackNotice(
               "Using browser narration (enable live mode with a Sarvam key for Sarvam voices)."
             );
@@ -350,7 +374,7 @@ function UploadedPdfReader({
                 prev || "Sarvam voice returned empty audio — using browser narration instead."
             );
           }
-          await speakInBrowser(part, signal);
+          await speakInBrowser(part, signal, voice, startSound);
           signal.throwIfAborted();
         }
       }
@@ -449,17 +473,9 @@ function UploadedPdfReader({
         >
           <SoundMixer
             book={book}
-            usingBookVoice={(() => {
-              const stored = readStoredVoiceSettings();
-              const effective =
-                book.audioProfile && stored.speaker === "sanchita_en_companion"
-                  ? buildBookSignatureVoice(book, stored.languageCode, stored.ttsModel)
-                  : stored;
-              return isUsingBookSignatureVoice(book, effective);
-            })()}
+            usingBookVoice={isUsingBookSignatureVoice(book, readBookVoice(book))}
             onResetBookVoice={() => {
-              const stored = readStoredVoiceSettings();
-              writeStoredVoiceSettings({ ...stored, speaker: "sanchita_en_companion" });
+              clearStoredBookVoiceSettings(book.id);
               setVoiceRev((v) => v + 1);
             }}
           />
@@ -710,7 +726,27 @@ function CuratedStoryReader({
   const [audioState, setAudioState] = useState<"idle" | "loading" | "playing">("idle");
   const [audioError, setAudioError] = useState("");
   const [fallbackNotice, setFallbackNotice] = useState("");
-  const [, setVoiceRev] = useState(0);
+  const [savedVoice, setSavedVoice] = useState(() => readBookVoice(book));
+  const [voiceOptions, setVoiceOptions] = useState<VoiceOptionsResponse | null>(null);
+  const stopPreviewRef = useRef<(() => void) | null>(null);
+  // The original companion text is English. Translations use their own language settings.
+  const voice: VoiceSettings = { ...savedVoice, languageCode: "en-IN" };
+  const usingBookVoice = voice.ttsModel === "bulbul:v4-flash" && isUsingBookSignatureVoice(book, voice);
+  const voiceLabel = voiceOptions?.models.find(model => model.id === voice.ttsModel)?.speakers
+    .find(speaker => speaker.id === voice.speaker)?.label ?? voice.speaker;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void getVoiceOptions(controller.signal).then(setVoiceOptions).catch(() => {});
+    return () => controller.abort();
+  }, []);
+
+  function resetVoice() {
+    stopPreviewRef.current?.();
+    if (narration.current) stopNarration();
+    clearStoredBookVoiceSettings(book.id);
+    setSavedVoice(buildBookSignatureVoice(book));
+  }
   const narration = useRef<AbortController | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -759,6 +795,7 @@ function CuratedStoryReader({
       stopNarration();
       return;
     }
+    stopPreviewRef.current?.();
     const controller = new AbortController();
     narration.current = controller;
     const { signal } = controller;
@@ -771,24 +808,14 @@ function CuratedStoryReader({
         audioEngine.startAmbience(book.audioProfile.ambience);
       }
       audioEngine.setDucking(true);
-      const stored = readStoredVoiceSettings();
-      const voice = live
-        ? book.audioProfile && stored.speaker === "sanchita_en_companion"
-          ? buildBookSignatureVoice(book, stored.languageCode, stored.ttsModel)
-          : stored
-        : undefined;
       for (let current = index; current < story.length; current++) {
         const reading = story[current];
         const isCurrentLast = current === story.length - 1;
         const text = `${reading.title}. ${reading.text}`;
         audioEngine.clearScheduledCues();
-        audioEngine.schedulePageCues(
-          text,
-          book.audioProfile?.sfxPalette,
-          Math.max(8_000, text.length * 55)
-        );
+        const startSound = startPageSound(reading.text, book, voice.pace);
         let chunks: string[] = [];
-        if (voice) {
+        if (live) {
           setAudioState("loading");
           try {
             ({ chunks } = await speakMessage(text, voice, signal, book.audioProfile?.mood));
@@ -803,12 +830,14 @@ function CuratedStoryReader({
         setAudioState("playing");
         if (chunks.length) {
           setFallbackNotice("");
-          for (const chunk of chunks) {
-            await playChunk(chunk, signal);
+          for (const [i, chunk] of chunks.entries()) {
+            await playChunk(chunk, signal, duration => {
+              if (i === 0) startSound(chunks.length === 1 ? duration : undefined);
+            });
             signal.throwIfAborted();
           }
         } else {
-          if (!voice) {
+          if (!live) {
             setFallbackNotice(
               "Using browser narration (enable live mode with a Sarvam key for Sarvam voices)."
             );
@@ -818,16 +847,13 @@ function CuratedStoryReader({
                 prev || "Sarvam voice returned empty audio — using browser narration instead."
             );
           }
-          await speakInBrowser(text, signal);
+          await speakInBrowser(text, signal, voice, startSound);
           signal.throwIfAborted();
         }
         if (current + 1 < story.length) {
           audioEngine.playSfx("page-flip");
           setTurn({ page: reading, isLast: isCurrentLast, direction: "next" });
           setIndex(current + 1);
-          if (current + 1 === story.length - 1) {
-            audioEngine.playSfx("chime-complete");
-          }
         } else {
           audioEngine.playSfx("chime-complete");
         }
@@ -851,7 +877,10 @@ function CuratedStoryReader({
     <main
       className="story-reader"
       onKeyDown={(event) => {
-        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        if (
+          event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+          (event.target instanceof HTMLElement && event.target.closest("input, textarea, select"))
+        ) return;
         if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
           event.preventDefault();
           changePage(event.key === "ArrowRight" ? 1 : -1);
@@ -876,23 +905,29 @@ function CuratedStoryReader({
           <div className="story-sound-bar">
             <SoundMixer
               book={book}
-              usingBookVoice={(() => {
-                const stored = readStoredVoiceSettings();
-                const effective =
-                  book.audioProfile && stored.speaker === "sanchita_en_companion"
-                    ? buildBookSignatureVoice(book, stored.languageCode, stored.ttsModel)
-                    : stored;
-                return isUsingBookSignatureVoice(book, effective);
-              })()}
-              onResetBookVoice={() => {
-                const stored = readStoredVoiceSettings();
-                writeStoredVoiceSettings({
-                  ...stored,
-                  speaker: "sanchita_en_companion",
-                });
-                setVoiceRev((v) => v + 1);
-              }}
+              usingBookVoice={usingBookVoice}
             />
+            <div className="story-narrator">
+              <p>{live
+                ? `Sarvam · ${(usingBookVoice && book.audioProfile?.narratorLabel) || voiceLabel}`
+                : "Browser narration · Sarvam live mode is off"}</p>
+              <VoiceSettingsPanel
+                bookId={book.id}
+                idPrefix="story-narrator"
+                activeMode={live ? "live" : "demo"}
+                voiceOptions={voiceOptions}
+                voiceSettings={voice}
+                onChange={next => {
+                  if (narration.current) stopNarration();
+                  setSavedVoice(next);
+                }}
+                showLanguage={false}
+                previewDisabled={!live || audioState !== "idle"}
+                stopPreviewRef={stopPreviewRef}
+                usingBookVoice={usingBookVoice}
+                onResetBookVoice={resetVoice}
+              />
+            </div>
           </div>
           <div className="story-book">
             <article className="story-sheet" aria-live="polite" aria-atomic="true">

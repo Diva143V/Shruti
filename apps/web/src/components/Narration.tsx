@@ -31,16 +31,16 @@ import {
   getVoiceOptions,
   postTranslate,
   readLocalProgress,
-  readStoredVoiceSettings,
+  clearStoredBookVoiceSettings,
   saveReadingProgress,
   writeDebatePassageSeed,
   writeLocalProgress,
-  writeStoredVoiceSettings,
 } from "../api";
 import { audioEngine } from "../audio/audioEngine";
 import {
   buildBookSignatureVoice,
   isUsingBookSignatureVoice,
+  readBookVoice,
   MOOD_LABELS,
   readSoundPrefs,
 } from "../audio/soundPrefs";
@@ -175,7 +175,7 @@ export function Narration({
   const isExcerptOnly = !isUpload && !isCuratedCard;
 
   // Read stored voice settings once on mount.
-  const [voiceSettings, setVoiceSettings] = useState<VoiceSettings>(() => readStoredVoiceSettings());
+  const [voiceSettings, setVoiceSettings] = useState<VoiceSettings>(() => readBookVoice(book));
   const [voiceOptions, setVoiceOptions] = useState<VoiceOptionsResponse | null>(null);
 
   // Reader paging: resume saved progress (or detected story start) when available.
@@ -231,21 +231,13 @@ export function Narration({
   const isSarvamTranslateLocked = translateModel === "sarvam-translate:v1" && !customPrompt.trim();
   const passageReady = Boolean((viewMode === "translated" ? translated?.translatedText : originalText)?.trim()) && !pageLoading && !translateBusy;
   const isNarrating = speech.activeKey !== null || speech.busyKey !== null;
-  const usingDefaultVoiceSlot = voiceSettings.speaker === "sanchita_en_companion";
-  const effectiveVoiceSettings = useMemo(
-    () =>
-      book.audioProfile && usingDefaultVoiceSlot
-        ? buildBookSignatureVoice(book, voiceSettings.languageCode, voiceSettings.ttsModel)
-        : voiceSettings,
-    [book, usingDefaultVoiceSlot, voiceSettings]
-  );
-  const usingBookVoice = isUsingBookSignatureVoice(book, effectiveVoiceSettings);
+  const usingBookVoice = voiceSettings.ttsModel === "bulbul:v4-flash" && isUsingBookSignatureVoice(book, voiceSettings);
   const bookMoodLabel = book.audioProfile ? MOOD_LABELS[book.audioProfile.mood] : undefined;
 
   const handleResetBookVoice = () => {
-    const next: VoiceSettings = { ...voiceSettings, speaker: "sanchita_en_companion" };
-    writeStoredVoiceSettings(next);
-    setVoiceSettings(next);
+    stopPreviewRef.current?.();
+    clearStoredBookVoiceSettings(book.id);
+    setVoiceSettings(buildBookSignatureVoice(book));
   };
 
   const passageLabel = isUpload
@@ -395,23 +387,26 @@ export function Narration({
       if (prefs.ambienceEnabled && book.audioProfile?.ambience) {
         audioEngine.startAmbience(book.audioProfile.ambience);
       }
-      audioEngine.schedulePageCues(
-        text,
-        book.audioProfile?.sfxPalette,
-        Math.max(8_000, text.length * 55)
-      );
     } else {
       audioEngine.clearScheduledCues();
     }
     const baseVoice =
       target === "translated" && translated
-        ? book.audioProfile && usingDefaultVoiceSlot
+        ? book.audioProfile && usingBookVoice
           ? buildBookSignatureVoice(book, translated.targetLanguageCode, voiceSettings.ttsModel)
           : { ...voiceSettings, languageCode: translated.targetLanguageCode }
-        : effectiveVoiceSettings;
+        : voiceSettings;
     await speech.play(target, text, baseVoice, {
       mood: book.audioProfile?.mood,
       onBeforePlay: () => stopPreviewRef.current?.(),
+      onPartStart: (part, duration) => {
+        const words = part.trim().split(/\s+/).length;
+        audioEngine.schedulePageCues(
+          part,
+          book.audioProfile?.sfxPalette,
+          duration ?? (words * 60_000) / (145 * baseVoice.pace)
+        );
+      },
     });
   }
 
@@ -512,11 +507,12 @@ export function Narration({
 
         {speechGatewayLive && (
           <VoiceSettingsPanel
+            bookId={book.id}
             idPrefix="reader"
             onKeyStatusChange={setKeyStatusState}
             activeMode={activeMode}
             voiceOptions={voiceOptions}
-            voiceSettings={effectiveVoiceSettings}
+            voiceSettings={voiceSettings}
             onChange={setVoiceSettings}
             languageLabel="Narration language"
             previewDisabled={isNarrating}

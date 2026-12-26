@@ -1,11 +1,21 @@
 import type { AmbientBedId, SfxCueId } from "@book-tale/shared";
 import { detectActionCues } from "./cueEngine";
 
-/**
- * Optional drop-in real CC0 audio file overrides (e.g. /audio/sfx/thunder.mp3).
- * Leave empty to use zero-cost, offline-safe procedural Web Audio synthesis.
- */
-const SFX_FILE_OVERRIDES: Partial<Record<SfxCueId, string>> = {};
+const AMBIENCE_RECORDINGS: Record<Exclude<AmbientBedId, "none">, string> = {
+  "library-warm": "paper-room",
+  "hearth-fire": "hearth",
+  "rain-monsoon": "rain",
+  "storm-wind": "storm",
+  "forest-breeze": "forest",
+  "ocean-waves": "water",
+  "tanpura-temple": "courtyard",
+  "spacecraft-hum": "machinery",
+};
+
+const RECORDED_CUES = new Set<SfxCueId>([
+  "page-flip", "knock", "rain-swell", "wave-wash", "wind-gust", "fire-crackle",
+  "door-creak", "footsteps", "temple-bell", "conch-swell", "war-drum", "thunder",
+]);
 
 // Tuned for comfortable continuous listening: generous spacing so cues feel atmospheric, never busy.
 const GLOBAL_ACTION_COOLDOWN_MS = 14_000;
@@ -34,11 +44,12 @@ class ImmersiveAudioEngine {
   private lastActionCueAt = 0;
   private lastCueAt = new Map<SfxCueId, number>();
   private scheduledTimers: number[] = [];
+  private cueRevision = 0;
   private ambienceVolume = 0.18;
   private sfxVolume = 0.32;
   private ambienceEnabled = true;
   private sfxEnabled = true;
-  private audioBufferCache = new Map<string, AudioBuffer>();
+  private audioBufferCache = new Map<string, Promise<AudioBuffer>>();
 
   private ensureContext(): AudioContext | null {
     if (typeof window === "undefined") return null;
@@ -259,8 +270,11 @@ class ImmersiveAudioEngine {
     this.activeBedId = bedId;
     const bedGain = ctx.createGain();
     bedGain.gain.setValueAtTime(0.0001, ctx.currentTime);
-    bedGain.gain.exponentialRampToValueAtTime(1, ctx.currentTime + 1.8);
     bedGain.connect(this.ambienceGain);
+    const fadeIn = () => {
+      bedGain.gain.setValueAtTime(0.0001, ctx.currentTime);
+      bedGain.gain.exponentialRampToValueAtTime(1, ctx.currentTime + 1.3);
+    };
 
     let active = true;
     const stopCallbacks: (() => void)[] = [];
@@ -427,100 +441,103 @@ class ImmersiveAudioEngine {
       timers.push(id);
     };
 
-    switch (bedId) {
-      case "rain-monsoon":
-        // Warm distant body + silky rain curtain with two non-harmonic gentle swells.
-        addNoiseLayer("brown", "lowpass", 360, 0.5, 0.55);
-        addNoiseLayer(
-          "pink",
-          "lowpass",
-          2100,
-          0.55,
-          0.52,
-          { freq: 0.07, depth: 260 },
-          { freq: 0.13, depth: 140 }
-        );
-        break;
-      case "storm-wind":
-        // Low soft rumble + organic wind gusts (low Q so it never whistles).
-        addNoiseLayer("brown", "lowpass", 170, 0.6, 0.65);
-        addNoiseLayer(
-          "pink",
-          "bandpass",
-          360,
-          0.95,
-          0.58,
-          { freq: 0.05, depth: 120 },
-          { freq: 0.11, depth: 75 }
-        );
-        break;
-      case "forest-breeze":
-        // Gentle leaf rustle without harsh high-frequency hiss.
-        addNoiseLayer("brown", "lowpass", 240, 0.5, 0.25);
-        addNoiseLayer(
-          "pink",
-          "bandpass",
-          820,
-          0.72,
-          0.42,
-          { freq: 0.06, depth: 180 },
-          { freq: 0.14, depth: 90 }
-        );
-        addNoiseLayer(
-          "pink",
-          "bandpass",
-          1650,
-          0.6,
-          0.11,
-          { freq: 0.09, depth: 280 }
-        );
-        break;
-      case "ocean-waves":
-        // Overlapping non-harmonic ocean swells + gentle distant foam.
-        addNoiseLayer(
-          "brown",
-          "lowpass",
-          380,
-          0.6,
-          0.78,
-          { freq: 0.075, depth: 150 },
-          { freq: 0.115, depth: 85 },
-          { freq: 0.075, depth: 0.18 }
-        );
-        addNoiseLayer(
-          "pink",
-          "bandpass",
-          780,
-          0.5,
-          0.16,
-          { freq: 0.075, depth: 180 },
-          undefined,
-          { freq: 0.075, depth: 0.08 }
-        );
-        break;
-      case "hearth-fire":
-        addNoiseLayer("brown", "lowpass", 220, 0.55, 0.52);
-        addNoiseLayer("pink", "lowpass", 480, 0.5, 0.2, { freq: 0.19, depth: 90 });
-        scheduleHearthPop();
-        break;
-      case "tanpura-temple":
-        // Subtle warm breath bed + periodic gentle tanpura plucks (zero harsh sawtooth buzz).
-        addWarmTone(130.81, "sine", 0.04, 320, -2, 0.08, 0.012);
-        addWarmTone(196.0, "sine", 0.025, 420, 2, 0.06, 0.008);
-        addNoiseLayer("brown", "lowpass", 200, 0.5, 0.18);
-        scheduleTanpuraPluck();
-        break;
-      case "spacecraft-hum":
-        addWarmTone(73.42, "sine", 0.075, 160, 0, 0.05, 0.012);
-        addWarmTone(110.0, "triangle", 0.028, 210, 1.5);
-        addNoiseLayer("brown", "lowpass", 230, 0.65, 0.3);
-        break;
-      case "library-warm":
-      default:
-        // Cozy muffled room tone that vanishes into the background during reading.
-        addNoiseLayer("brown", "lowpass", 280, 0.5, 0.34);
-        break;
-    }
+    const startFallbackBed = () => {
+      fadeIn();
+      switch (bedId) {
+        case "rain-monsoon":
+          // Warm distant body + silky rain curtain with two non-harmonic gentle swells.
+          addNoiseLayer("brown", "lowpass", 360, 0.5, 0.55);
+          addNoiseLayer(
+            "pink",
+            "lowpass",
+            2100,
+            0.55,
+            0.52,
+            { freq: 0.07, depth: 260 },
+            { freq: 0.13, depth: 140 }
+          );
+          break;
+        case "storm-wind":
+          // Low soft rumble + organic wind gusts (low Q so it never whistles).
+          addNoiseLayer("brown", "lowpass", 170, 0.6, 0.65);
+          addNoiseLayer(
+            "pink",
+            "bandpass",
+            360,
+            0.95,
+            0.58,
+            { freq: 0.05, depth: 120 },
+            { freq: 0.11, depth: 75 }
+          );
+          break;
+        case "forest-breeze":
+          // Gentle leaf rustle without harsh high-frequency hiss.
+          addNoiseLayer("brown", "lowpass", 240, 0.5, 0.25);
+          addNoiseLayer(
+            "pink",
+            "bandpass",
+            820,
+            0.72,
+            0.42,
+            { freq: 0.06, depth: 180 },
+            { freq: 0.14, depth: 90 }
+          );
+          addNoiseLayer(
+            "pink",
+            "bandpass",
+            1650,
+            0.6,
+            0.11,
+            { freq: 0.09, depth: 280 }
+          );
+          break;
+        case "ocean-waves":
+          // Overlapping non-harmonic ocean swells + gentle distant foam.
+          addNoiseLayer(
+            "brown",
+            "lowpass",
+            380,
+            0.6,
+            0.78,
+            { freq: 0.075, depth: 150 },
+            { freq: 0.115, depth: 85 },
+            { freq: 0.075, depth: 0.18 }
+          );
+          addNoiseLayer(
+            "pink",
+            "bandpass",
+            780,
+            0.5,
+            0.16,
+            { freq: 0.075, depth: 180 },
+            undefined,
+            { freq: 0.075, depth: 0.08 }
+          );
+          break;
+        case "hearth-fire":
+          addNoiseLayer("brown", "lowpass", 220, 0.55, 0.52);
+          addNoiseLayer("pink", "lowpass", 480, 0.5, 0.2, { freq: 0.19, depth: 90 });
+          scheduleHearthPop();
+          break;
+        case "tanpura-temple":
+          // Subtle warm breath bed + periodic gentle tanpura plucks (zero harsh sawtooth buzz).
+          addWarmTone(130.81, "sine", 0.04, 320, -2, 0.08, 0.012);
+          addWarmTone(196.0, "sine", 0.025, 420, 2, 0.06, 0.008);
+          addNoiseLayer("brown", "lowpass", 200, 0.5, 0.18);
+          scheduleTanpuraPluck();
+          break;
+        case "spacecraft-hum":
+          addWarmTone(73.42, "sine", 0.075, 160, 0, 0.05, 0.012);
+          addWarmTone(110.0, "triangle", 0.028, 210, 1.5);
+          addNoiseLayer("brown", "lowpass", 230, 0.65, 0.3);
+          break;
+        case "library-warm":
+        default:
+          // Cozy muffled room tone that vanishes into the background during reading.
+          addNoiseLayer("brown", "lowpass", 280, 0.5, 0.34);
+          break;
+      }
+    };
 
     this.activeBedStop = () => {
       active = false;
@@ -543,6 +560,22 @@ class ImmersiveAudioEngine {
         }
       }, 1700);
     };
+
+    // Warm the page-turn sound while the first narration is being prepared.
+    if (this.sfxEnabled) void this.loadRecording(ctx, "/audio/sfx/page-flip.mp3").catch(() => {});
+    const url = `/audio/ambience/${AMBIENCE_RECORDINGS[bedId]}.mp3`;
+    void this.loadRecording(ctx, url).then(buffer => {
+      if (!active) return;
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+      source.connect(bedGain);
+      fadeIn();
+      source.start(0, randRange(0, buffer.duration));
+      stopCallbacks.push(() => source.stop());
+    }).catch(() => {
+      if (active) startFallbackBed();
+    });
   }
 
   stopAmbience(): void {
@@ -556,6 +589,7 @@ class ImmersiveAudioEngine {
   }
 
   clearScheduledCues(): void {
+    this.cueRevision += 1;
     for (const id of this.scheduledTimers) {
       window.clearTimeout(id);
     }
@@ -605,28 +639,35 @@ class ImmersiveAudioEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.sfxGain) return;
 
-    const overrideUrl = SFX_FILE_OVERRIDES[cueId];
-    if (overrideUrl) {
-      void this.playFileOverride(ctx, overrideUrl);
+    if (RECORDED_CUES.has(cueId)) {
+      const revision = this.cueRevision;
+      const output = this.sfxGain;
+      const canPlay = () => this.sfxEnabled && (isUi || options?.force || revision === this.cueRevision);
+      void this.loadRecording(ctx, `/audio/sfx/${cueId}.mp3`).then(buffer => {
+        if (!canPlay()) return;
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.playbackRate.value = randRange(.96, 1.04);
+        source.connect(output);
+        source.start();
+      }).catch(() => {
+        if (canPlay()) this.playProceduralCue(ctx, output, cueId);
+      });
       return;
     }
 
     this.playProceduralCue(ctx, this.sfxGain, cueId);
   }
 
-  private async playFileOverride(ctx: AudioContext, url: string): Promise<void> {
-    if (!this.sfxGain) return;
-    let buf = this.audioBufferCache.get(url);
-    if (!buf) {
-      const res = await fetch(url);
-      if (!res.ok) return;
-      buf = await ctx.decodeAudioData(await res.arrayBuffer());
-      this.audioBufferCache.set(url, buf);
-    }
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    src.connect(this.sfxGain);
-    src.start();
+  private loadRecording(ctx: AudioContext, url: string): Promise<AudioBuffer> {
+    const cached = this.audioBufferCache.get(url);
+    if (cached) return cached;
+    const pending = fetch(url, { signal: AbortSignal.timeout(8_000) }).then(async response => {
+      if (!response.ok) throw new Error(`Audio asset unavailable: ${url}`);
+      return ctx.decodeAudioData(await response.arrayBuffer());
+    });
+    this.audioBufferCache.set(url, pending);
+    return pending;
   }
 
   private playProceduralCue(ctx: AudioContext, out: AudioNode, cueId: SfxCueId): void {

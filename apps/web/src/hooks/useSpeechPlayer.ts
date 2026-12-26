@@ -2,6 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { chunkText, type BookEmotionMood, type VoiceSettings } from "@book-tale/shared";
 import { speakMessage } from "../api";
 
+interface PlaybackOptions {
+  maxChunkChars?: number;
+  mood?: BookEmotionMood;
+  onBeforePlay?: () => void;
+  onPartStart?: (text: string, durationMs?: number) => void;
+}
+
 export interface SpeechPlayerState {
   activeKey: string | null;
   busyKey: string | null;
@@ -11,7 +18,7 @@ export interface SpeechPlayerState {
     key: string,
     text: string,
     voice: VoiceSettings,
-    options?: { maxChunkChars?: number; mood?: BookEmotionMood; onBeforePlay?: () => void }
+    options?: PlaybackOptions
   ) => Promise<void>;
   stop: () => void;
   clearError: () => void;
@@ -52,7 +59,7 @@ export function useSpeechPlayer(): SpeechPlayerState {
       key: string,
       text: string,
       voice: VoiceSettings,
-      options?: { maxChunkChars?: number; mood?: BookEmotionMood; onBeforePlay?: () => void }
+      options?: PlaybackOptions
     ) => {
       if (activeKey === key || busyKey === key) {
         stop();
@@ -87,7 +94,7 @@ export function useSpeechPlayer(): SpeechPlayerState {
           setBusyKey(null);
           setActiveKey(key);
 
-          for (const b64 of chunks) {
+          for (const [index, b64] of chunks.entries()) {
             if (abort.signal.aborted) break;
             const binary = window.atob(b64);
             const bytes = new Uint8Array(binary.length);
@@ -99,6 +106,15 @@ export function useSpeechPlayer(): SpeechPlayerState {
             await new Promise<void>((resolve, reject) => {
               const audio = new Audio(url);
               audioRef.current = audio;
+              if (index === 0 && options?.onPartStart) {
+                audio.addEventListener("playing", () => {
+                  if (abort.signal.aborted) return;
+                  const duration = chunks.length === 1 && Number.isFinite(audio.duration)
+                    ? audio.duration * 1_000
+                    : undefined;
+                  options.onPartStart?.(parts[partIdx], duration);
+                }, { once: true });
+              }
               const onAbort = () => {
                 audio.pause();
                 resolve();

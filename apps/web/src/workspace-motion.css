@@ -1,0 +1,43 @@
+/* The workspace uses a short paper lift on entry and restrained card motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .library-hero,
+  .journal-hero,
+  .story-heading,
+  .debate-topbar,
+  .choose-book-state,
+  .book-dialog[open] {
+    animation: shruti-paper-enter 440ms cubic-bezier(.2, .7, .2, 1) backwards;
+  }
+
+  .story-book,
+  .library-toolbar-top,
+  .translate-bar,
+  .journal-section-bar {
+    animation: shruti-paper-enter 460ms 55ms cubic-bezier(.2, .7, .2, 1) backwards;
+  }
+
+  .book-card .cover-wrap,
+  .quick-pick-card,
+  .connection-card {
+    transition: translate 240ms cubic-bezier(.2, .7, .2, 1), box-shadow 240ms ease;
+  }
+
+  .book-card:is(:hover, :focus-visible) .cover-wrap,
+  .quick-pick-card:is(:hover, :focus-visible) {
+    translate: 0 -4px;
+  }
+
+  @supports (animation-timeline: view()) {
+    .book-card-meta,
+    .journal-card {
+      animation: shruti-paper-enter linear both;
+      animation-timeline: view();
+      animation-range: entry 4% entry 46%;
+    }
+  }
+}
+
+@keyframes shruti-paper-enter {
+  from { opacity: .33; translate: 0 10px; }
+  to { opacity: 1; translate: 0 0; }
+}

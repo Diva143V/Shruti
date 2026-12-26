@@ -7,17 +7,17 @@ export interface ActionCueMatch {
 }
 
 const CUE_RULES: readonly { cueId: SfxCueId; pattern: RegExp }[] = [
-  { cueId: "thunder", pattern: /\b(thunder|lightning|storm(?:y|ed)?|tempest|bolt)\b/i },
+  { cueId: "thunder", pattern: /\b(thunder(?:clap|storm|ed)?|(?:flash|bolt) of lightning)\b/i },
   { cueId: "rain-swell", pattern: /\b(rain(?:y|ing|ed|drops?)?|monsoon|downpour|drizzle)\b/i },
-  { cueId: "door-creak", pattern: /\b(door\s+creak(?:ed|s)?|creaked\s+open|gate\s+creak|hinge(?:s|d)?)\b/i },
+  { cueId: "door-creak", pattern: /\b(?:creak(?:ed|ing|s)?\s+open|(?:door|gate|hinge)\b[^.!?]{0,22}\bcreak(?:ed|ing|s)?)\b/i },
   { cueId: "knock", pattern: /\b(knock(?:ed|ing|s)?\s+(?:at|on)|tapped\s+on\s+the\s+door)\b/i },
   { cueId: "footsteps", pattern: /\b(footsteps|walking\s+down|paced\s+across|steps\s+echoed)\b/i },
-  { cueId: "fire-crackle", pattern: /\b(fire(?:place|light)?|hearth|flames?|ember|bonfire|candle|lamp\s+flicker)\b/i },
-  { cueId: "wave-wash", pattern: /\b(waves?|ocean|shore|sea\b|river|tide|harbour|harbor|boat)\b/i },
-  { cueId: "conch-swell", pattern: /\b(conch|shankha|śaṅkha|panchajanya|pāñcajanya|blowing\s+the\s+horn)\b/i },
-  { cueId: "temple-bell", pattern: /\b(temple|bell(?:s)?|gong|chant(?:ed|ing)?|sanctum|shrine|mantra|ashram)\b/i },
-  { cueId: "war-drum", pattern: /\b(war\s+drum|drums?|battlefield|kurukshetra|kurukṣetra|chariot|arrows?|swords?|marching|army)\b/i },
-  { cueId: "radio-ping", pattern: /\b(radio|signal|beep|ping|telemetry|console|airlock|orbit|spacecraft|starship)\b/i },
+  { cueId: "fire-crackle", pattern: /\b(fireplace|hearth|embers?|bonfire|crackling fire)\b/i },
+  { cueId: "wave-wash", pattern: /\b(?:waves?\s+(?:broke|washed|lapped|crashed)|water\s+(?:lapped|washed)|surf)\b/i },
+  { cueId: "conch-swell", pattern: /(?:\b(?:blew|sounded)\s+(?:the\s+|a\s+)?(?:conch|shankha|śaṅkha|horn)|(?:conch|shankha|śaṅkha)\s+(?:rang|sounded))/i },
+  { cueId: "temple-bell", pattern: /\b(?:(?:temple|shrine)\s+(?:bell|gong)|(?:bell|gong)\s+(?:rang|tolled|sounded))\b/i },
+  { cueId: "war-drum", pattern: /\b(?:war\s+drums?|drums?\s+(?:sounded|beat|rolled|thudded))\b/i },
+  { cueId: "radio-ping", pattern: /\b(?:beep(?:ed|ing|s)?|(?:radio|receiver|console)\s+(?:clicked|chirped|pinged))\b/i },
   { cueId: "wind-gust", pattern: /\b(wind(?:s|y)?|gale|breeze|gust|howl(?:ed|ing)?|draft)\b/i },
 ];
 
@@ -33,7 +33,7 @@ export function detectActionCues(
   const clean = text.trim();
   if (!clean || maxCues <= 0) return [];
 
-  const allowedSet = allowedPalette?.length ? new Set(allowedPalette) : null;
+  const allowedSet = allowedPalette ? new Set(allowedPalette) : null;
   const matches: ActionCueMatch[] = [];
   const used = new Set<SfxCueId>();
 

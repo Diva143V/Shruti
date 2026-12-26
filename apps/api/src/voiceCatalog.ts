@@ -148,6 +148,22 @@ const V4_PREVIEW_SPEAKER_IDS = [
 ] as const;
 
 const V4_FLASH_EXTRA_IDS = [
+  "aditi_en_stories",
+  "amelia_en_conversational",
+  "aparna_en_edtech",
+  "girish_en_devotional",
+  "ishita_en_stories",
+  "ritu_en_latenight",
+  "roopa_en_conversational",
+  "sanchita_en_social",
+  "sarang_en_narration",
+  "shalini_en_companion",
+  "shubh_en_audiobook",
+  "simran_en_conversation",
+  "simran_en_narration",
+  "sophia_en_conversational",
+  "sunny_en_social",
+  "zarina_en_conversation",
   "sanchita_en_companion",
   "simran_enhi_customer",
   "shubh_enhi_ads",
@@ -206,8 +222,8 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
 };
 
 export const VOICE_RANGES = {
-  pace: { min: 0.5, max: 2.0, step: 0.05 },
-  pitch: { min: -0.5, max: 0.5, step: 0.05 },
+  pace: { min: 0.5, max: 2.0, step: 0.01 },
+  pitch: { min: -0.5, max: 0.5, step: 0.01 },
   loudness: { min: 0.1, max: 2.5, step: 0.1 },
   temperature: { min: 0.01, max: 1.0, step: 0.05 },
 };

@@ -102,6 +102,8 @@ export type SfxCueId =
 
 export interface BookAudioProfile {
   speaker: string;
+  proSpeaker?: string;
+  narratorLabel?: string;
   pace: number;
   pitch: number;
   loudness: number;

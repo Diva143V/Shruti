@@ -118,17 +118,23 @@ function clampFinite(value: unknown, fallback: number, min: number, max: number)
   return Math.min(max, Math.max(min, value));
 }
 
-export function readStoredVoiceSettings(): VoiceSettings {
+export function readStoredVoiceSettings(
+  bookId?: string,
+  defaults = FALLBACK_VOICE_SETTINGS
+): VoiceSettings {
   try {
-    const raw = window.localStorage.getItem(VOICE_SETTINGS_KEY);
-    if (!raw) return { ...FALLBACK_VOICE_SETTINGS };
+    const key = bookId ? `${VOICE_SETTINGS_KEY}.book.${bookId}` : VOICE_SETTINGS_KEY;
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return { ...defaults };
     const parsed = JSON.parse(raw) as Partial<VoiceSettings>;
     const ttsModel =
       typeof parsed.ttsModel === "string" && VALID_TTS_MODELS.has(parsed.ttsModel)
         ? (parsed.ttsModel as VoiceSettings["ttsModel"])
-        : FALLBACK_VOICE_SETTINGS.ttsModel;
+        : defaults.ttsModel;
     const defaultSpeaker =
-      ttsModel === "bulbul:v4-pro"
+      ttsModel === defaults.ttsModel
+        ? defaults.speaker
+        : ttsModel === "bulbul:v4-pro"
         ? "aparna_en_companion"
         : ttsModel === "bulbul:v3"
           ? "shubh"
@@ -140,26 +146,35 @@ export function readStoredVoiceSettings(): VoiceSettings {
     const languageCode =
       typeof parsed.languageCode === "string" && VALID_LANG_CODES.has(parsed.languageCode)
         ? (parsed.languageCode as VoiceSettings["languageCode"])
-        : FALLBACK_VOICE_SETTINGS.languageCode;
+        : defaults.languageCode;
     return {
       ttsModel,
       speaker,
       languageCode,
-      pace: clampFinite(parsed.pace, FALLBACK_VOICE_SETTINGS.pace, 0.5, 2.0),
-      pitch: clampFinite(parsed.pitch, FALLBACK_VOICE_SETTINGS.pitch, -0.5, 0.5),
-      loudness: clampFinite(parsed.loudness, FALLBACK_VOICE_SETTINGS.loudness, 0.1, 2.5),
-      temperature: clampFinite(parsed.temperature, FALLBACK_VOICE_SETTINGS.temperature, 0.01, 1.0),
+      pace: clampFinite(parsed.pace, defaults.pace, 0.5, 2.0),
+      pitch: clampFinite(parsed.pitch, defaults.pitch, -0.5, 0.5),
+      loudness: clampFinite(parsed.loudness, defaults.loudness, 0.1, 2.5),
+      temperature: clampFinite(parsed.temperature, defaults.temperature, 0.01, 1.0),
     };
   } catch {
-    return { ...FALLBACK_VOICE_SETTINGS };
+    return { ...defaults };
   }
 }
 
-export function writeStoredVoiceSettings(settings: VoiceSettings): void {
+export function writeStoredVoiceSettings(settings: VoiceSettings, bookId?: string): void {
   try {
-    window.localStorage.setItem(VOICE_SETTINGS_KEY, JSON.stringify(settings));
+    const key = bookId ? `${VOICE_SETTINGS_KEY}.book.${bookId}` : VOICE_SETTINGS_KEY;
+    window.localStorage.setItem(key, JSON.stringify(settings));
   } catch {
     // ignore quota errors
+  }
+}
+
+export function clearStoredBookVoiceSettings(bookId: string): void {
+  try {
+    window.localStorage.removeItem(`${VOICE_SETTINGS_KEY}.book.${bookId}`);
+  } catch {
+    // ignore restricted storage
   }
 }
 

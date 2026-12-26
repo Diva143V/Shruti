@@ -9,7 +9,6 @@ import {
   saveJournalRemote,
   updateJournalNoteRemote,
 } from "./api";
-import { Home } from "./components/Home";
 import { Library } from "./components/Library";
 import { Narration } from "./components/Narration";
 import { BookReader } from "./components/BookReader";
@@ -22,7 +21,9 @@ import {
   saveJournalEntry,
   updateJournalNote,
 } from "./journal";
+import "./brand.css";
 import "./style.css";
+import "./workspace-motion.css";
 
 function App() {
   const [books, setBooks] = useState<Book[]>([]);
@@ -84,8 +85,7 @@ function App() {
   const isRead = route === "#/read" || route.startsWith("#/read/");
   const isDebate = route.startsWith("#/debate/");
   const isJournal = route === "#/journal";
-  const isLibrary = route === "#/library";
-  const isHome = !isStory && !isRead && !isDebate && !isJournal && !isLibrary;
+  const isLibrary = !isStory && !isRead && !isDebate && !isJournal;
   const rawBookId = isStory || isRead || isDebate ? route.split("/")[2] ?? "" : "";
   let bookId = rawBookId;
   try {
@@ -158,21 +158,15 @@ function App() {
 
       <header className="site-header">
         <div className="header-inner">
-          <a className="brand" href="#/" aria-label="Shruti home">
+          <a className="brand" href="/" aria-label="Shruti home">
             <span className="brand-mark" aria-hidden="true">
-              <BookOpen size={20} strokeWidth={1.9} />
+              <BookOpen size={26} strokeWidth={1.55} />
             </span>
             <span className="brand-word">Shruti</span>
           </a>
 
           <nav className="main-nav" aria-label="Main navigation">
-            <a
-              className={isHome ? "active" : ""}
-              aria-current={isHome ? "page" : undefined}
-              href="#/"
-            >
-              Home
-            </a>
+            <a href="/">Home</a>
             <a
               className={isLibrary ? "active" : ""}
               aria-current={isLibrary ? "page" : undefined}
@@ -224,7 +218,7 @@ function App() {
         </div>
       </header>
 
-      <div id="main-content" className="app-main" tabIndex={-1}>
+      <div id="main-content" className="app-main" tabIndex={-1} data-route={route}>
         {loading ? (
           <div className="loading-state" role="status">
             <div className="loading-book-pulse" aria-hidden="true">
@@ -360,8 +354,6 @@ function App() {
               </a>
             </main>
           )
-        ) : isHome ? (
-          <Home books={books} onStart={startStory} />
         ) : (
           <Library
             books={books}
