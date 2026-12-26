@@ -569,3 +569,52 @@ export function chunkText(text: string, maxChars: number): string[] {
   if (current) chunks.push(current);
   return chunks;
 }
+
+const SPEECH_LIGATURES: Record<string, string> = {
+  "\uFB00": "ff",
+  "\uFB01": "fi",
+  "\uFB02": "fl",
+  "\uFB03": "ffi",
+  "\uFB04": "ffl",
+  "\uFB05": "st",
+  "\uFB06": "st",
+};
+const SPEECH_LIGATURE_RE = /[\uFB00-\uFB06]/g;
+// Strip BOM, soft hyphen, and ASCII control chars while preserving Indic ZWJ/ZWNJ (\u200C/\u200D).
+const SPEECH_CONTROL_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u00AD\uFEFF]/g;
+const SPEECH_DEHYPHEN_PREV_RE = /([A-Za-z]{2,})[-‐‑]$/;
+const SPEECH_DEHYPHEN_NEXT_RE = /^([a-z]{2,})/;
+const SPEECH_PAGE_ONLY_RE = /^(?:[-–—]\s*)?\d{1,4}(?:\s*[-–—])?$|^page\s+\d+(?:\s+(?:of|\/)\s+\d+)?$/i;
+
+/** Smooths extracted PDF text for natural TTS narration while keeping paragraph breaks. */
+export function cleanTextForSpeech(text: string): string {
+  const normalized = text
+    .replace(SPEECH_CONTROL_RE, "")
+    .replace(SPEECH_LIGATURE_RE, (ch) => SPEECH_LIGATURES[ch] ?? ch)
+    .replace(/\u00A0/g, " ")
+    .replace(/\r\n/g, "\n")
+    .trim();
+  if (!normalized) return "";
+
+  return normalized
+    .split(/\n{2,}/)
+    .map((block) => {
+      const lines = block.split(/\n/).map((line) => line.trim()).filter(Boolean);
+      if (lines.length === 0) return "";
+      let joined = lines[0];
+      for (let i = 1; i < lines.length; i += 1) {
+        if (SPEECH_DEHYPHEN_PREV_RE.test(joined) && SPEECH_DEHYPHEN_NEXT_RE.test(lines[i])) {
+          joined = joined.replace(/[-‐‑]$/, "") + lines[i];
+        } else {
+          joined = `${joined} ${lines[i]}`;
+        }
+      }
+      return joined
+        .replace(/\s*\[\d+(?:\s*[,–-]\s*\d+)*\]/g, "")
+        .replace(/\bpage\s+\d+(?:\s+(?:of|\/)\s+\d+)?\b/gi, "")
+        .replace(/[ \t]{2,}/g, " ")
+        .trim();
+    })
+    .filter((block) => block.length > 0 && !SPEECH_PAGE_ONLY_RE.test(block))
+    .join("\n\n");
+}

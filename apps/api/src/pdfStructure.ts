@@ -4,7 +4,8 @@ import type { PdfStructure, SourcePassage } from "@book-tale/shared";
 const COPYRIGHT_RE =
   /(\u00a9|\bcopyright\b|\bisbn(?:-1[03])?\b|\ball rights reserved\b|\bfirst published\b|\bprinted in\b|\blibrary of congress\b|\bcataloging-in-publication\b|\bpublished by\b)/i;
 const TOC_HEADER_RE = /^(?:table of\s+)?contents\b/i;
-const DEDICATION_RE = /^(?:dedicated\s+to|for\s+[a-z]|to\s+[a-z]|in\s+memory\s+of)/i;
+const DEDICATION_STRONG_RE = /^(?:dedicated\s+to|in\s+memory\s+of)\b/i;
+const DEDICATION_SHORT_RE = /^(?:for|to)\s+[a-z]/i;
 const PRAISE_OR_ALSO_RE = /^(?:praise\s+for|acclaim\s+for|also\s+by|other\s+books\s+by|books\s+by)/i;
 const FRONT_HEADING_RE =
   /^(?:acknowledg(?:e)?ments?|preface|foreword|editorial\s+note|note\s+on\s+the\s+text|translator['’]s\s+note|about\s+this\s+(?:edition|book)|epigraph|list\s+of\s+(?:illustrations|maps|figures|characters)|dramatis\s+personae)\b/i;
@@ -52,11 +53,14 @@ function isFrontMatterPage(
   const firstLine = head.split("\n")[0] ?? "";
 
   if (compact.length < 40) return true;
-  if (COPYRIGHT_RE.test(compact)) return true;
+  if (COPYRIGHT_RE.test(compact) && compact.length < 1800) return true;
   if (looksLikeToc(page.text)) return true;
   if (PRAISE_OR_ALSO_RE.test(firstLine)) return true;
   if (FRONT_HEADING_RE.test(firstLine)) return true;
-  if (compact.length <= 320 && DEDICATION_RE.test(compact)) return true;
+  if (compact.length <= 320 && DEDICATION_STRONG_RE.test(compact)) return true;
+  if (compact.length <= 120 && DEDICATION_SHORT_RE.test(compact) && !/[.!?].+[.!?]/.test(compact)) {
+    return true;
+  }
 
   // Title / half-title page: short text mostly echoing title/author.
   if (compact.length <= 220) {
@@ -104,6 +108,7 @@ export interface AnalyzePdfOptions {
   author?: string;
   totalPages?: number;
   mode?: "demo" | "live";
+  outline?: { title: string; page: number }[];
   callModel?: (systemPrompt: string, userContent: string) => Promise<string>;
 }
 
@@ -164,13 +169,39 @@ export async function analyzePdfStructure(
 
   let storyStartIdx = -1;
   let confidence: PdfStructure["confidence"] = "low";
+  let matchedBookmarkReason: string | undefined;
+
+  // Pass 0: honor an explicit PDF outline/bookmark entry (e.g. Chapter 1, Prologue, Part I).
+  if (options.outline && options.outline.length > 0) {
+    const maxBookmarkPage = Math.min(40, totalPages);
+    for (const entry of options.outline) {
+      if (entry.page < 1 || entry.page > maxBookmarkPage) continue;
+      if (!STORY_START_RE.test(entry.title.trim())) continue;
+      const idx = pages.findIndex((p) => p.page >= entry.page);
+      if (idx !== -1) {
+        const compact = normalizeCompact(pages[idx].text);
+        if (
+          compact.length >= 80 &&
+          !(COPYRIGHT_RE.test(compact) && compact.length < 1800) &&
+          !looksLikeToc(pages[idx].text)
+        ) {
+          storyStartIdx = idx;
+          confidence = "high";
+          matchedBookmarkReason = `Matched PDF bookmark "${entry.title.trim()}" on page ${pages[idx].page}.`;
+          break;
+        }
+      }
+    }
+  }
 
   // Pass 1: find an explicit story start marker (Prologue / Chapter 1 / Part I) within opening pages.
-  for (let i = 0; i < maxFrontScan; i += 1) {
-    if (hasStrongStoryStart(pages[i])) {
-      storyStartIdx = i;
-      confidence = "high";
-      break;
+  if (storyStartIdx === -1) {
+    for (let i = 0; i < maxFrontScan; i += 1) {
+      if (hasStrongStoryStart(pages[i])) {
+        storyStartIdx = i;
+        confidence = "high";
+        break;
+      }
     }
   }
 
@@ -212,7 +243,9 @@ export async function analyzePdfStructure(
     frontMatterPages,
     backMatterPages,
     confidence,
-    reason: formatSkippedNote(frontMatterPages.length, storyStartPage, storyEndPage, totalPages),
+    reason:
+      matchedBookmarkReason ??
+      formatSkippedNote(frontMatterPages.length, storyStartPage, storyEndPage, totalPages),
     source: "heuristic",
   };
 

@@ -11,7 +11,7 @@ import {
   Square,
   Volume2,
 } from "lucide-react";
-import { chunkText, type Book, type SourcePassage, type VoiceOptionsResponse, type VoiceSettings } from "@book-tale/shared";
+import { chunkText, cleanTextForSpeech, type Book, type SourcePassage, type VoiceOptionsResponse, type VoiceSettings } from "@book-tale/shared";
 import {
   getBookPages,
   clearStoredBookVoiceSettings,
@@ -336,7 +336,8 @@ function UploadedPdfReader({
       }
       audioEngine.setDucking(true);
       const voice = readBookVoice(book);
-      const parts = chunkText(text, 1800);
+      const speechText = cleanTextForSpeech(text) || text;
+      const parts = chunkText(speechText, 1800);
       for (const part of parts) {
         signal.throwIfAborted();
         audioEngine.clearScheduledCues();

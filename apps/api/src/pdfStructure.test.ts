@@ -72,3 +72,36 @@ test("analyzePdfStructure uses AI tie-breaker when confidence is low and falls b
   assert.equal(badAi.source, "heuristic");
   assert.ok(badAi.storyStartPage >= 1 && badAi.storyStartPage <= 6);
 });
+
+test("analyzePdfStructure honors PDF bookmarks and does not skip real openings starting with 'For'", async () => {
+  const pages: SourcePassage[] = [
+    { page: 1, text: "THE RIVER ROAD\n\nMaya Rao" },
+    { page: 2, text: "Copyright © 2025 Maya Rao. All rights reserved. ISBN 978-1-234567-89-0." },
+    {
+      page: 3,
+      text: "For three winters the river stayed frozen beneath the stone bridge. Nobody dared cross after dusk. Children listened to the cracking ice from upstairs windows. On the fourth spring, a ferryman finally returned.",
+    },
+    { page: 4, text: longStory("Second page of the narrative.") },
+    { page: 5, text: longStory("Third page of the narrative.") },
+  ];
+
+  const noBookmark = await analyzePdfStructure(pages, {
+    title: "The River Road",
+    author: "Maya Rao",
+    totalPages: 5,
+  });
+  assert.equal(noBookmark.storyStartPage, 3);
+
+  const withBookmark = await analyzePdfStructure(pages, {
+    title: "The River Road",
+    author: "Maya Rao",
+    totalPages: 5,
+    outline: [
+      { title: "Copyright", page: 2 },
+      { title: "Prologue", page: 3 },
+    ],
+  });
+  assert.equal(withBookmark.storyStartPage, 3);
+  assert.equal(withBookmark.confidence, "high");
+  assert.match(withBookmark.reason, /Prologue/);
+});

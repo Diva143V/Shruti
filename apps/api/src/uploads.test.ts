@@ -58,3 +58,16 @@ test("selectPassages deduplicates near-identical overlapping chunks from the sam
   assert.equal(page1Hits.length, 1);
   assert.ok(result.some((chunk) => chunk.page === 2));
 });
+
+test("selectPassages splits long pages on paragraph/sentence boundaries instead of mid-word", () => {
+  const para = "Equitable reservoir stewardship demands public accounting of every seasonal release.";
+  const pages: SourcePassage[] = [
+    { page: 1, text: Array.from({ length: 24 }, () => para).join("\n\n") },
+  ];
+  const result = selectPassages(pages, "reservoir stewardship");
+  assert.ok(result.length >= 1);
+  for (const chunk of result) {
+    assert.ok(chunk.text.startsWith("Equitable"), `Expected clean start, got: ${chunk.text.slice(0, 30)}`);
+    assert.ok(chunk.text.endsWith("release."), `Expected clean end, got: ${chunk.text.slice(-30)}`);
+  }
+});

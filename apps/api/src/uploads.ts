@@ -3,13 +3,14 @@ import { cp, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/pro
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PDFParse } from "pdf-parse";
-import { RESEARCH_UPLOAD_SECTION } from "@book-tale/shared";
+import { chunkText, RESEARCH_UPLOAD_SECTION } from "@book-tale/shared";
 import type { Book, BookPagesResponse, SourcePassage } from "@book-tale/shared";
 import { books as catalogBooks } from "./books.js";
 import { inferAudioProfileForUpload } from "./bookAudioProfiles.js";
 import { callChatModel, mode } from "./debate.js";
 import { classifyPdfDocument } from "./pdfDocumentKind.js";
 import { analyzePdfStructure } from "./pdfStructure.js";
+import { extractPdfPagesAndOutline } from "./pdfTextExtractor.js";
 import { generateUploadTemplate } from "./uploadTemplate.js";
 import type { UploadMetadataPatch, UploadStore } from "./uploadStore.js";
 
@@ -303,14 +304,11 @@ export async function createUpload(owner: string, file: Express.Multer.File): Pr
     null;
 
   try {
-    const info = await parser.getInfo();
-    if (info.total > 600) {
+    const extracted = await extractPdfPagesAndOutline(new Uint8Array(file.buffer), 600);
+    if (extracted.totalPages > 600) {
       throw new UploadError("This PDF has more than 600 pages. Upload a shorter book or an excerpt.");
     }
-    const result = await parser.getText();
-    const pages = result.pages
-      .map((page) => ({ page: page.num, text: page.text.trim() }))
-      .filter((page) => page.text.length > 0);
+    const pages = extracted.pages;
     const length = pages.reduce((sum, page) => sum + page.text.length, 0);
     if (length < 80) {
       throw new UploadError(
@@ -321,14 +319,12 @@ export async function createUpload(owner: string, file: Express.Multer.File): Pr
       throw new UploadError("This PDF contains too much text. Upload a shorter excerpt.");
     }
 
-    const title =
-      typeof info.info?.Title === "string" && info.info.Title.trim()
-        ? info.info.Title.trim().slice(0, 160)
-        : file.originalname.replace(/\.pdf$/i, "").slice(0, 160);
-    const author =
-      typeof info.info?.Author === "string" && info.info.Author.trim()
-        ? info.info.Author.trim().slice(0, 120)
-        : "Your uploaded book";
+    const title = extracted.info.title
+      ? extracted.info.title.slice(0, 160)
+      : file.originalname.replace(/\.pdf$/i, "").slice(0, 160);
+    const author = extracted.info.author
+      ? extracted.info.author.slice(0, 120)
+      : "Your uploaded book";
 
     cover = await extractCoverImage(parser);
     const [template, structure] = await Promise.all([
@@ -348,7 +344,8 @@ export async function createUpload(owner: string, file: Express.Multer.File): Pr
       analyzePdfStructure(pages, {
         title,
         author,
-        totalPages: info.total,
+        totalPages: extracted.totalPages,
+        outline: extracted.outline,
         mode,
         callModel: (systemPrompt, userContent) =>
           callChatModel(systemPrompt, [{ role: "user", content: userContent }], {
@@ -376,7 +373,7 @@ export async function createUpload(owner: string, file: Express.Multer.File): Pr
         connections: template.connections,
         templateSource: template.templateSource,
         coverUrl: cover ? `/api/books/${id}/cover` : undefined,
-        pageCount: info.total,
+        pageCount: extracted.totalPages,
         createdAt: new Date().toISOString(),
         structure,
         hasPdfBinary: true,
@@ -458,15 +455,12 @@ export function selectPassages(pages: SourcePassage[], query: string): SourcePas
   }
   const activeTerms = filteredTerms;
 
-  const chunks = pages.flatMap((page) => {
-    const sections: { page: number; text: string; tokens: string[]; tokenSet: Set<string> }[] = [];
-    for (let start = 0; start < page.text.length; start += 1000) {
-      const text = page.text.slice(start, start + 1200);
+  const chunks = pages.flatMap((page) =>
+    chunkText(page.text, 1200).map((text) => {
       const tokens = tokenizeWords(text);
-      sections.push({ page: page.page, text, tokens, tokenSet: new Set(tokens) });
-    }
-    return sections;
-  });
+      return { page: page.page, text, tokens, tokenSet: new Set(tokens) };
+    })
+  );
 
   const scored = chunks
     .map((chunk, index) => {
