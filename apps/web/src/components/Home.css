@@ -78,52 +78,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--landing-accent)
 }
 .landing-site-nav a:hover { color: var(--landing-accent); text-decoration-color: currentColor; }
 .landing-header-actions { justify-self: end; gap: clamp(9px, 1.45vw, 21px); }
-.landing-account-actions {
-  gap: 8px;
-  padding-inline-start: clamp(9px, 1.45vw, 21px);
-  border-inline-start: 1px solid var(--shruti-line);
-}
-.landing-motion {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 39px;
-  background: transparent;
-  border: 0;
-  border-radius: 7px;
-  color: var(--landing-muted);
-  font: inherit;
-  font-size: .79rem;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.landing-motion[aria-pressed="true"] { color: var(--landing-accent); }
-.landing-motion-track {
-  position: relative;
-  width: 28px;
-  height: 16px;
-  border: 1px solid #b89782;
-  border-radius: 999px;
-  background: var(--shruti-tint);
-  transition: background .18s, border-color .18s;
-}
-.landing-motion-track span {
-  position: absolute;
-  inset: 2px auto auto 2px;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--shruti-ink-muted);
-  transition: transform .18s, background .18s;
-}
-.landing-motion[aria-pressed="true"] .landing-motion-track {
-  background: var(--shruti-accent);
-  border-color: var(--shruti-accent);
-}
-.landing-motion[aria-pressed="true"] .landing-motion-track span {
-  transform: translateX(12px);
-  background: var(--shruti-on-accent);
-}
+.landing-account-actions { gap: 8px; }
 .landing-menu { display: none; }
 
 
@@ -719,8 +674,6 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--landing-accent)
   .landing-account-actions { border: 0; padding: 0; }
   .landing-header .landing-account-actions > a { min-height: 36px; }
   .landing-header .landing-brand-mark { width: 29px; height: 29px; border-radius: 7px; }
-  .landing-motion { padding: 3px; }
-  .landing-motion-label { position: absolute; clip-path: inset(50%); }
   .landing-menu {
     display: grid;
     place-items: center;
@@ -784,32 +737,6 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--landing-accent)
   .landing-folio-page p { font-size: 1.19rem; }
   .landing-folio-reader p { font-size: 1.72rem; }
   .landing-shelf { margin-inline: 12px; }
-}
-
-.landing[data-motion="off"] *,
-.landing[data-motion="off"] *::before,
-.landing[data-motion="off"] *::after {
-  animation: none !important;
-  transition: none !important;
-}
-.landing[data-motion="off"] .landing-stage {
-  --book-cover-angle: 0deg !important;
-  --book-leaf-angle: 0deg !important;
-  --book-last-angle: 0deg !important;
-  --book-shift: 13% !important;
-  --book-tilt: 8deg !important;
-  --book-roll: -3deg !important;
-  --book-scale: .9 !important;
-  --book-glow: .72 !important;
-  --paper-burst: 0 !important;
-  --reading-light: 0 !important;
-  position: relative;
-}
-.landing[data-motion="off"] :is(.landing-open-chapter, .landing-final, .landing-chapter-rail) { display: none; }
-
-@media (max-width: 700px) {
-  .landing[data-motion="off"] .landing-stage { top: 44px; --book-mobile-shift: -24% !important; }
-  .landing[data-motion="off"] .landing-intro { min-height: 0; padding-bottom: 48px; }
 }
 
 @media (max-width: 380px) {

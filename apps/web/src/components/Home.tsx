@@ -284,15 +284,10 @@ function DebatePreview({ catalog, onExplore }: { catalog: Book[]; onExplore: (bo
 }
 
 export function Home() {
-  const [prefersMotion, setPrefersMotion] = useState(
-    () => !window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
-  const [motionOverride, setMotionOverride] = useState<boolean>();
-  const motion = motionOverride ?? prefersMotion;
   const [navigationOpen, setNavigationOpen] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
   const navigationButton = useRef<HTMLButtonElement>(null);
-  const { story, stage, chapter, showChapters } = useBookScroll(motion);
+  const { story, stage, chapter, showChapters } = useBookScroll(true);
 
   const [user, setUser] = useState<AuthUser | null>(null);
   const [hasSarvamKey, setHasSarvamKey] = useState<boolean | null>(null);
@@ -311,13 +306,6 @@ export function Home() {
       return false;
     }
   });
-
-  useEffect(() => {
-    const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const sync = () => setPrefersMotion(!preference.matches);
-    preference.addEventListener("change", sync);
-    return () => preference.removeEventListener("change", sync);
-  }, []);
 
   useEffect(() => {
     if (!navigationOpen) return;
@@ -429,7 +417,7 @@ export function Home() {
   }
 
   return (
-    <div className="landing" data-motion={motion ? "on" : "off"}>
+    <div className="landing" data-motion="on">
       <a className="landing-skip" href="#landing-content">Skip to content</a>
       <header className="landing-header" ref={headerRef}>
         <a className="landing-brand" href="/" aria-label="Shruti home">
@@ -441,11 +429,6 @@ export function Home() {
           <a href="#sample-debate" onClick={() => setNavigationOpen(false)}>Sample debate</a>
         </nav>
         <div className="landing-header-actions">
-          <button className="landing-motion" type="button" aria-pressed={motion} aria-label="Motion"
-            onClick={() => setMotionOverride(!motion)}>
-            <span className="landing-motion-label">Motion</span>
-            <span className="landing-motion-track" aria-hidden="true"><span /></span>
-          </button>
           <div className="landing-account-actions">
             {user ? (
               <>
@@ -520,10 +503,10 @@ export function Home() {
                   <a className="landing-text-link" href={library}>Explore the library <ArrowRight size={16} aria-hidden="true" /></a>
                 </div>
               </div>
-              {motion && <a className="landing-scroll-cue" href="#open-book">
+              <a className="landing-scroll-cue" href="#open-book">
                 <Bookmark size={15} strokeWidth={1.6} aria-hidden="true" />
                 Open the book <ArrowDown className="landing-scroll-arrow" size={15} aria-hidden="true" />
-              </a>}
+              </a>
             </section>
 
             <section id="open-book" className="landing-chapter landing-open-chapter" aria-labelledby="open-title">

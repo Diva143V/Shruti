@@ -170,11 +170,6 @@
   .story-next { grid-column: 2; grid-row: 2; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .story-turn { animation-duration: 1ms; opacity: 0; }
-  .story-loading-icon { animation: none; }
-}
-
 /* Full PDF reader controls, structure notice, original PDF canvas & progress */
 .reader-toolbar {
   display: flex;

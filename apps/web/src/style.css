@@ -502,10 +502,8 @@ svg {
   clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .header-profile:hover .header-bookplate {
-    transform: translateY(-2px) rotate(-5deg);
-  }
+.header-profile:hover .header-bookplate {
+  transform: translateY(-2px) rotate(-5deg);
 }
 
 @media (max-width: 850px) {
@@ -2581,16 +2579,6 @@ svg {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    scroll-behavior: auto !important;
-    transition: none !important;
-    animation: none !important;
-  }
-}
-
 /* ========================
    GROUNDING & SYCOPHANCY BADGES
    ======================== */
@@ -3741,14 +3729,6 @@ svg {
   }
   .group-queue-item {
     flex-direction: column;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .spin,
-  .caption-dot,
-  .voice-chip.voice-live.listening {
-    animation: none;
   }
 }
 
