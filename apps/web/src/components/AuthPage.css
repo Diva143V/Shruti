@@ -247,13 +247,13 @@
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  padding: 0.28rem 0.65rem;
+  padding: 0.32rem 0.72rem;
   border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--surface-warm);
+  border: 1px solid rgba(241, 196, 129, 0.36);
+  background: rgba(241, 196, 129, 0.12);
   font-size: 0.78rem;
   font-weight: 600;
-  color: var(--ink-secondary);
+  color: var(--shruti-ivory);
   max-width: 150px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -264,19 +264,27 @@
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
-  padding: 0.28rem 0.65rem;
+  padding: 0.32rem 0.78rem;
   border-radius: 999px;
-  border: 1px solid var(--border-strong);
-  background: transparent;
+  border: 1px solid rgba(247, 234, 219, 0.38);
+  background: rgba(247, 234, 219, 0.08);
   font-size: 0.76rem;
   font-weight: 600;
-  color: var(--ink-secondary);
+  color: var(--shruti-ivory);
+  text-decoration: none;
   cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
 }
 
 .auth-logout-btn:hover {
-  border-color: var(--shruti-wine);
-  color: var(--shruti-wine);
+  border-color: var(--shruti-gold);
+  background: rgba(241, 196, 129, 0.16);
+  color: var(--shruti-gold-hover);
+}
+
+.auth-logout-btn:focus-visible {
+  outline: 2px solid var(--shruti-gold);
+  outline-offset: 2px;
 }
 
 @media (max-width: 760px) {
