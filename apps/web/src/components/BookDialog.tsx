@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, BookOpen, ExternalLink, FileText, GitFork, Info, Trash2, X } from "lucide-react";
+import { ArrowRight, BookOpen, ExternalLink, FileText, FolderInput, GitFork, Info, Trash2, X } from "lucide-react";
 import type { Book } from "@book-tale/shared";
 import { BookCover } from "./BookCover";
 
@@ -9,6 +9,7 @@ export function BookDialog({
   onClose,
   onStart,
   onDelete,
+  onOrganize,
   inDebate = false,
 }: {
   book: Book;
@@ -16,6 +17,7 @@ export function BookDialog({
   onClose: () => void;
   onStart: (book: Book) => void;
   onDelete?: (book: Book) => Promise<void> | void;
+  onOrganize?: (book: Book) => void;
   inDebate?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -192,6 +194,11 @@ export function BookDialog({
               </>
             )}
 
+            {onOrganize && (
+              <button type="button" className="outline btn-sm" disabled={deleting} onClick={() => onOrganize(book)}>
+                <FolderInput size={15} aria-hidden="true" /> Move to section
+              </button>
+            )}
             {book.source === "upload" && onDelete && (
               <div className="dialog-delete-slot">
                 {confirmingDelete ? (

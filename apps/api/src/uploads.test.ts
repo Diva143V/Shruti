@@ -1,7 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { SourcePassage } from "@book-tale/shared";
+import { classifyPdfDocument } from "./pdfDocumentKind.js";
 import { selectPassages } from "./uploads.js";
+
+test("classifyPdfDocument detects research papers from extracted headings without a model", () => {
+  const pages = [
+    { page: 1, text: "Urban shade and air temperature\nAbstract: We measured temperatures at 24 sites." },
+    { page: 2, text: "2. Materials and methods\nWe recorded daily maximum temperatures.\n3. Results\nShaded sites were cooler." },
+    { page: 8, text: "References\nSmith et al. (2020)." },
+  ];
+  assert.equal(classifyPdfDocument(pages, "Pilot study", "Uploaded PDF"), "research-paper");
+  assert.equal(classifyPdfDocument(pages.slice(0, 1), "Pilot study", "Uploaded PDF"), "other");
+  assert.equal(classifyPdfDocument([{ page: 1, text: "A Novel\nChapter One\nThe train arrived late." }], "Late Train", "Uploaded PDF"), "novel");
+  assert.equal(classifyPdfDocument([{ page: 1, text: "Summary\nWeek 1 Notes\nReferences\nRead chapter 6." }], "Course Notes", "Uploaded PDF"), "other");
+});
 
 test("selectPassages avoids substring false positives like art in start or age in page", () => {
   const pages: SourcePassage[] = [

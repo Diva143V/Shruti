@@ -580,6 +580,9 @@ function App() {
           <Library
             books={books}
             onUploaded={(uploaded) => setBooks((previous) => [uploaded, ...previous])}
+            onUpdated={(updated) =>
+              setBooks((previous) => previous.map((book) => book.id === updated.id ? updated : book))
+            }
             onDeleted={handleDeleteBook}
             onStart={startStory}
           />

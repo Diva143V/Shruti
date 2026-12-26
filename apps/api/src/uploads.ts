@@ -3,13 +3,15 @@ import { cp, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/pro
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PDFParse } from "pdf-parse";
+import { RESEARCH_UPLOAD_SECTION } from "@book-tale/shared";
 import type { Book, BookPagesResponse, SourcePassage } from "@book-tale/shared";
 import { books as catalogBooks } from "./books.js";
 import { inferAudioProfileForUpload } from "./bookAudioProfiles.js";
 import { callChatModel, mode } from "./debate.js";
+import { classifyPdfDocument } from "./pdfDocumentKind.js";
 import { analyzePdfStructure } from "./pdfStructure.js";
 import { generateUploadTemplate } from "./uploadTemplate.js";
-import type { UploadStore } from "./uploadStore.js";
+import type { UploadMetadataPatch, UploadStore } from "./uploadStore.js";
 
 let uploadStore: UploadStore | undefined;
 
@@ -21,6 +23,7 @@ const root =
   process.env.UPLOAD_DIR || fileURLToPath(new URL("../../../data/uploads", import.meta.url));
 const MAX_COVER_BYTES = 4 * 1024 * 1024;
 const UUID_RE = /^[a-f0-9-]{36}$/;
+const pendingMetadataWrites = new Map<string, Promise<Book | undefined>>();
 
 export interface UploadedBook {
   book: Book;
@@ -196,6 +199,45 @@ export async function getUploadPdf(owner: string, id: string): Promise<Buffer | 
   }
 }
 
+async function updateUploadMetadata(
+  owner: string,
+  id: string,
+  patch: UploadMetadataPatch,
+): Promise<Book | undefined> {
+  if (!UUID_RE.test(id)) return undefined;
+  if (uploadStore) return uploadStore.updateBookMeta?.(owner, id, patch);
+
+  const bookPath = join(root, owner, id, "book.json");
+  const previous = pendingMetadataWrites.get(bookPath);
+  const write = (async () => {
+    await previous?.catch(() => undefined);
+    const record = await getUpload(owner, id);
+    if (!record) return undefined;
+    const book = { ...record.book, ...patch };
+    const temporary = join(root, owner, id, `.book-${randomUUID()}.json`);
+    try {
+      await writeFile(temporary, JSON.stringify({ ...record, book }));
+      await rename(temporary, bookPath);
+      return book;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      throw error;
+    } finally {
+      await rm(temporary, { force: true });
+    }
+  })();
+  pendingMetadataWrites.set(bookPath, write);
+  try {
+    return await write;
+  } finally {
+    if (pendingMetadataWrites.get(bookPath) === write) pendingMetadataWrites.delete(bookPath);
+  }
+}
+
+export function updateUploadSection(owner: string, id: string, uploadSection: string | null) {
+  return updateUploadMetadata(owner, id, { uploadSection });
+}
+
 export async function updateUploadStructure(
   owner: string,
   id: string,
@@ -220,8 +262,7 @@ export async function updateUploadStructure(
   const backMatterPages: number[] = [];
   for (let p = clampedEnd + 1; p <= totalPages; p += 1) backMatterPages.push(p);
 
-  const nextBook: Book = {
-    ...uploaded.book,
+  return updateUploadMetadata(owner, id, {
     structure: {
       storyStartPage: clampedStart,
       storyEndPage: clampedEnd,
@@ -231,15 +272,7 @@ export async function updateUploadStructure(
       reason: `Custom start page set to page ${clampedStart}.`,
       source: "user",
     },
-  };
-
-  if (uploadStore?.updateBookMeta) {
-    const ok = await uploadStore.updateBookMeta(owner, id, nextBook);
-    return ok ? nextBook : undefined;
-  }
-  const bookPath = join(root, owner, id, "book.json");
-  await writeFile(bookPath, JSON.stringify({ ...uploaded, book: nextBook }));
-  return nextBook;
+  });
 }
 
 export async function deleteUpload(owner: string, id: string): Promise<boolean> {
@@ -326,6 +359,7 @@ export async function createUpload(owner: string, file: Express.Multer.File): Pr
       }),
     ]);
 
+    const documentKind = classifyPdfDocument(pages, title, template.genre);
     const audioProfile = inferAudioProfileForUpload(title, template.genre, pages);
     const id = randomUUID();
     record = {
@@ -334,6 +368,8 @@ export async function createUpload(owner: string, file: Express.Multer.File): Pr
         title,
         author,
         source: "upload",
+        documentKind,
+        uploadSection: documentKind === "research-paper" ? RESEARCH_UPLOAD_SECTION : null,
         genre: template.genre,
         thesis: template.thesis,
         starterPrompts: template.starterPrompts,

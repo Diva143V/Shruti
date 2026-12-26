@@ -115,6 +115,9 @@ export interface BookAudioProfile {
   emotionHint?: string;
 }
 
+export const RESEARCH_UPLOAD_SECTION = "Research papers";
+export const UPLOAD_SECTION_NAME_LIMIT = 48;
+
 export interface Book {
   id: string;
   title: string;
@@ -123,6 +126,8 @@ export interface Book {
   reference: string;
   genre: string;
   source: "sample" | "upload";
+  documentKind?: "research-paper" | "novel" | "other";
+  uploadSection?: string | null;
   collection?: BookCollection;
   mcpCorpus?: VisvarupaCorpus;
   coverIndex?: number;

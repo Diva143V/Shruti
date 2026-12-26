@@ -5,15 +5,18 @@ import {
   ChevronLeft,
   ChevronRight,
   FileUp,
+  Folder,
+  FolderInput,
   Loader2,
   Search,
   Upload,
   X,
 } from "lucide-react";
-import type { Book } from "@book-tale/shared";
+import { RESEARCH_UPLOAD_SECTION, type Book } from "@book-tale/shared";
 import { request } from "../api";
 import { BookCover } from "./BookCover";
 import { BookDialog } from "./BookDialog";
+import { UploadSectionForm } from "./UploadSectionForm";
 
 const PREFERRED_GENRE_ORDER = [
   "Novels",
@@ -31,6 +34,10 @@ type LibraryTab = "modern" | "classics" | "sacred" | "upload";
 
 function searchKey(value: string): string {
   return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+}
+
+function uploadSectionKey(section: string | null | undefined): string {
+  return section?.toLowerCase() ?? "";
 }
 
 function bookMatchesTab(book: Book, tab: LibraryTab): boolean {
@@ -51,11 +58,13 @@ function bookMatchesTab(book: Book, tab: LibraryTab): boolean {
 export function Library({
   books,
   onUploaded,
+  onUpdated,
   onDeleted,
   onStart,
 }: {
   books: Book[];
   onUploaded: (book: Book) => void;
+  onUpdated: (book: Book) => void;
   onDeleted: (book: Book) => Promise<void>;
   onStart: (book: Book) => void;
 }) {
@@ -65,6 +74,8 @@ export function Library({
   const [sort, setSort] = useState<"featured" | "title" | "author">("featured");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Book>();
+  const [organizing, setOrganizing] = useState<Book>();
+  const [section, setSection] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [status, setStatus] = useState<{ message: string; book?: Book } | null>(null);
   const [error, setError] = useState("");
@@ -86,22 +97,32 @@ export function Library({
     () => books.filter((b) => bookMatchesTab(b, "sacred")).length,
     [books]
   );
-  const uploadCount = useMemo(
-    () => books.filter((b) => bookMatchesTab(b, "upload")).length,
-    [books]
-  );
+  const uploads = useMemo(() => books.filter((book) => book.source === "upload"), [books]);
+  const sections = useMemo(() => {
+    const groups = new Map<string, { label: string; count: number }>();
+    for (const book of uploads) {
+      const key = uploadSectionKey(book.uploadSection);
+      const group = groups.get(key);
+      if (group) group.count += 1;
+      else groups.set(key, { label: book.uploadSection || "Unfiled", count: 1 });
+    }
+    return groups;
+  }, [uploads]);
+  const activeSection = section !== null && sections.has(section) ? section : null;
+  const namedSections = [...sections.entries()].filter(([key]) => key !== "").map(([, group]) => group.label);
 
   const collections: { id: LibraryTab; label: string; count: number }[] = [
     { id: "modern", label: "Modern novels", count: modernCount },
     { id: "classics", label: "Classics", count: classicsCount },
     { id: "sacred", label: "Sacred texts", count: sacredCount },
-    { id: "upload", label: "My uploads", count: uploadCount },
+    { id: "upload", label: "My uploads", count: uploads.length },
   ];
 
   function selectCollection(collection: LibraryTab) {
     setTab(collection);
     setGenre("All books");
     setPage(1);
+    if (collection !== "upload") setOrganizing(undefined);
   }
 
   const activeGenres = useMemo(() => {
@@ -132,18 +153,40 @@ export function Library({
     const q = searchKey(query);
     const list = books.filter((book) => {
       if (!bookMatchesTab(book, tab)) return false;
-      if (genre !== "All books" && book.genre !== genre) return false;
+      if (tab === "upload") {
+        if (activeSection !== null && uploadSectionKey(book.uploadSection) !== activeSection) return false;
+      } else if (genre !== "All books" && book.genre !== genre) return false;
       if (!q) return true;
-      return searchKey(`${book.title} ${book.author} ${book.genre}`).includes(q);
+      return searchKey(`${book.title} ${book.author} ${book.genre} ${book.uploadSection ?? ""}`).includes(q);
     });
     if (sort === "title") return [...list].sort((a, b) => a.title.localeCompare(b.title));
     if (sort === "author") return [...list].sort((a, b) => a.author.localeCompare(b.author));
     return list;
-  }, [books, tab, genre, query, sort]);
+  }, [books, tab, genre, query, sort, activeSection]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const activePage = Math.min(page, totalPages);
   const visible = filtered.slice((activePage - 1) * PAGE_SIZE, activePage * PAGE_SIZE);
+
+  function organize(book: Book) {
+    selectCollection("upload");
+    setSelected(undefined);
+    setOrganizing(book);
+  }
+
+  async function saveSection(book: Book, name: string | null) {
+    const updated = await request<Book>(`/api/books/${encodeURIComponent(book.id)}/upload-section`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ section: name }),
+    });
+    onUpdated(updated);
+    setOrganizing(undefined);
+    setSection(uploadSectionKey(updated.uploadSection));
+    setQuery("");
+    setPage(1);
+    setStatus({ message: `“${updated.title}” is in ${updated.uploadSection ?? "Unfiled"}.`, book: updated });
+  }
 
   async function upload(files: FileList | null) {
     if (uploadLock.current || !files?.length) return;
@@ -177,7 +220,12 @@ export function Library({
       setGenre("All books");
       setQuery("");
       setPage(1);
-      setStatus({ message: `"${book.title}" is ready to debate.`, book });
+      setSection(book.uploadSection ? uploadSectionKey(book.uploadSection) : null);
+      setOrganizing(book.documentKind === "other" ? book : undefined);
+      const message = book.uploadSection === RESEARCH_UPLOAD_SECTION
+        ? `Research paper detected. “${book.title}” was added to Research papers.`
+        : `“${book.title}” is ready to read or debate.`;
+      setStatus({ message, book });
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Upload failed. Please try again."
@@ -287,13 +335,16 @@ export function Library({
           </div>
           <div className="status-banner-actions">
             {status.book && (
-              <button
-                type="button"
-                className="primary btn-sm"
-                onClick={() => onStart(status.book!)}
-              >
-                Read or listen <ArrowRight size={15} />
-              </button>
+              <>
+                {!organizing && (
+                  <button type="button" className="outline btn-sm" onClick={() => organize(status.book!)}>
+                    <FolderInput size={15} aria-hidden="true" /> Move to section
+                  </button>
+                )}
+                <button type="button" className="primary btn-sm" onClick={() => onStart(status.book!)}>
+                  Read or listen <ArrowRight size={15} />
+                </button>
+              </>
             )}
             {!uploading && (
               <button
@@ -394,7 +445,35 @@ export function Library({
       </div>
 
       <div id="library-results" role="tabpanel" aria-labelledby={`collection-${tab}`}>
-        {activeGenres.length > 2 && (
+        {tab === "upload" && uploads.length > 0 && (
+          <div className="upload-sections" role="group" aria-label="Upload sections">
+            {[[null, { label: "All uploads", count: uploads.length }] as const, ...sections.entries()].map(([key, group]) => (
+              <button
+                key={key === null ? "all" : `section:${key}`}
+                type="button"
+                aria-pressed={activeSection === key}
+                onClick={() => {
+                  setSection(key);
+                  setPage(1);
+                }}
+              >
+                {key !== null && <Folder size={15} aria-hidden="true" />}
+                <span>{group.label}</span>
+                <span className="tab-count">{group.count}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {tab === "upload" && organizing && (
+          <UploadSectionForm
+            key={organizing.id}
+            book={organizing}
+            sections={namedSections}
+            onSave={(name) => saveSection(organizing, name)}
+            onCancel={() => setOrganizing(undefined)}
+          />
+        )}
+        {tab !== "upload" && activeGenres.length > 2 && (
           <div className="genre-chips" role="group" aria-label="Filter by genre">
             {activeGenres.map((value) => (
               <button
@@ -436,11 +515,14 @@ export function Library({
                   <div className="book-card-meta">
                     <span className="book-card-genre">
                       {book.source === "upload" && book.pageCount
-                        ? `${book.genre} · ${book.pageCount} pp`
+                        ? `${book.documentKind === "research-paper" ? "Research paper" : book.genre} · ${book.pageCount} pp`
                         : book.genre}
                     </span>
                     <h2>{book.title}</h2>
                     <p>{book.author}</p>
+                    {tab === "upload" && activeSection === null && book.uploadSection && (
+                      <span className="upload-card-section"><Folder size={13} aria-hidden="true" /> {book.uploadSection}</span>
+                    )}
                   </div>
                 </button>
               ))}
@@ -452,7 +534,7 @@ export function Library({
                 {filtered.length === 1 ? "book" : "books"}
                 {tab === "sacred"
                   ? " · Live verse links via Viśvarūpa MCP (graph data CC BY 4.0)."
-                  : " · Contemporary titles include theme prompts only (no copyrighted text)."}
+                  : tab === "upload" ? "" : " · Contemporary titles include theme prompts only (no copyrighted text)."}
               </span>
               {totalPages > 1 && (
                 <nav className="pagination" aria-label="Book pages">
@@ -490,7 +572,7 @@ export function Library({
             <div className="upload-empty-icon">
               <FileUp size={34} strokeWidth={1.5} />
             </div>
-            <h2>Bring your own book</h2>
+            <h2>Bring your own PDF</h2>
             <p>
               Upload a text-based PDF (up to 20 MB and 600 pages). We’ll retrieve
               relevant passages and cite page numbers as you debate.
@@ -506,7 +588,7 @@ export function Library({
             >
               <Upload size={17} /> Choose a PDF file
             </button>
-            <small>Private to your browser session · Unlocked text PDFs only</small>
+            <small>Private to you · Unlocked text PDFs only</small>
           </div>
         ) : (
           <div className="empty-state">
@@ -521,6 +603,7 @@ export function Library({
               onClick={() => {
                 setQuery("");
                 setGenre("All books");
+                setSection(null);
                 setPage(1);
               }}
             >
@@ -537,6 +620,7 @@ export function Library({
           books={books}
           onClose={() => setSelected(undefined)}
           onStart={onStart}
+          onOrganize={selected.source === "upload" ? organize : undefined}
           onDelete={
             selected.source === "upload"
               ? async (target) => {

@@ -397,6 +397,31 @@ test("two users have strict isolation across uploads, journal, progress, and opt
   const aliceProg = await (await fetch(`${baseUrl}/api/books/${anonUploadId}/progress`, { headers: { Cookie: aliceCookie } })).json();
   assert.equal(aliceProg.progress.completed, true);
 
+  const sectionPath = `${baseUrl}/api/books/${anonUploadId}/upload-section`;
+  function moveUpload(cookie: string, section: string | null) {
+    return fetch(sectionPath, {
+      method: "PATCH",
+      headers: { Cookie: cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ section }),
+    });
+  }
+  assert.equal((await moveUpload(aliceCookie, "   ")).status, 400);
+  assert.equal((await moveUpload(aliceCookie, "a".repeat(49))).status, 400);
+  const [moved, restructured] = await Promise.all([
+    moveUpload(aliceCookie, "  Course   notes  "),
+    fetch(`${baseUrl}/api/books/${anonUploadId}/structure`, {
+      method: "PATCH",
+      headers: { Cookie: aliceCookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ storyStartPage: 1 }),
+    }),
+  ]);
+  assert.equal(moved.status, 200);
+  assert.equal(restructured.status, 200);
+  const savedUpload = await uploadStore.get(aliceRegJson.user.id, anonUploadId);
+  assert.equal(savedUpload?.book.uploadSection, "Course notes");
+  assert.equal(savedUpload?.book.structure?.source, "user");
+  assert.equal(savedUpload?.pages[0]?.text, "Hello anonymous world.");
+
   // Bob registers on the same server — must NOT see ANY of Alice's data!
   const bobReg = await fetch(`${baseUrl}/api/auth/register`, {
     method: "POST",
@@ -405,6 +430,10 @@ test("two users have strict isolation across uploads, journal, progress, and opt
   });
   assert.equal(bobReg.status, 201);
   const bobCookie = mergeCookies("", bobReg.headers.getSetCookie());
+
+  assert.equal((await moveUpload(bobCookie, "Bob's notes")).status, 404);
+  assert.equal((await uploadStore.get(aliceRegJson.user.id, anonUploadId))?.book.uploadSection, "Course notes");
+  assert.equal((await (await moveUpload(aliceCookie, null)).json()).uploadSection, null);
 
   const bobBooks = await (await fetch(`${baseUrl}/api/books`, { headers: { Cookie: bobCookie } })).json();
   assert.equal(bobBooks.length, books.length);

@@ -17,6 +17,8 @@ export interface StoredUploadRecord {
   pages: SourcePassage[];
 }
 
+export type UploadMetadataPatch = Partial<Pick<Book, "structure" | "uploadSection">>;
+
 export interface UploadStore {
   list(owner: string): Promise<Book[]>;
   get(owner: string, id: string): Promise<StoredUploadRecord | undefined>;
@@ -24,7 +26,7 @@ export interface UploadStore {
   getPageByPdfNumber?(owner: string, id: string, pdfPage: number): Promise<BookPagesResponse | undefined>;
   getCover(owner: string, id: string): Promise<{ data: Buffer; mime: string } | undefined>;
   getPdf?(owner: string, id: string): Promise<Buffer | undefined>;
-  updateBookMeta?(owner: string, id: string, book: Book): Promise<boolean>;
+  updateBookMeta?(owner: string, id: string, patch: UploadMetadataPatch): Promise<Book | undefined>;
   save(
     owner: string,
     record: StoredUploadRecord,
@@ -155,15 +157,16 @@ export async function createPostgresUploadStore(pool: pg.Pool): Promise<UploadSt
       }
       return Buffer.from(result.rows[0].pdf_data as Uint8Array);
     },
-    async updateBookMeta(owner, id, book) {
+    async updateBookMeta(owner, id, patch) {
       const ownerHash = hashOwner(owner);
       const result = await pool.query(
         `UPDATE public.book_tale_uploads
-         SET book = $3::jsonb
-         WHERE owner_hash = $1 AND id = $2`,
-        [ownerHash, id, stripNullBytesJson(book)]
+         SET book = book || $3::jsonb
+         WHERE owner_hash = $1 AND id = $2
+         RETURNING book`,
+        [ownerHash, id, stripNullBytesJson(patch)]
       );
-      return (result.rowCount ?? 0) > 0;
+      return result.rows[0]?.book as Book | undefined;
     },
     async save(owner, record, cover, pdf) {
       const ownerHash = hashOwner(owner);

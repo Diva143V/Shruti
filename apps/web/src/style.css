@@ -882,6 +882,125 @@ svg {
 }
 
 /* Book Grid & Tactile Cards */
+.upload-sections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 20px;
+}
+
+.upload-sections button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  max-width: 100%;
+  padding: 6px 12px;
+  border: 1px solid var(--shruti-line);
+  border-radius: 8px;
+  background: var(--shruti-surface);
+  color: var(--shruti-ink);
+  font-size: 13px;
+}
+
+.upload-sections button[aria-pressed="true"] {
+  border-color: var(--shruti-accent);
+  background: var(--shruti-tint);
+  color: var(--shruti-accent-strong);
+}
+
+.upload-sections button svg,
+.upload-card-section svg {
+  flex-shrink: 0;
+}
+
+.upload-sections button span,
+.upload-card-section {
+  overflow-wrap: anywhere;
+}
+
+.upload-section-form {
+  margin-bottom: 24px;
+  padding: clamp(14px, 3vw, 22px);
+  border: 1px solid var(--shruti-line);
+  border-radius: 12px;
+  background: var(--shruti-surface);
+}
+
+.upload-section-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 14px;
+  color: var(--shruti-accent-strong);
+}
+
+.upload-section-heading svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+
+.upload-section-heading h2,
+.upload-section-heading p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.upload-section-heading h2 {
+  color: var(--shruti-ink);
+  font: 650 22px/1.2 var(--shruti-serif);
+}
+
+.upload-section-heading p {
+  color: var(--ink-secondary);
+  font-size: 13px;
+}
+
+.upload-section-fields,
+.upload-section-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 12px;
+}
+
+.upload-section-fields label {
+  display: grid;
+  gap: 5px;
+  width: min(100%, 240px);
+  color: var(--shruti-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.upload-section-fields input,
+.upload-section-fields select {
+  width: 100%;
+  min-height: 42px;
+  padding: 7px 10px;
+  border: 1px solid var(--shruti-line);
+  border-radius: 8px;
+  background: var(--shruti-paper);
+  color: var(--shruti-ink);
+}
+
+.upload-section-actions button { min-height: 42px; }
+.status-banner-actions { flex-wrap: wrap; }
+
+.upload-section-error {
+  margin: 10px 0 0;
+  color: #8f1d14;
+}
+
+.upload-card-section {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  color: var(--shruti-accent-strong);
+  font-size: 12px;
+}
+
 .book-grid {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));

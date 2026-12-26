@@ -2,6 +2,7 @@ import express from "express";
 import multer from "multer";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
+import { RESEARCH_UPLOAD_SECTION, UPLOAD_SECTION_NAME_LIMIT } from "@book-tale/shared";
 import { fileURLToPath } from "node:url";
 import { books } from "./books.js";
 import { debate, generateDigest, recap, mode } from "./debate.js";
@@ -20,7 +21,7 @@ import type { AppConfig } from "./config.js";
 import { createNoopJournalStore, type JournalStore } from "./journalStore.js";
 import { createNoopProgressStore, type ProgressStore } from "./progressStore.js";
 import type { createMemoryWorkflow } from "./memoryWorkflow.js";
-import { createUpload, deleteUpload, getUpload, getUploadCover, getUploadPages, getUploadPdf, listUploads, selectPassages, updateUploadStructure, UploadError } from "./uploads.js";
+import { createUpload, deleteUpload, getUpload, getUploadCover, getUploadPages, getUploadPdf, listUploads, selectPassages, updateUploadSection, updateUploadStructure, UploadError } from "./uploads.js";
 import { fetchVisvarupaVerses } from "./visvarupa.js";
 import { resolveVoiceSettings, VOICE_OPTIONS, voiceSettingsSchema } from "./voiceCatalog.js";
 import { chunkTextForPro } from "./voiceGateway.js";
@@ -792,6 +793,32 @@ app.patch("/api/books/:id/structure", rateLimit(20, "book-structure"), async (re
     parsed.data.storyStartPage,
     parsed.data.storyEndPage
   );
+  if (!updated) {
+    res.status(404).json({ error: "Uploaded book not found." });
+    return;
+  }
+  res.json(updated);
+});
+const uploadSectionSchema = z.object({
+  section: z.string()
+    .max(256)
+    .refine((value) => !/\p{Cc}/u.test(value))
+    .transform((value) => value.normalize("NFKC").trim().replace(/\s+/g, " "))
+    .pipe(z.string().min(1).max(UPLOAD_SECTION_NAME_LIMIT)
+      .refine((value) => !["unfiled", "all uploads"].includes(value.toLowerCase())))
+    .nullable(),
+});
+app.patch("/api/books/:id/upload-section", rateLimit(30, "upload-section"), async (req, res) => {
+  const parsed = uploadSectionSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: `Choose a section name between 1 and ${UPLOAD_SECTION_NAME_LIMIT} characters. All uploads and Unfiled are reserved names.` });
+    return;
+  }
+  const { section } = parsed.data;
+  const label = section?.toLowerCase() === RESEARCH_UPLOAD_SECTION.toLowerCase()
+    ? RESEARCH_UPLOAD_SECTION
+    : section;
+  const updated = await updateUploadSection(res.locals.owner, readBookIdParam(req.params.id), label);
   if (!updated) {
     res.status(404).json({ error: "Uploaded book not found." });
     return;
