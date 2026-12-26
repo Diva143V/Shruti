@@ -159,9 +159,14 @@ test("registerSchema validates usernames, normalizes case, and rejects reserved 
 test("register -> me -> logout -> login works with HttpOnly cookies and never exposes synthetic emails", async (t) => {
   const { baseUrl } = await setupServer(t);
 
-  // Unauthenticated endpoints return 401; /api/health & /api/auth/me stay public.
+  // Unauthenticated endpoints return 401; /api/health, /api/catalog & /api/auth/me stay public.
   assert.equal((await fetch(`${baseUrl}/api/books`)).status, 401);
   assert.equal((await fetch(`${baseUrl}/api/journal`)).status, 401);
+  const catalogRes = await fetch(`${baseUrl}/api/catalog`);
+  assert.equal(catalogRes.status, 200);
+  const catalogList = (await catalogRes.json()) as Array<{ source: string }>;
+  assert.equal(catalogList.length, books.length);
+  assert.ok(catalogList.every((b) => b.source === "sample"));
   assert.equal((await fetch(`${baseUrl}/api/books/upload`, { method: "POST" })).status, 401);
   assert.equal(
     (

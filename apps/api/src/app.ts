@@ -94,6 +94,7 @@ app.use("/api", (req, res, next) => {
   // Public auth/health/catalog-option endpoints do not require an active session.
   const isPublic =
     req.path === "/health" ||
+    req.path === "/catalog" ||
     req.path === "/voice/options" ||
     req.path === "/auth/me" ||
     req.path === "/auth/login" ||
@@ -694,6 +695,7 @@ app.delete("/api/journal/:id", rateLimit(30, "journal-write"), async (req, res) 
   }
   res.json({ deleted: true, id });
 });
+app.get("/api/catalog", (_req, res) => res.json(books));
 app.get("/api/books", async (_req, res) => res.json([...books, ...await listUploads(res.locals.owner)]));
 app.get("/api/books/:id/reading", async (req, res) => {
   const uploaded = await getUpload(res.locals.owner, readBookIdParam(req.params.id));

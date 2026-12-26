@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ArrowRight, BookOpen, MessageSquare, Radio } from "lucide-react";
+import { ArrowRight, BookOpen, KeyRound, MessageSquare, Radio, X } from "lucide-react";
 import type { AuthUser, Book, HealthResponse, JournalEntry, Message } from "@book-tale/shared";
 import {
   clearDebatePassageSeed,
@@ -8,6 +8,7 @@ import {
   deleteJournalRemote,
   getAuthMe,
   getJournalRemote,
+  getSarvamKeyStatus,
   logoutUser,
   request,
   saveJournalRemote,
@@ -46,8 +47,43 @@ function App() {
   const [error, setError] = useState("");
   const [journalEntries, setJournalEntries] = useState<JournalEntry[]>([]);
   const [signingOut, setSigningOut] = useState(false);
+  const [hasSarvamKey, setHasSarvamKey] = useState<boolean | null>(null);
+  const [showKeyReminder, setShowKeyReminder] = useState(false);
+  const [reminderDismissed, setReminderDismissed] = useState(() => {
+    try {
+      return window.sessionStorage.getItem("shruti.sarvam-key-reminder-dismissed") === "1";
+    } catch {
+      return false;
+    }
+  });
   const loadSeqRef = useRef(0);
   const pendingRouteRef = useRef<string | null>(null);
+
+  const maybeShowKeyReminder = useCallback(() => {
+    if (hasSarvamKey === false && !reminderDismissed && health?.mode === "live") {
+      setShowKeyReminder(true);
+    }
+  }, [hasSarvamKey, reminderDismissed, health?.mode]);
+
+  const dismissKeyReminder = useCallback(() => {
+    setShowKeyReminder(false);
+    setReminderDismissed(true);
+    try {
+      window.sessionStorage.setItem("shruti.sarvam-key-reminder-dismissed", "1");
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const refreshSarvamKeyStatus = useCallback(async () => {
+    try {
+      const status = await getSarvamKeyStatus();
+      setHasSarvamKey(status.configured);
+      if (status.configured) setShowKeyReminder(false);
+    } catch {
+      // keep existing status on transient error
+    }
+  }, []);
 
   const clearClientSessionState = useCallback(() => {
     loadSeqRef.current += 1;
@@ -62,6 +98,8 @@ function App() {
     setBooks([]);
     setJournalEntries([]);
     setLastBook("");
+    setHasSarvamKey(null);
+    setShowKeyReminder(false);
   }, []);
 
   useEffect(() => {
@@ -89,6 +127,16 @@ function App() {
         const nextHealth = knownHealth ?? (await request<HealthResponse>("/api/health"));
         if (loadSeqRef.current !== seq) return;
         setHealth(nextHealth);
+        if (nextHealth.mode === "live") {
+          void getSarvamKeyStatus()
+            .then((status) => {
+              if (loadSeqRef.current === seq) {
+                setHasSarvamKey(status.configured);
+                if (status.configured) setShowKeyReminder(false);
+              }
+            })
+            .catch(() => {});
+        }
         if (nextHealth.dbReady) {
           try {
             const remote = await getJournalRemote();
@@ -192,6 +240,13 @@ function App() {
   const isLogin = route === "#/login";
   const isRegister = route === "#/register";
   const isProfile = route === "#/profile";
+  const prevIsProfileRef = useRef(isProfile);
+  useEffect(() => {
+    if (prevIsProfileRef.current && !isProfile && user) {
+      void refreshSarvamKeyStatus();
+    }
+    prevIsProfileRef.current = isProfile;
+  }, [isProfile, user, refreshSarvamKeyStatus]);
   const showAuthScreen = authChecked && authEnabled && !user;
   const isStory = route.startsWith("#/story/");
   const isRead = route === "#/read" || route.startsWith("#/read/");
@@ -210,17 +265,20 @@ function App() {
 
   function start(selectedBook: Book) {
     setLastBook(selectedBook.id);
+    maybeShowKeyReminder();
     location.hash = "/debate/" + selectedBook.id;
     window.scrollTo({ top: 0 });
   }
 
   function startStory(selectedBook: Book) {
     setLastBook(selectedBook.id);
+    maybeShowKeyReminder();
     location.hash = "/story/" + selectedBook.id;
   }
 
   function startRead(selectedBook: Book) {
     setLastBook(selectedBook.id);
+    maybeShowKeyReminder();
     location.hash = "/read/" + selectedBook.id;
     window.scrollTo({ top: 0 });
   }
@@ -509,6 +567,21 @@ function App() {
           />
         )}
       </div>
+      {showKeyReminder && !showAuthScreen && !isProfile && (
+        <aside className="app-key-toast" role="status" aria-label="Sarvam API key reminder">
+          <KeyRound size={16} aria-hidden="true" />
+          <p>
+            <strong>No Sarvam API key added yet.</strong> Add your key in{" "}
+            <a href="#/profile" onClick={() => setShowKeyReminder(false)}>
+              Profile
+            </a>{" "}
+            for live AI narration, translation, and voice debates (browser narration still works).
+          </p>
+          <button type="button" aria-label="Dismiss reminder" onClick={dismissKeyReminder}>
+            <X size={15} />
+          </button>
+        </aside>
+      )}
     </div>
   );
 }

@@ -1,9 +1,69 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { ArrowDown, ArrowRight, AudioLines, BookOpen, Headphones, Mic, Play, Sparkles, Square } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import {
+  ArrowDown,
+  ArrowRight,
+  AudioLines,
+  BookOpen,
+  Headphones,
+  KeyRound,
+  LogIn,
+  Mic,
+  Play,
+  Sparkles,
+  Square,
+  UserPlus,
+  X,
+} from "lucide-react";
+import type { AuthSessionResponse, AuthUser, Book, SarvamKeyStatus } from "@book-tale/shared";
 import { useBookScroll } from "./useBookScroll";
 import "./Home.css";
 
 const library = "/app/#/library";
+const KEY_REMINDER_DISMISS_KEY = "shruti.sarvam-key-reminder-dismissed";
+
+type CatalogTab = "all" | "modern" | "classics" | "sacred";
+
+function matchesCatalogTab(book: Book, tab: CatalogTab): boolean {
+  if (tab === "all") return true;
+  if (tab === "sacred") return book.collection === "sacred";
+  if (tab === "classics") {
+    return book.collection === "classics" || (book.collection === undefined && book.coverIndex !== undefined);
+  }
+  return book.collection === "modern" || (book.collection === undefined && book.coverIndex === undefined);
+}
+
+function LandingBookArtwork({ book }: { book: Book }) {
+  if (book.coverIndex !== undefined) {
+    return (
+      <div
+        className="landing-book-sprite"
+        role="img"
+        aria-label={`${book.title} by ${book.author} cover`}
+        style={{
+          backgroundImage: "url(/book-covers.png)",
+          backgroundSize: "600% 200%",
+          backgroundPosition: `${(book.coverIndex % 6) * 20}% ${Math.floor(book.coverIndex / 6) * 100}%`,
+        }}
+      />
+    );
+  }
+  if (book.coverUrl) {
+    return (
+      <img
+        src={book.coverUrl}
+        alt={book.title}
+        loading="lazy"
+        className={book.collection === "sacred" ? "sacred-fit" : ""}
+      />
+    );
+  }
+  return (
+    <div className="landing-book-card-fallback">
+      <BookOpen size={24} strokeWidth={1.4} aria-hidden="true" />
+      <span>{book.title}</span>
+    </div>
+  );
+}
 
 const chapters = [
   { label: "Cover", destination: "#cover" },
@@ -198,12 +258,87 @@ export function Home() {
   const motion = motionOverride ?? prefersMotion;
   const { story, stage, chapter } = useBookScroll(motion);
 
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [hasSarvamKey, setHasSarvamKey] = useState<boolean | null>(null);
+  const [catalog, setCatalog] = useState<Book[]>([]);
+  const [catalogTab, setCatalogTab] = useState<CatalogTab>("all");
+  const [showAllBooks, setShowAllBooks] = useState(false);
+  const [selectedBook, setSelectedBook] = useState<Book | null>(null);
+  const [showKeyReminder, setShowKeyReminder] = useState(false);
+  const [reminderDismissed, setReminderDismissed] = useState(() => {
+    try {
+      return window.sessionStorage.getItem(KEY_REMINDER_DISMISS_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+
   useEffect(() => {
     const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
     const sync = () => setPrefersMotion(!preference.matches);
     preference.addEventListener("change", sync);
     return () => preference.removeEventListener("change", sync);
   }, []);
+
+  useEffect(() => {
+    const abort = new AbortController();
+    fetch("/api/catalog", { signal: abort.signal })
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data: unknown) => {
+        if (!abort.signal.aborted && Array.isArray(data)) {
+          setCatalog(data as Book[]);
+        }
+      })
+      .catch(() => {});
+
+    fetch("/api/auth/me", { signal: abort.signal })
+      .then((res) => (res.ok ? (res.json() as Promise<AuthSessionResponse>) : null))
+      .then((me) => {
+        if (abort.signal.aborted || !me?.authenticated || !me.user) return;
+        setUser(me.user);
+        return fetch("/api/settings/sarvam-key", { signal: abort.signal })
+          .then((res) => (res.ok ? (res.json() as Promise<SarvamKeyStatus>) : null))
+          .then((status) => {
+            if (!abort.signal.aborted && status) setHasSarvamKey(status.configured);
+          });
+      })
+      .catch(() => {});
+
+    return () => abort.abort();
+  }, []);
+
+  useEffect(() => {
+    if (!selectedBook) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSelectedBook(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedBook]);
+
+  const filteredBooks = useMemo(
+    () => catalog.filter((book) => matchesCatalogTab(book, catalogTab)),
+    [catalog, catalogTab]
+  );
+  const visibleBooks = showAllBooks ? filteredBooks : filteredBooks.slice(0, 12);
+  const missingKeyForUser = Boolean(user && hasSarvamKey === false);
+
+  function openBookPreview(book: Book) {
+    setSelectedBook(book);
+    if (missingKeyForUser && !reminderDismissed) {
+      setShowKeyReminder(true);
+    }
+  }
+
+  function dismissKeyReminder() {
+    setShowKeyReminder(false);
+    setReminderDismissed(true);
+    try {
+      window.sessionStorage.setItem(KEY_REMINDER_DISMISS_KEY, "1");
+    } catch {
+      // ignore storage errors
+    }
+  }
 
   return (
     <div className="landing" data-motion={motion ? "on" : "off"}>
@@ -213,11 +348,33 @@ export function Home() {
           <BookOpen size={26} strokeWidth={1.55} aria-hidden="true" /> Shruti
         </a>
         <nav aria-label="Homepage navigation">
+          <a className="landing-nav-link" href="#books">Books</a>
           <button className="landing-motion" type="button" aria-pressed={motion}
             onClick={() => setMotionOverride(!motion)}>
             <Sparkles size={15} aria-hidden="true" /> Motion
           </button>
-          <LibraryLink className="landing-cta-outline">Enter library</LibraryLink>
+          {user ? (
+            <>
+              <LibraryLink className="landing-cta-outline">Enter library</LibraryLink>
+              <a
+                className="landing-avatar-btn"
+                href="/app/#/profile"
+                aria-label={`Open profile for @${user.username}`}
+                title={`@${user.username} — Profile & settings`}
+              >
+                {(user.username[0] || "R").toUpperCase()}
+              </a>
+            </>
+          ) : (
+            <>
+              <a className="landing-auth-outline" href="/app/#/login">
+                <LogIn size={14} aria-hidden="true" /> Sign in
+              </a>
+              <a className="landing-cta landing-auth-link" href="/app/#/register">
+                <UserPlus size={14} aria-hidden="true" /> Register
+              </a>
+            </>
+          )}
         </nav>
       </header>
 
@@ -292,11 +449,87 @@ export function Home() {
           </div>
         </div>
         <DebatePreview />
+
+        <section id="books" className="landing-books" aria-labelledby="books-title">
+          <div className="landing-books-head">
+            <div>
+              <span className="landing-books-eyebrow">Available library</span>
+              <h2 id="books-title">Books you can <em>explore right now.</em></h2>
+              <p>
+                Click any book to preview its ideas. Sign in or create a free account to unlock
+                narration, translation, and live voice debates.
+              </p>
+            </div>
+            <div className="landing-books-tabs" role="tablist" aria-label="Filter books by collection">
+              {(
+                [
+                  ["all", "All"],
+                  ["modern", "Modern"],
+                  ["classics", "Classics"],
+                  ["sacred", "Sacred texts"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={catalogTab === key}
+                  className={catalogTab === key ? "active" : ""}
+                  onClick={() => {
+                    setCatalogTab(key);
+                    setShowAllBooks(false);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {visibleBooks.length > 0 ? (
+            <div className="landing-books-grid">
+              {visibleBooks.map((book) => (
+                <button
+                  key={book.id}
+                  type="button"
+                  className="landing-book-card"
+                  onClick={() => openBookPreview(book)}
+                >
+                  <div
+                    className={`landing-book-card-cover${book.collection === "sacred" || book.coverIndex !== undefined ? " square-art" : ""}`}
+                  >
+                    <LandingBookArtwork book={book} />
+                  </div>
+                  <div className="landing-book-card-copy">
+                    <span className="landing-book-card-genre">{book.genre}</span>
+                    <strong>{book.title}</strong>
+                    <small>{book.author}</small>
+                  </div>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="landing-books-empty">Loading available books…</p>
+          )}
+
+          {filteredBooks.length > 12 && (
+            <div className="landing-books-more">
+              <button
+                type="button"
+                className="landing-auth-outline"
+                onClick={() => setShowAllBooks((prev) => !prev)}
+              >
+                {showAllBooks ? "Show fewer books" : `Show all ${filteredBooks.length} books`}
+              </button>
+            </div>
+          )}
+        </section>
+
         <section id="enter-library" className="landing-library" aria-labelledby="shelf-title">
           <div>
             <h2 id="shelf-title">Find a book worth <em>arguing with.</em></h2>
             <p>Choose from the library or bring your own PDF.</p>
-            <LibraryLink>Enter the library</LibraryLink>
+            <LibraryLink>{user ? "Enter the library" : "Sign in to start"}</LibraryLink>
           </div>
           <div className="landing-shelf">
             {shelf.map(({ cover, title }) => <img key={cover} src={`/covers/${cover}`} alt={title} width="168" height="236" loading="lazy" />)}
@@ -308,6 +541,104 @@ export function Home() {
         <a className="landing-brand" href="/"><BookOpen size={23} aria-hidden="true" /> Shruti</a>
         <a href={library}>Library <ArrowRight size={15} aria-hidden="true" /></a>
       </footer>
+
+      {selectedBook && (
+        <div
+          className="landing-modal-backdrop"
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setSelectedBook(null);
+          }}
+        >
+          <section
+            className="landing-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="landing-book-modal-title"
+          >
+            <button
+              type="button"
+              className="landing-modal-close"
+              aria-label="Close book preview"
+              onClick={() => setSelectedBook(null)}
+            >
+              <X size={18} />
+            </button>
+            <div
+              className={`landing-modal-cover${selectedBook.collection === "sacred" || selectedBook.coverIndex !== undefined ? " square-art" : ""}`}
+            >
+              <LandingBookArtwork book={selectedBook} />
+            </div>
+            <div className="landing-modal-body">
+              <span className="landing-book-card-genre">{selectedBook.genre}</span>
+              <h2 id="landing-book-modal-title">{selectedBook.title}</h2>
+              <p className="landing-modal-author">{selectedBook.author}</p>
+              <p className="landing-modal-thesis">{selectedBook.thesis}</p>
+
+              {missingKeyForUser && (
+                <div className="landing-key-reminder" role="status">
+                  <KeyRound size={15} aria-hidden="true" />
+                  <div>
+                    <strong>No Sarvam API key added yet.</strong>{" "}
+                    Add your own key in Profile for live AI narration and voice debates, or keep
+                    using free browser narration.
+                    <a href="/app/#/profile">Add API key</a>
+                  </div>
+                </div>
+              )}
+
+              {user ? (
+                <div className="landing-modal-actions">
+                  <a
+                    className="landing-cta"
+                    href={`/app/#/story/${encodeURIComponent(selectedBook.id)}`}
+                  >
+                    <Headphones size={16} aria-hidden="true" /> Read &amp; listen
+                  </a>
+                  <a
+                    className="landing-auth-outline"
+                    href={`/app/#/debate/${encodeURIComponent(selectedBook.id)}`}
+                  >
+                    <Mic size={16} aria-hidden="true" /> Debate
+                  </a>
+                </div>
+              ) : (
+                <div className="landing-modal-gate">
+                  <p>
+                    <Headphones size={14} aria-hidden="true" /> Sign in or create a free account
+                    to hear narration, translate, and debate this book.
+                  </p>
+                  <div className="landing-modal-actions">
+                    <a className="landing-cta" href="/app/#/login">
+                      <LogIn size={15} aria-hidden="true" /> Sign in
+                    </a>
+                    <a className="landing-auth-outline" href="/app/#/register">
+                      <UserPlus size={15} aria-hidden="true" /> Register
+                    </a>
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {showKeyReminder && missingKeyForUser && !selectedBook && (
+        <aside className="landing-key-toast" role="status" aria-label="Sarvam API key reminder">
+          <KeyRound size={16} aria-hidden="true" />
+          <p>
+            <strong>Reminder:</strong> Add your Sarvam API key in{" "}
+            <a href="/app/#/profile">Profile</a> to unlock live AI narration and voice debates.
+          </p>
+          <button
+            type="button"
+            aria-label="Dismiss reminder"
+            onClick={dismissKeyReminder}
+          >
+            <X size={15} />
+          </button>
+        </aside>
+      )}
     </div>
   );
 }
