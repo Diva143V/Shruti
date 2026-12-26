@@ -1,6 +1,18 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ArrowRight, BookOpen, KeyRound, MessageSquare, Radio, X } from "lucide-react";
+import {
+  ArrowRight,
+  BookOpen,
+  BookOpenText,
+  House,
+  KeyRound,
+  LibraryBig,
+  MessageSquare,
+  MessagesSquare,
+  NotebookPen,
+  Radio,
+  X,
+} from "lucide-react";
 import type { AuthUser, Book, HealthResponse, JournalEntry, Message } from "@book-tale/shared";
 import {
   clearDebatePassageSeed,
@@ -331,43 +343,45 @@ function App() {
         <div className="header-inner">
           <a className="brand" href="/" aria-label="Shruti home">
             <span className="brand-mark" aria-hidden="true">
-              <BookOpen size={26} strokeWidth={1.55} />
+              <BookOpen size={20} strokeWidth={1.65} />
             </span>
             <span className="brand-word">Shruti</span>
           </a>
 
           {!showAuthScreen && (
             <nav className="main-nav" aria-label="Main navigation">
-              <a href="/">Home</a>
+              <a href="/"><House size={15} aria-hidden="true" /> Home</a>
               <a
                 className={isLibrary ? "active" : ""}
                 aria-current={isLibrary ? "page" : undefined}
                 href="#/library"
               >
-                Library
+                <LibraryBig size={15} aria-hidden="true" /> Library
               </a>
               <a
                 className={isRead || isStory ? "active" : ""}
                 aria-current={isRead || isStory ? "page" : undefined}
                 href={lastBook ? "#/read/" + lastBook : "#/read/"}
               >
-                Read
+                <BookOpenText size={15} aria-hidden="true" /> Read
               </a>
               <a
                 className={isDebate ? "active" : ""}
                 aria-current={isDebate ? "page" : undefined}
                 href={lastBook ? "#/debate/" + lastBook : "#/debate/"}
               >
-                Debate
+                <MessagesSquare size={15} aria-hidden="true" /> Debate
               </a>
               <a
                 className={isJournal ? "active" : ""}
                 aria-current={isJournal ? "page" : undefined}
                 href="#/journal"
               >
-                Journal
+                <NotebookPen size={15} aria-hidden="true" /> Journal
                 {journalEntries.length > 0 && (
-                  <span className="nav-count">{journalEntries.length}</span>
+                  <span className="nav-count" aria-label={`${journalEntries.length} saved debates`}>
+                    {journalEntries.length}
+                  </span>
                 )}
               </a>
             </nav>
@@ -383,19 +397,22 @@ function App() {
                     : "Running scripted demo replies with no credits used"
                 }
               >
-                <Radio size={12} />
+                <Radio size={13} aria-hidden="true" />
                 {health.mode === "live" ? "Live AI" : "Demo mode"}
               </span>
             )}
             {user && (
               <a
-                className={`auth-avatar-btn${isProfile ? " active" : ""}`}
+                className="header-profile"
                 href="#/profile"
                 aria-label={`Open profile for @${user.username}`}
                 aria-current={isProfile ? "page" : undefined}
                 title={`@${user.username} — Profile & settings`}
               >
-                {(user.username[0] || "R").toUpperCase()}
+                <span className="header-bookplate" aria-hidden="true">
+                  {(user.username[0] || "R").toUpperCase()}
+                </span>
+                <span className="header-profile-label">Profile</span>
               </a>
             )}
             {showAuthScreen && (
