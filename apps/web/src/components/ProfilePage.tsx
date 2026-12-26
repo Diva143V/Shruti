@@ -5,6 +5,7 @@ import {
   BookOpen,
   Calendar,
   CheckCircle2,
+  ExternalLink,
   Eye,
   EyeOff,
   FileUp,
@@ -12,11 +13,15 @@ import {
   Loader2,
   LogOut,
   MessageSquare,
+  Sparkles,
   UserPen,
 } from "lucide-react";
-import type { AuthUser, ProfileStatsResponse } from "@book-tale/shared";
+import type { AuthUser, ProfileStatsResponse, SarvamKeyStatus } from "@book-tale/shared";
 import {
+  clearSarvamKey,
   getProfileStats,
+  getSarvamKeyStatus,
+  saveSarvamKey,
   updateProfilePassword,
   updateProfileUsername,
 } from "../api";
@@ -61,9 +66,27 @@ export function ProfilePage({
   const [passErr, setPassErr] = useState("");
   const [passOk, setPassOk] = useState("");
 
+  // BYOK Sarvam API key form (session-only in server memory)
+  const [keyStatus, setKeyStatus] = useState<SarvamKeyStatus | null>(null);
+  const [keyDraft, setKeyDraft] = useState("");
+  const [showKey, setShowKey] = useState(false);
+  const [keyBusy, setKeyBusy] = useState(false);
+  const [keyErr, setKeyErr] = useState("");
+  const [keyOk, setKeyOk] = useState("");
+
   useEffect(() => {
     setNewUsername(user.username);
   }, [user.username]);
+
+  useEffect(() => {
+    const abort = new AbortController();
+    void getSarvamKeyStatus(abort.signal)
+      .then((status) => {
+        if (!abort.signal.aborted) setKeyStatus(status);
+      })
+      .catch(() => {});
+    return () => abort.abort();
+  }, [user.id]);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -137,6 +160,43 @@ export function ProfilePage({
       setPassErr(err instanceof Error ? err.message : "Could not update password.");
     } finally {
       setPassBusy(false);
+    }
+  }
+
+  async function handleSaveKey(event: React.FormEvent) {
+    event.preventDefault();
+    setKeyErr("");
+    setKeyOk("");
+    const trimmed = keyDraft.trim();
+    if (!trimmed) {
+      setKeyErr("Paste your Sarvam API key first.");
+      return;
+    }
+    setKeyBusy(true);
+    try {
+      const next = await saveSarvamKey(trimmed);
+      setKeyStatus(next);
+      setKeyDraft("");
+      setKeyOk(`Saved for this session (${next.masked ?? "active"}).`);
+    } catch (err) {
+      setKeyErr(err instanceof Error ? err.message : "Could not save Sarvam API key.");
+    } finally {
+      setKeyBusy(false);
+    }
+  }
+
+  async function handleClearKey() {
+    setKeyErr("");
+    setKeyOk("");
+    setKeyBusy(true);
+    try {
+      const next = await clearSarvamKey();
+      setKeyStatus(next);
+      setKeyOk("Cleared your session Sarvam API key.");
+    } catch (err) {
+      setKeyErr(err instanceof Error ? err.message : "Could not clear Sarvam API key.");
+    } finally {
+      setKeyBusy(false);
     }
   }
 
@@ -276,6 +336,93 @@ export function ProfilePage({
           </section>
         </>
       )}
+
+      <section className="profile-card profile-byok-card" aria-label="Sarvam API key">
+        <div className="profile-byok-head">
+          <div>
+            <h2>
+              <Sparkles size={17} aria-hidden="true" /> Sarvam API key (BYOK)
+            </h2>
+            <p className="profile-card-lead">
+              Add your own Sarvam AI key to unlock live voices, translation, and voice debates.
+              Held in server memory for this session only and cleared automatically when you sign out.
+            </p>
+          </div>
+          <span
+            className={`pill pill-sm ${keyStatus?.configured ? "pill-live" : "pill-muted"}`}
+          >
+            {keyStatus?.source === "session"
+              ? `Active (${keyStatus.masked ?? "session"})`
+              : keyStatus?.source === "env"
+                ? "Server key active"
+                : "Not configured"}
+          </span>
+        </div>
+
+        <form className="profile-byok-form" onSubmit={(e) => void handleSaveKey(e)} noValidate>
+          <div className="auth-password-wrap profile-byok-input">
+            <input
+              id="profile-sarvam-key"
+              type={showKey ? "text" : "password"}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="Paste your Sarvam API key (sk_…)"
+              aria-label="Sarvam API key"
+              value={keyDraft}
+              disabled={keyBusy}
+              onChange={(e) => setKeyDraft(e.target.value)}
+            />
+            <button
+              type="button"
+              className="auth-eye-btn"
+              aria-label={showKey ? "Hide API key" : "Show API key"}
+              onClick={() => setShowKey((v) => !v)}
+            >
+              {showKey ? <EyeOff size={16} /> : <Eye size={16} />}
+            </button>
+          </div>
+          <div className="profile-byok-actions">
+            <button type="submit" className="primary btn-sm" disabled={keyBusy || !keyDraft.trim()}>
+              {keyBusy ? (
+                <>
+                  <Loader2 size={14} className="spin" /> Saving…
+                </>
+              ) : (
+                "Save key"
+              )}
+            </button>
+            {keyStatus?.source === "session" && (
+              <button
+                type="button"
+                className="outline btn-sm"
+                disabled={keyBusy}
+                onClick={() => void handleClearKey()}
+              >
+                Clear key
+              </button>
+            )}
+            <a
+              className="profile-byok-link"
+              href="https://dashboard.sarvam.ai"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Get a free key <ExternalLink size={12} aria-hidden="true" />
+            </a>
+          </div>
+        </form>
+
+        {keyErr && (
+          <p className="profile-error" role="alert">
+            {keyErr}
+          </p>
+        )}
+        {keyOk && (
+          <p className="profile-ok" role="status">
+            {keyOk}
+          </p>
+        )}
+      </section>
 
       <section className="profile-settings-grid" aria-label="Account settings">
         <article className="profile-card">

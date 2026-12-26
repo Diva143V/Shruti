@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: socratic-book-tale
+    name: shruti
     runtime: node
     plan: free
     region: singapore
@@ -18,15 +18,21 @@ services:
         value: "3001"
       - key: TRUST_PROXY
         value: "1"
+      # BYOK: Leave SARVAM_API_KEY unset on Render so each user brings their own key
+      # in Profile or Voice settings. Set SARVAM_MODE=live so user keys run live Sarvam calls.
       - key: SARVAM_MODE
         value: live
-      - key: SARVAM_API_KEY
-        sync: false
       - key: HINDSIGHT_MODE
-        value: demo
+        value: live
       - key: HINDSIGHT_API_URL
         value: https://api.hindsight.ai
       - key: HINDSIGHT_API_KEY
         sync: false
       - key: MEMORY_DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: SUPABASE_SECRET_KEY
         sync: false

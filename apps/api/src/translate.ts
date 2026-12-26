@@ -196,7 +196,7 @@ export async function translateText(
   const apiKey = options.apiKey?.trim() || process.env.SARVAM_API_KEY?.trim() || "";
   if (!apiKey && !options.callModel) {
     throw new TranslateError(
-      "Add a Sarvam API key in Voice settings or enable live mode to translate.",
+      "Add your Sarvam API key in Profile or Voice settings to translate.",
       422
     );
   }

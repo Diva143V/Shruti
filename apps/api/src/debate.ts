@@ -389,7 +389,7 @@ export async function callChatModel(
 ): Promise<string> {
   const apiKey = options.apiKey !== undefined ? options.apiKey.trim() : process.env.SARVAM_API_KEY;
   if (!apiKey) {
-    throw new Error("Set SARVAM_API_KEY in the root .env or add your key in Voice settings to use live mode.");
+    throw new Error("Add your Sarvam API key in Profile or Voice settings to use live AI debates.");
   }
   const timeoutSignal = AbortSignal.timeout(options.timeoutMs ?? 30000);
   const requestSignal = options.signal
