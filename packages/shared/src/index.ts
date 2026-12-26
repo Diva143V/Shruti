@@ -197,6 +197,31 @@ export interface AuthSessionResponse {
   authEnabled: boolean;
 }
 
+export interface ProfileBookProgressItem {
+  bookId: string;
+  title: string;
+  author: string;
+  source: "sample" | "upload";
+  currentPage: number;
+  totalPages: number;
+  completed: boolean;
+  updatedAt: string;
+}
+
+export interface ProfileStatsResponse {
+  user: AuthUser;
+  memberSince: string | null;
+  stats: {
+    booksCompleted: number;
+    booksInProgress: number;
+    uploadedBooks: number;
+    savedDebates: number;
+    totalPagesRead: number;
+  };
+  completedBooks: ProfileBookProgressItem[];
+  inProgressBooks: ProfileBookProgressItem[];
+}
+
 export interface HealthResponse {
   status: "ok";
   mode: "demo" | "live";

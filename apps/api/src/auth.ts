@@ -68,6 +68,27 @@ export const loginSchema = z.object({
   password: z.string().min(1, "Enter your password.").max(128),
 });
 
+export const changeUsernameSchema = z.object({
+  username: z
+    .string()
+    .trim()
+    .transform(normalizeUsername)
+    .refine((v) => USERNAME_RE.test(v), {
+      message: "Username must be 3–32 characters using letters, numbers, '.', '_' or '-'.",
+    })
+    .refine((v) => !RESERVED_USERNAMES.has(v), {
+      message: "That username is reserved. Please pick another one.",
+    }),
+});
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, "Enter your current password.").max(128),
+  newPassword: z
+    .string()
+    .min(8, "New password must be at least 8 characters.")
+    .max(128, "New password must be 128 characters or fewer."),
+});
+
 export function usernameToSyntheticEmail(username: string): string {
   // Never exposed to users or emailed. Uses a deterministic per-username address for Supabase Auth.
   const digest = createHash("sha256").update(`shruti-user:${username}`).digest("hex").slice(0, 12);
@@ -102,6 +123,8 @@ export interface AuthProvider {
   refresh(refreshToken: string): Promise<AuthSessionResult | null>;
   logout(accessToken: string): Promise<void>;
   deleteUser?(userId: string): Promise<void>;
+  updateUsername?(userId: string, username: string): Promise<void>;
+  updatePassword?(userId: string, newPassword: string): Promise<void>;
 }
 
 function parseSessionPayload(data: Record<string, unknown>): AuthSessionResult | null {
@@ -271,6 +294,41 @@ export function createSupabaseAuthProvider(
         signal: AbortSignal.timeout(8_000),
       }).catch(() => {});
     },
+
+    async updateUsername(userId, username) {
+      if (!secretKey) {
+        throw new AuthError("Changing username is temporarily unavailable.", 503);
+      }
+      const res = await fetchImpl(`${baseUrl}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
+        method: "PUT",
+        headers: adminHeaders(),
+        signal: AbortSignal.timeout(10_000),
+        body: JSON.stringify({
+          email: usernameToSyntheticEmail(username),
+          email_confirm: true,
+          user_metadata: { username },
+        }),
+      });
+      if (!res.ok) {
+        if (res.status === 422) throw new AuthError("That username is already taken.", 409);
+        throw new AuthError("Could not update username right now.", 502);
+      }
+    },
+
+    async updatePassword(userId, newPassword) {
+      if (!secretKey) {
+        throw new AuthError("Changing password is temporarily unavailable.", 503);
+      }
+      const res = await fetchImpl(`${baseUrl}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
+        method: "PUT",
+        headers: adminHeaders(),
+        signal: AbortSignal.timeout(10_000),
+        body: JSON.stringify({ password: newPassword }),
+      });
+      if (!res.ok) {
+        throw new AuthError("Could not update password right now.", 502);
+      }
+    },
   };
 }
 
@@ -334,6 +392,9 @@ export interface AuthService {
   }): Promise<{ user: AuthUser; tokens: AuthTokens; claimed?: { uploadsMoved: number; journalMoved: number; progressMoved: number } }>;
   login(username: string, password: string): Promise<{ user: AuthUser; tokens: AuthTokens }>;
   logout(accessToken: string | null): Promise<void>;
+  getProfileMeta(userId: string): Promise<{ createdAt: string | null }>;
+  changeUsername(user: AuthUser, newUsername: string, accessToken?: string | null): Promise<AuthUser>;
+  changePassword(user: AuthUser, currentPassword: string, newPassword: string): Promise<{ user: AuthUser; tokens: AuthTokens }>;
   resolveFromRequest(
     req: express.Request,
     res?: express.Response
@@ -454,6 +515,74 @@ export function createAuthService(
       if (accessToken) {
         await provider.logout(accessToken);
       }
+    },
+
+    async getProfileMeta(userId) {
+      if (profiles.getProfile) {
+        const rec = await profiles.getProfile(userId);
+        return { createdAt: rec?.createdAt ?? null };
+      }
+      return { createdAt: null };
+    },
+
+    async changeUsername(currentUser, newUsername, accessToken) {
+      const norm = normalizeUsername(newUsername);
+      if (norm === currentUser.username) {
+        throw new AuthError("That is already your username.", 400);
+      }
+      const taken = await profiles.getByUsername(norm);
+      if (taken && taken.id !== currentUser.id) {
+        throw new AuthError("That username is already taken.", 409);
+      }
+      if (!provider.updateUsername || !profiles.updateUsername) {
+        throw new AuthError("Changing username is temporarily unavailable.", 503);
+      }
+
+      await provider.updateUsername(currentUser.id, norm);
+      let updated: AuthUser;
+      try {
+        updated = await profiles.updateUsername(currentUser.id, norm);
+      } catch (err) {
+        // Roll back auth email so username and auth login never diverge.
+        await provider.updateUsername(currentUser.id, currentUser.username).catch(() => {});
+        const pgCode = (err as { code?: string }).code;
+        if (pgCode === "23505") {
+          throw new AuthError("That username is already taken.", 409);
+        }
+        throw err;
+      }
+
+      // Evict stale cached entries for this user and refresh current token if present.
+      for (const [k, entry] of sessionCache) {
+        if (entry.user.id === currentUser.id) sessionCache.delete(k);
+      }
+      if (accessToken) setCached(accessToken, updated);
+      return updated;
+    },
+
+    async changePassword(currentUser, currentPassword, newPassword) {
+      if (currentPassword === newPassword) {
+        throw new AuthError("Choose a new password that differs from your current one.", 400);
+      }
+      if (!provider.updatePassword) {
+        throw new AuthError("Changing password is temporarily unavailable.", 503);
+      }
+      // Verify current password first.
+      try {
+        await provider.login(currentUser.username, currentPassword);
+      } catch (err) {
+        if (err instanceof AuthError && err.status === 401) {
+          throw new AuthError("Current password is incorrect.", 401);
+        }
+        throw err;
+      }
+      await provider.updatePassword(currentUser.id, newPassword);
+      const refreshed = await provider.login(currentUser.username, newPassword);
+      for (const [k, entry] of sessionCache) {
+        if (entry.user.id === currentUser.id) sessionCache.delete(k);
+      }
+      setCached(refreshed.tokens.accessToken, currentUser);
+      return { user: currentUser, tokens: refreshed.tokens };
     },
 
     async resolveFromRequest(req, res) {

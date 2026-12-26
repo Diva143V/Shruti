@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ArrowRight, BookOpen, LogOut, MessageSquare, Radio, User } from "lucide-react";
+import { ArrowRight, BookOpen, MessageSquare, Radio } from "lucide-react";
 import type { AuthUser, Book, HealthResponse, JournalEntry, Message } from "@book-tale/shared";
 import {
   clearDebatePassageSeed,
@@ -16,6 +16,7 @@ import {
 } from "./api";
 import { audioEngine } from "./audio/audioEngine";
 import { AuthPage } from "./components/AuthPage";
+import { ProfilePage } from "./components/ProfilePage";
 import { Library } from "./components/Library";
 import { Narration } from "./components/Narration";
 import { BookReader } from "./components/BookReader";
@@ -190,12 +191,14 @@ function App() {
 
   const isLogin = route === "#/login";
   const isRegister = route === "#/register";
+  const isProfile = route === "#/profile";
   const showAuthScreen = authChecked && authEnabled && !user;
   const isStory = route.startsWith("#/story/");
   const isRead = route === "#/read" || route.startsWith("#/read/");
   const isDebate = route.startsWith("#/debate/");
   const isJournal = route === "#/journal";
-  const isLibrary = !isStory && !isRead && !isDebate && !isJournal && !isLogin && !isRegister;
+  const isLibrary =
+    !isStory && !isRead && !isDebate && !isJournal && !isProfile && !isLogin && !isRegister;
   const rawBookId = isStory || isRead || isDebate ? route.split("/")[2] ?? "" : "";
   let bookId = rawBookId;
   try {
@@ -327,21 +330,15 @@ function App() {
               </span>
             )}
             {user && (
-              <>
-                <span className="auth-user-pill" title={`Signed in as @${user.username}`}>
-                  <User size={12} />
-                  @{user.username}
-                </span>
-                <button
-                  type="button"
-                  className="auth-logout-btn"
-                  disabled={signingOut}
-                  onClick={() => void handleLogout()}
-                >
-                  <LogOut size={12} />
-                  <span>Sign out</span>
-                </button>
-              </>
+              <a
+                className={`auth-avatar-btn${isProfile ? " active" : ""}`}
+                href="#/profile"
+                aria-label={`Open profile for @${user.username}`}
+                aria-current={isProfile ? "page" : undefined}
+                title={`@${user.username} — Profile & settings`}
+              >
+                {(user.username[0] || "R").toUpperCase()}
+              </a>
             )}
             {showAuthScreen && (
               <a className="auth-logout-btn" href="/">
@@ -379,6 +376,13 @@ function App() {
               Try again
             </button>
           </div>
+        ) : isProfile && user ? (
+          <ProfilePage
+            user={user}
+            onUserUpdated={(updated) => setUser(updated)}
+            onLogout={() => void handleLogout()}
+            signingOut={signingOut}
+          />
         ) : isJournal ? (
           <Journal
             entries={journalEntries}

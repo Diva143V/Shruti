@@ -7,10 +7,16 @@ function hashOwner(owner: string): string {
   return createHash("sha256").update(owner.trim()).digest("hex");
 }
 
+export interface ProfileRecord extends AuthUser {
+  createdAt?: string;
+}
+
 export interface ProfileStore {
   getByUserId(userId: string): Promise<AuthUser | null>;
+  getProfile?(userId: string): Promise<ProfileRecord | null>;
   getByUsername(username: string): Promise<AuthUser | null>;
   create(userId: string, username: string): Promise<AuthUser>;
+  updateUsername?(userId: string, newUsername: string): Promise<AuthUser>;
   remove(userId: string): Promise<void>;
   claimAnonymousData?(anonymousOwner: string, userId: string): Promise<{
     uploadsMoved: number;
@@ -20,15 +26,20 @@ export interface ProfileStore {
 }
 
 export function createMemoryProfileStore(): ProfileStore {
-  const byId = new Map<string, AuthUser>();
+  const byId = new Map<string, ProfileRecord>();
   const byName = new Map<string, string>();
   return {
     async getByUserId(userId) {
+      const rec = byId.get(userId);
+      return rec ? { id: rec.id, username: rec.username } : null;
+    },
+    async getProfile(userId) {
       return byId.get(userId) ?? null;
     },
     async getByUsername(username) {
       const id = byName.get(username.toLowerCase());
-      return id ? (byId.get(id) ?? null) : null;
+      const rec = id ? byId.get(id) : undefined;
+      return rec ? { id: rec.id, username: rec.username } : null;
     },
     async create(userId, username) {
       const norm = username.toLowerCase();
@@ -37,10 +48,26 @@ export function createMemoryProfileStore(): ProfileStore {
         err.code = "23505";
         throw err;
       }
-      const user: AuthUser = { id: userId, username: norm };
+      const user: ProfileRecord = { id: userId, username: norm, createdAt: new Date().toISOString() };
       byId.set(userId, user);
       byName.set(norm, userId);
-      return user;
+      return { id: user.id, username: user.username };
+    },
+    async updateUsername(userId, newUsername) {
+      const norm = newUsername.toLowerCase();
+      const existing = byId.get(userId);
+      if (!existing) throw new Error("Profile not found.");
+      const ownerOfNew = byName.get(norm);
+      if (ownerOfNew && ownerOfNew !== userId) {
+        const err = new Error("Username already taken.") as Error & { code?: string };
+        err.code = "23505";
+        throw err;
+      }
+      byName.delete(existing.username.toLowerCase());
+      const updated: ProfileRecord = { ...existing, username: norm };
+      byId.set(userId, updated);
+      byName.set(norm, userId);
+      return { id: updated.id, username: updated.username };
     },
     async remove(userId) {
       const existing = byId.get(userId);
@@ -90,6 +117,20 @@ export async function createPostgresProfileStore(pool: pg.Pool): Promise<Profile
       const row = result.rows[0];
       return row ? { id: String(row.user_id), username: String(row.username) } : null;
     },
+    async getProfile(userId) {
+      const result = await pool.query<{ user_id: string; username: string; created_at: string | Date }>(
+        `SELECT user_id, username, created_at FROM public.book_tale_profiles WHERE user_id = $1`,
+        [userId]
+      );
+      const row = result.rows[0];
+      return row
+        ? {
+            id: String(row.user_id),
+            username: String(row.username),
+            createdAt: new Date(row.created_at).toISOString(),
+          }
+        : null;
+    },
     async getByUsername(username) {
       const result = await pool.query<{ user_id: string; username: string }>(
         `SELECT user_id, username FROM public.book_tale_profiles WHERE lower(username) = lower($1)`,
@@ -107,6 +148,19 @@ export async function createPostgresProfileStore(pool: pg.Pool): Promise<Profile
         [userId, norm]
       );
       const row = result.rows[0];
+      return { id: String(row.user_id), username: String(row.username) };
+    },
+    async updateUsername(userId, newUsername) {
+      const norm = newUsername.trim().toLowerCase();
+      const result = await pool.query<{ user_id: string; username: string }>(
+        `UPDATE public.book_tale_profiles
+         SET username = $2
+         WHERE user_id = $1
+         RETURNING user_id, username`,
+        [userId, norm]
+      );
+      const row = result.rows[0];
+      if (!row) throw new Error("Profile not found.");
       return { id: String(row.user_id), username: String(row.username) };
     },
     async remove(userId) {

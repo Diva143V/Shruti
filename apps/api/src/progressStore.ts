@@ -9,6 +9,7 @@ function hashOwner(owner: string): string {
 export interface ProgressStore {
   readonly persistent: boolean;
   get(owner: string, bookId: string): Promise<ReadingProgress | null>;
+  list?(owner: string): Promise<ReadingProgress[]>;
   save(
     owner: string,
     bookId: string,
@@ -21,6 +22,9 @@ export function createNoopProgressStore(): ProgressStore {
     persistent: false,
     async get() {
       return null;
+    },
+    async list() {
+      return [];
     },
     async save(_owner, bookId, input) {
       return {
@@ -70,6 +74,23 @@ export async function createPostgresProgressStore(pool: pg.Pool): Promise<Progre
         completed: Boolean(row.completed),
         updatedAt: new Date(row.updated_at as string | Date).toISOString(),
       };
+    },
+    async list(owner) {
+      const ownerHash = hashOwner(owner);
+      const result = await pool.query(
+        `SELECT book_id, current_page, total_pages, completed, updated_at
+         FROM public.book_tale_reading_progress
+         WHERE owner_hash = $1
+         ORDER BY updated_at DESC`,
+        [ownerHash]
+      );
+      return result.rows.map((row) => ({
+        bookId: String(row.book_id),
+        currentPage: Number(row.current_page),
+        totalPages: Number(row.total_pages),
+        completed: Boolean(row.completed),
+        updatedAt: new Date(row.updated_at as string | Date).toISOString(),
+      }));
     },
     async save(owner, bookId, input) {
       const ownerHash = hashOwner(owner);

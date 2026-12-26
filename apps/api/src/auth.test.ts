@@ -73,6 +73,26 @@ function createFakeAuthProvider(): AuthProvider {
         if (rec.id === userId) usersByEmail.delete(email);
       }
     },
+    async updateUsername(userId, username) {
+      const nextEmail = usernameToSyntheticEmail(username);
+      for (const [email, rec] of usersByEmail) {
+        if (rec.id === userId) {
+          usersByEmail.delete(email);
+          usersByEmail.set(nextEmail, rec);
+          return;
+        }
+      }
+      throw new AuthError("Profile not found.", 400);
+    },
+    async updatePassword(userId, newPassword) {
+      for (const rec of usersByEmail.values()) {
+        if (rec.id === userId) {
+          rec.password = newPassword;
+          return;
+        }
+      }
+      throw new AuthError("Profile not found.", 400);
+    },
     expireAccessForTest(token: string) {
       accessTokens.delete(token);
     },
@@ -423,4 +443,177 @@ test("createSupabaseAuthProvider uses admin createUser when secret key is config
   assert.equal(calls[0].url, "https://proj.supabase.co/auth/v1/admin/users");
   assert.equal((calls[0].body as { email_confirm?: boolean }).email_confirm, true);
   assert.equal(calls[1].url, "https://proj.supabase.co/auth/v1/token?grant_type=password");
+});
+
+test("profile stats, change username, and change password work while preserving user data", async (t) => {
+  const db = new PGlite();
+  t.after(async () => { await db.close(); });
+  await db.exec(`
+    CREATE SCHEMA IF NOT EXISTS auth;
+    CREATE TABLE IF NOT EXISTS auth.users (id uuid PRIMARY KEY, email text UNIQUE);
+  `);
+  const poolLike = { query: (sql: string, params?: unknown[]) => db.query(sql, params) } as unknown as pg.Pool;
+  const uploadStore = await createPostgresUploadStore(poolLike);
+  const journalStore = await createPostgresJournalStore(poolLike);
+  const progressStore = await createPostgresProgressStore(poolLike);
+  const profileStore = await createPostgresProfileStore(poolLike);
+  setUploadStore(uploadStore);
+
+  const provider = createFakeAuthProvider();
+  const origRegister = provider.register.bind(provider);
+  provider.register = async (u, p) => {
+    const res = await origRegister(u, p);
+    await db.query("INSERT INTO auth.users (id, email) VALUES ($1, $2) ON CONFLICT DO NOTHING", [
+      res.userId,
+      usernameToSyntheticEmail(u),
+    ]);
+    return res;
+  };
+  const authService = createAuthService(provider, profileStore, { enabled: true, isProduction: false, sessionCacheTtlMs: 0 });
+  const workflow = createMemoryWorkflow(createEphemeralMemoryStore(), createInMemoryAdapter());
+  const config = loadConfig({
+    SARVAM_MODE: "demo",
+    HINDSIGHT_MODE: "demo",
+    SUPABASE_URL: "https://example.supabase.co",
+    SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test",
+  });
+  const server = createApp(config, workflow, {
+    authService,
+    journalStore,
+    progressStore,
+    dbReady: true,
+    voiceReady: true,
+  }).listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await workflow.stop();
+  });
+  const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  // Register Alice & Bob
+  const regA = await fetch(`${baseUrl}/api/auth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username: "alice_prof", password: "oldPassword1!" }),
+  });
+  const aliceId = (await regA.json()).user.id as string;
+  const aliceCookie = mergeCookies("", regA.headers.getSetCookie());
+
+  await fetch(`${baseUrl}/api/auth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username: "taken_name", password: "bobPassword1!" }),
+  });
+
+  // Seed 1 completed book, 1 in-progress book, 1 upload, 1 journal entry
+  const uploadId = randomUUID();
+  await uploadStore.save(
+    aliceId,
+    {
+      book: {
+        id: uploadId,
+        title: "My Notes",
+        author: "Alice",
+        genre: "Uploaded PDF",
+        thesis: "Test thesis.",
+        reference: "From browser.",
+        source: "upload",
+        pageCount: 20,
+        createdAt: new Date().toISOString(),
+      },
+      pages: [{ page: 1, text: "Page 1" }],
+    },
+    null,
+    null
+  );
+  await progressStore.save(aliceId, "on-liberty", { currentPage: 10, totalPages: 10, completed: true });
+  await progressStore.save(aliceId, uploadId, { currentPage: 5, totalPages: 20, completed: false });
+  await journalStore.upsert(aliceId, {
+    id: "j-prof-1",
+    bookId: "on-liberty",
+    bookTitle: "On Liberty",
+    bookAuthor: "Mill",
+    bookGenre: "Philosophy",
+    thesis: "Harm principle",
+    savedAt: new Date().toISOString(),
+    mode: "demo",
+    turnCount: 1,
+    messages: [{ role: "user", content: "Debate note" }],
+  });
+
+  const statsRes = await (await fetch(`${baseUrl}/api/profile`, { headers: { Cookie: aliceCookie } })).json();
+  assert.deepEqual(statsRes.stats, {
+    booksCompleted: 1,
+    booksInProgress: 1,
+    uploadedBooks: 1,
+    savedDebates: 1,
+    totalPagesRead: 15,
+  });
+  assert.equal(statsRes.completedBooks[0].title, "On Liberty");
+  assert.equal(statsRes.inProgressBooks[0].title, "My Notes");
+
+  // Duplicate & unchanged username rejected
+  assert.equal(
+    (
+      await fetch(`${baseUrl}/api/profile/username`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: aliceCookie },
+        body: JSON.stringify({ username: "taken_name" }),
+      })
+    ).status,
+    409
+  );
+  assert.equal(
+    (
+      await fetch(`${baseUrl}/api/profile/username`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: aliceCookie },
+        body: JSON.stringify({ username: "alice_prof" }),
+      })
+    ).status,
+    400
+  );
+
+  // Rename username -> stats & data remain intact
+  const renameRes = await fetch(`${baseUrl}/api/profile/username`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Cookie: aliceCookie },
+    body: JSON.stringify({ username: "alice_renamed" }),
+  });
+  assert.equal(renameRes.status, 200);
+  assert.equal((await renameRes.json()).user.username, "alice_renamed");
+
+  // Wrong current password rejected
+  assert.equal(
+    (
+      await fetch(`${baseUrl}/api/profile/password`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: aliceCookie },
+        body: JSON.stringify({ currentPassword: "wrongPassword!", newPassword: "newPassword2!" }),
+      })
+    ).status,
+    401
+  );
+
+  // Update password -> can log in with NEW username + NEW password and keep all stats!
+  const passRes = await fetch(`${baseUrl}/api/profile/password`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Cookie: aliceCookie },
+    body: JSON.stringify({ currentPassword: "oldPassword1!", newPassword: "newPassword2!" }),
+  });
+  assert.equal(passRes.status, 200);
+
+  const reLogin = await fetch(`${baseUrl}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username: "alice_renamed", password: "newPassword2!" }),
+  });
+  assert.equal(reLogin.status, 200);
+  const afterCookie = mergeCookies("", reLogin.headers.getSetCookie());
+  const afterStats = await (await fetch(`${baseUrl}/api/profile`, { headers: { Cookie: afterCookie } })).json();
+  assert.equal(afterStats.user.username, "alice_renamed");
+  assert.equal(afterStats.stats.uploadedBooks, 1);
+  assert.equal(afterStats.stats.booksCompleted, 1);
 });

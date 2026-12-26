@@ -2,6 +2,7 @@ import type {
   AuthSessionResponse,
   AuthUser,
   BookPagesResponse,
+  ProfileStatsResponse,
   DebatePassageSeed,
   DigestRequest,
   DigestResponse,
@@ -311,6 +312,26 @@ export function loginUser(username: string, password: string) {
 
 export function logoutUser() {
   return request<{ ok: true }>("/api/auth/logout", { method: "POST" });
+}
+
+export function getProfileStats(signal?: AbortSignal) {
+  return request<ProfileStatsResponse>("/api/profile", { signal });
+}
+
+export function updateProfileUsername(username: string) {
+  return request<{ user: AuthUser }>("/api/profile/username", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username }),
+  });
+}
+
+export function updateProfilePassword(currentPassword: string, newPassword: string) {
+  return request<{ ok: true }>("/api/profile/password", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
 }
 
 export function readLocalProgress(bookId: string): ReadingProgress | null {
