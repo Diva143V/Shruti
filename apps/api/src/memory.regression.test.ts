@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createGroupQueueStore, createInMemoryAdapter, createNoopAdapter, createHindsightAdapter, getMemoryAdapter, nominateGroupMemory, listGroupMemoryQueue, reviewGroupMemory, GroupMemoryError, recallReaderMemory, reflectReaderJourney, reflectGroupTensions, clearReaderMemory } from "./memory.js";
+import { createGroupQueueStore, createInMemoryAdapter, createNoopAdapter, createHindsightAdapter, getMemoryAdapter, nominateGroupMemory, listGroupMemoryQueue, reviewGroupMemory, GroupMemoryError, recallReaderMemory, reflectReaderJourney, reflectGroupTensions, clearReaderMemory, deriveBankId, type MemoryAdapter } from "./memory.js";
+import { createEphemeralMemoryStore } from "./memoryStore.js";
+import { createMemoryWorkflow } from "./memoryWorkflow.js";
 
 test("failed approval stays pending and retry invalidates once", async () => {
   const queue = createGroupQueueStore();
@@ -127,4 +129,68 @@ test("bank and queue bounds preserve existing records", async () => {
   for (let i = 0; i < 100; i++) nominateGroupMemory({ inviteCode: "test-club", bookId: "on-liberty", distilledArgument: `Argument ${i}` }, queue);
   assert.throws(() => nominateGroupMemory({ inviteCode: "test-club", bookId: "on-liberty", distilledArgument: "Excess" }, queue), (e: unknown) => e instanceof GroupMemoryError && e.status === 429);
   assert.equal(listGroupMemoryQueue("test-club", "on-liberty", queue).length, 100);
+});
+
+test("Hindsight recall attributes metadata:null observations via document_id and enriches bookTitle from ledger", async () => {
+  const owner = "owner-doc-id-test";
+  const bankId = deriveBankId(owner);
+  let capturedDocId = "";
+  const provider: MemoryAdapter = {
+    mode: "live",
+    async submit(_bank, _content, _meta, _opId, docId) {
+      capturedDocId = docId;
+    },
+    async operation() {
+      return "completed";
+    },
+    async retain() {},
+    async recall() {
+      // Simulates Hindsight Cloud consolidated observation (metadata: null, document_id present)
+      return [
+        { id: "obs-1", documentId: capturedDocId, text: "Reader challenged utilitarianism." },
+        { id: "obs-untracked", documentId: "other-doc", text: "Should be excluded." },
+      ];
+    },
+    async reflect() { return ""; },
+    async clear() {},
+  };
+  const workflow = createMemoryWorkflow(createEphemeralMemoryStore(), provider);
+  await workflow.save(owner, {
+    bookId: "on-liberty",
+    bookTitle: "On Liberty",
+    thesis: "Harm principle",
+    messages: [{ role: "user", content: "Utilitarianism misses minority rights." }],
+  }, "idem-doc-id");
+  await workflow.tick();
+  assert.equal(await workflow.adapter.count!(bankId), 1);
+
+  const recalled = await recallReaderMemory(owner, "on-liberty", "utilitarianism", workflow.adapter);
+  assert.equal(recalled.length, 1);
+  assert.equal(recalled[0].bookId, "on-liberty");
+  assert.equal(recalled[0].bookTitle, "On Liberty");
+  assert.equal(recalled[0].text, "Reader challenged utilitarianism.");
+});
+
+test("Hindsight adapter maps document_id from recall and treats 404 on clear as success", async () => {
+  const adapter = createHindsightAdapter({
+    baseUrl: "https://memory.example",
+    apiKey: "synthetic",
+    fetchImpl: async (_url, init) => {
+      if (init?.method === "DELETE") {
+        return new Response(null, { status: 404 });
+      }
+      return new Response(
+        JSON.stringify({
+          results: [{ id: "r1", text: "Saved fact", document_id: "doc-abc", metadata: null }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    },
+  });
+  const recalled = await adapter.recall("bank-1", "fact", 3);
+  assert.equal(recalled.length, 1);
+  const first = recalled[0] as { documentId?: string; metadata?: Record<string, string> };
+  assert.equal(first.documentId, "doc-abc");
+  assert.equal(first.metadata, undefined);
+  await assert.doesNotReject(() => adapter.clear("missing-bank"));
 });

@@ -22,10 +22,13 @@ Reader deletion returns 409 while writes are pending. Once deletion starts, new 
 
 Both durable and demo stores cap banks at 500 and records per bank at 100. Capacity returns 429 and never evicts unresolved work. Reader deletion empties a bank; bank slots remain allocated. Review resolved group records and provision a deliberate retention/migration policy before raising these hackathon limits.
 
-## Phase 2 integration
+## Live Hindsight Cloud integration
 
-`packages/shared/src/index.ts` and `apps/api/src/debate.ts` are intentionally unchanged. The API performs bounded parallel recall but cannot pass or return memories until Phase 2's contract lands. Group tensions are not added as an undocumented digest response field. Phase 2 must await reflection before building its digest prompt and invalidate cached group digests after durable approval completion. Invalidation must be idempotent across recovery.
+Set `HINDSIGHT_MODE=live`, `HINDSIGHT_API_URL=https://api.hindsight.ai`, and `HINDSIGHT_API_KEY` (kept strictly in deployment secrets / root `.env`). Verified against Hindsight Cloud (`api.hindsight.ai`):
 
-Digest routes currently use the existing injected-model seam to forward request cancellation. This bypasses the old digest cache, which cannot safely combine cancellation with shared work. Restore appropriate cache behavior when Phase 2 adds signal-aware digest options. The undocumented query-in-URL group recall endpoint is removed.
+- `POST /v1/default/banks/:bank/memories` accepts and echoes client-supplied `operation_id` UUIDs with async extraction (`completed` typically within 5–15 seconds).
+- `POST /v1/default/banks/:bank/memories/recall` returns `document_id` on both raw world facts and consolidated observations (where `metadata` may be `null`). Recall attribution matches `metadata.saveId || documentId` against completed ledger entries and enriches missing `bookId`/`bookTitle` metadata from the ledger.
+- `DELETE /v1/default/banks/:bank/memories` returning `404` (bank not yet created remotely) is treated as already cleared.
+- Text debate, voice debate, Brief Me group tensions (with cache invalidation after durable approval), and Journal reflection/review queue are all integrated end-to-end. The Journal review queue polls up to 30 seconds after approval while Hindsight Cloud finishes extracting.
 
-Run `npm test` and `npm run build`. Tests cover HTTP contracts, SQL persistence and races, uncertain submissions, provider completion before local commit, failed-operation retry, count identity, metadata attribution, deletion recovery and request timeouts. Mocked provider tests do not certify a particular deployed Hindsight version.
+Run `npm test` and `npm run build`. Tests cover HTTP contracts, SQL persistence and races, uncertain submissions, provider completion before local commit, failed-operation retry, count identity, metadata/document attribution, deletion recovery and request timeouts.

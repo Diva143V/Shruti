@@ -393,6 +393,7 @@ export function createHindsightAdapter(options: HindsightAdapterOptions): Memory
           signal: AbortSignal.timeout(REFLECT_TIMEOUT_MS),
         }
       );
+      if (response.status === 404) return;
       if (!response.ok) {
         throw new Error(`Hindsight clear failed (${response.status})`);
       }

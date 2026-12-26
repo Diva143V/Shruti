@@ -153,7 +153,7 @@ export function Journal({
   }
 
   function pollUntilSettled(itemId: string, code: string, targetBook: string, attempt = 0) {
-    if (attempt >= 5) return;
+    if (attempt >= 15) return;
     if (pollTimerRef.current !== null) window.clearTimeout(pollTimerRef.current);
     pollTimerRef.current = window.setTimeout(async () => {
       const items = await loadQueue(code, targetBook);
@@ -178,7 +178,11 @@ export function Journal({
         itemId,
         decision,
       });
-      setQueueItems((prev) => prev.map((item) => (item.id === itemId ? updated : item)));
+      const displayItem =
+        decision === "approved" && updated.status === "pending"
+          ? { ...updated, processing: "pending" as const }
+          : updated;
+      setQueueItems((prev) => prev.map((item) => (item.id === itemId ? displayItem : item)));
       if (decision === "approved" && updated.status === "pending") {
         pollUntilSettled(itemId, code, queueBookId);
       }

@@ -35,12 +35,20 @@ export function createMemoryWorkflow(
       if (provider.mode === "demo") return (await demo(bank)).recall(bank, query, limit, signal);
       const results = await provider.recall(bank, query, limit, signal);
       // Extraction can expose partial records before the operation completes.
-      // Only return records attributable to a completed document in our ledger.
-      const complete = new Set(state.items.filter(item => item.state === "completed").map(item => item.id));
-      return results.filter(result => {
+      // Only return records attributable to a completed document in our ledger,
+      // and enrich missing metadata (e.g. consolidated Hindsight observations) from the ledger.
+      const completedById = new Map(
+        state.items.filter(item => item.state === "completed").map(item => [item.id, item])
+      );
+      return results.flatMap(result => {
         const record = recalledRecord(result);
         const key = record.metadata?.saveId || record.documentId || "";
-        return complete.has(key);
+        const ledgerItem = completedById.get(key);
+        if (!ledgerItem) return [];
+        const metadata = record.metadata
+          ? { ...ledgerItem.metadata, ...record.metadata }
+          : { ...ledgerItem.metadata };
+        return [{ ...record, metadata }];
       });
     },
     async recent(bank, limit) { return (await demo(bank)).recent!(bank, limit); },
