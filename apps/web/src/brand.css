@@ -1,12 +1,14 @@
 :root {
-  --shruti-night: #190e13;
-  --shruti-wine: #6d2834;
-  --shruti-wine-dark: #421a24;
-  --shruti-gold: #f1c481;
-  --shruti-gold-hover: #ffe1ad;
-  --shruti-ivory: #f7eadb;
-  --shruti-muted-on-dark: #e0c7b4;
-  --shruti-paper: #f5ead8;
+  --shruti-ink: #3c2d25;
+  --shruti-ink-muted: #6a5043;
+  --shruti-accent: #914d3c;
+  --shruti-accent-strong: #74392b;
+  --shruti-foil: #edd2ac;
+  --shruti-on-accent: #fff8ef;
+  --shruti-paper: #f6f0e6;
+  --shruti-surface: #fcf7f0;
+  --shruti-tint: #eeddd0;
+  --shruti-line: #d9c7b6;
   --shruti-serif: "Newsreader", Georgia, "Times New Roman", serif;
   --shruti-sans: "Plus Jakarta Sans", system-ui, sans-serif;
 }

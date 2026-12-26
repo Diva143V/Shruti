@@ -17,7 +17,7 @@
   border-radius: 18px;
   border: 1px solid var(--border);
   background:
-    radial-gradient(circle at 12% 18%, rgba(241, 196, 129, 0.18), transparent 45%),
+    radial-gradient(circle at 12% 18%, rgba(145, 77, 60, 0.18), transparent 45%),
     var(--surface);
   box-shadow: var(--shadow-sm);
 }
@@ -37,10 +37,10 @@
   font-family: var(--shruti-serif);
   font-size: 1.9rem;
   font-weight: 600;
-  color: var(--shruti-gold);
-  background: linear-gradient(145deg, var(--shruti-wine), var(--shruti-night));
-  border: 2px solid rgba(241, 196, 129, 0.65);
-  box-shadow: 0 8px 20px rgba(25, 14, 19, 0.18);
+  color: var(--shruti-accent-strong);
+  background: var(--shruti-tint);
+  border: 1px solid var(--shruti-line);
+  box-shadow: 0 8px 20px rgba(60, 45, 37, 0.18);
   flex-shrink: 0;
 }
 
@@ -76,6 +76,69 @@
   padding: 1rem 0;
 }
 
+.profile-resume {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(.85rem, 2.5vw, 1.6rem);
+  padding: clamp(1rem, 3vw, 1.65rem);
+  overflow: hidden;
+  border: 1px solid var(--shruti-line);
+  border-radius: 16px;
+  background: linear-gradient(115deg, var(--shruti-tint), var(--surface) 72%);
+}
+
+.profile-resume-cover {
+  display: grid;
+  place-items: center;
+  width: clamp(58px, 8vw, 86px);
+  aspect-ratio: 3 / 4;
+  border-radius: 5px 8px 8px 5px;
+  overflow: hidden;
+  color: var(--shruti-accent-strong);
+  background: var(--surface-warm);
+  box-shadow: var(--shadow-sm);
+}
+
+.profile-resume-cover .book-cover {
+  width: 100%;
+  height: 100%;
+}
+
+.profile-resume-copy h2 {
+  margin: 0 0 .25rem;
+  font: 650 .76rem / 1.35 var(--font-sans);
+  text-transform: uppercase;
+  letter-spacing: .085em;
+  color: var(--shruti-accent-strong);
+}
+
+.profile-resume-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font: 600 clamp(1.38rem, 3.5vw, 2.25rem) / 1.12 var(--shruti-serif);
+  color: var(--ink);
+}
+
+.profile-resume-meta {
+  margin: .4rem 0 0;
+  font-size: .86rem;
+  color: var(--muted);
+}
+
+.profile-resume progress {
+  display: block;
+  width: min(100%, 20rem);
+  height: .5rem;
+  margin-top: .6rem;
+  accent-color: var(--shruti-accent);
+}
+
+.profile-resume-action {
+  min-height: 44px;
+  white-space: nowrap;
+}
+
 .profile-stats-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -108,7 +171,7 @@
 }
 
 .stat-icon.completed { color: #1f6b45; }
-.stat-icon.progress { color: var(--shruti-wine); }
+.stat-icon.progress { color: var(--shruti-accent); }
 .stat-icon.uploads { color: #7a4b12; }
 .stat-icon.debates { color: #36506c; }
 .stat-icon.pages { color: #5b4372; }
@@ -118,6 +181,10 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1rem;
+}
+
+.profile-shelf-grid > :only-child {
+  grid-column: 1 / -1;
 }
 
 .profile-card {
@@ -192,7 +259,7 @@
 .profile-progress-track {
   height: 4px;
   border-radius: 999px;
-  background: rgba(109, 40, 52, 0.14);
+  background: rgba(145, 77, 60, 0.14);
   overflow: hidden;
   margin-top: 0.2rem;
 }
@@ -200,7 +267,7 @@
 .profile-progress-fill {
   height: 100%;
   border-radius: 999px;
-  background: var(--shruti-wine);
+  background: var(--shruti-accent);
 }
 
 .profile-empty {
@@ -208,11 +275,6 @@
   font-size: 0.88rem;
   color: var(--muted);
   line-height: 1.5;
-}
-
-.profile-empty a {
-  color: var(--shruti-wine);
-  font-weight: 600;
 }
 
 .profile-form {
@@ -281,8 +343,8 @@
 
 .profile-byok-input input:focus {
   outline: none;
-  border-color: var(--shruti-wine);
-  box-shadow: 0 0 0 3px rgba(109, 40, 52, 0.14);
+  border-color: var(--shruti-accent);
+  box-shadow: 0 0 0 3px rgba(145, 77, 60, 0.14);
 }
 
 .profile-byok-actions {
@@ -298,7 +360,7 @@
   gap: 0.3rem;
   font-size: 0.8rem;
   font-weight: 600;
-  color: var(--shruti-wine);
+  color: var(--shruti-accent);
   text-decoration: underline;
   margin-left: 0.25rem;
 }
@@ -321,5 +383,13 @@
     width: 52px;
     height: 52px;
     font-size: 1.55rem;
+  }
+  .profile-resume {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .profile-resume-action {
+    grid-column: 1 / -1;
+    justify-self: stretch;
+    justify-content: center;
   }
 }

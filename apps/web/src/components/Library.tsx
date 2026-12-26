@@ -250,26 +250,25 @@ export function Library({
         <div className="hero-copy">
           <h1>Your library</h1>
           <p>Find a book to read, listen to, and debate.</p>
-          <div className="hero-actions">
-            <button
-              type="button"
-              className="primary upload-primary"
-              onClick={() => input.current?.click()}
-              disabled={uploading}
-            >
-              {uploading ? (
-                <Loader2 size={18} className="spin" />
-              ) : (
-                <Upload size={18} />
-              )}
-              {uploading ? "Processing PDF…" : "Upload PDF"}
-            </button>
-            <span className="hero-hint">
-              Or drag &amp; drop a PDF anywhere · up to 20 MB
-            </span>
-          </div>
         </div>
-        <div className="library-hero-book" aria-hidden="true"><span>Shruti</span></div>
+        <div className="hero-actions">
+          <button
+            type="button"
+            className="primary upload-primary"
+            onClick={() => input.current?.click()}
+            disabled={uploading}
+          >
+            {uploading ? (
+              <Loader2 size={18} className="spin" />
+            ) : (
+              <Upload size={18} />
+            )}
+            {uploading ? "Processing PDF…" : "Upload PDF"}
+          </button>
+          <span className="hero-hint">
+            Or drag &amp; drop a PDF anywhere · up to 20 MB
+          </span>
+        </div>
       </section>
 
       {status && (

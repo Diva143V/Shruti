@@ -4,12 +4,15 @@ import {
   ArrowRight,
   AudioLines,
   BookOpen,
+  Bookmark,
+  Check,
   Headphones,
   KeyRound,
   LogIn,
+  Menu,
   Mic,
   Play,
-  Sparkles,
+  Search,
   Square,
   UserPlus,
   X,
@@ -73,14 +76,36 @@ const chapters = [
 
 const exchanges = [
   {
+    bookId: "bhagavad-gita",
+    bookTitle: "Bhagavad Gītā",
+    perspective: "Krishna’s perspective",
     label: "Duty and doubt",
     question: "If doing my duty hurts someone I love, why should I do it?",
     answer: "Start by asking what makes it your duty. If you act from fear of disappointing others, that is a different thing from acting because you believe it is right. But if you walk away, who bears the cost of your refusal?",
   },
   {
+    bookId: "bhagavad-gita",
+    bookTitle: "Bhagavad Gītā",
+    perspective: "Krishna’s perspective",
     label: "Action and results",
     question: "If I let go of the outcome, what keeps me from doing careless work?",
     answer: "Care for the work is different from needing it to end in your favor. You can prepare carefully, choose the best action you see, and still admit that the result depends on more than you. Which part of the work is yours to do?",
+  },
+  {
+    bookId: "frankenstein",
+    bookTitle: "Frankenstein",
+    perspective: "A reply inspired by Mary Shelley",
+    label: "The cost of invention",
+    question: "How long does an inventor owe anything to what they create?",
+    answer: "If you bring something into the world knowing it will depend on you, its first failure is a reason to stay and help. You may eventually be able to hand that care over. Who would accept it, and what would they need from you?",
+  },
+  {
+    bookId: "pride-and-prejudice",
+    bookTitle: "Pride and Prejudice",
+    perspective: "A reply inspired by Jane Austen",
+    label: "First impressions",
+    question: "When is it sensible to trust a first impression?",
+    answer: "You can trust it enough to pay attention. The trouble begins when a charming acquaintance tells you exactly what you hoped to hear, and you stop asking whether they witnessed it. What would you need to learn to change your mind?",
   },
 ];
 
@@ -103,18 +128,13 @@ const leaves = [
   { x: 93, y: 33, angle: 67, speed: 1.1, size: 31 },
 ];
 
-const sparks = Array.from({ length: 19 }, (_, index) => ({
-  x: (index * 37 + 11) % 99,
-  y: (index * 53 + 17) % 92,
-  delay: -(index * 0.83) % 10,
-}));
-
 function BookArt() {
   return (
     <div className="landing-book">
       <div className="landing-cover-base" />
       <div className="landing-page-block" />
       <div className="landing-book-spine" />
+      <span className="landing-book-ribbon" />
       <div className="landing-paper landing-book-end">
         <span className="landing-print-rule" />
         <p>What would<br /><em>you ask?</em></p>
@@ -160,12 +180,13 @@ function LibraryLink({ children, className = "" }: { children: string; className
   return <a className={`landing-cta ${className}`} href={library}>{children}<ArrowRight size={17} aria-hidden="true" /></a>;
 }
 
-function DebatePreview() {
+function DebatePreview({ catalog, onExplore }: { catalog: Book[]; onExplore: (book: Book) => void }) {
   const [selected, setSelected] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [audioError, setAudioError] = useState(false);
   const speech = useRef<SpeechSynthesisUtterance | null>(null);
   const exchange = exchanges[selected];
+  const book = catalog.find(item => item.id === exchange.bookId);
 
   function stopPlayback() {
     if (!speech.current) return;
@@ -212,39 +233,51 @@ function DebatePreview() {
   }
 
   return (
-    <section id="sample-debate" className="landing-debate-preview" aria-labelledby="preview-title">
+    <section id="sample-debate" className="landing-debate-preview" aria-labelledby="preview-title" tabIndex={-1}>
       <div className="landing-preview-copy">
-        <p className="landing-edition">A sample debate · Bhagavad Gītā</p>
         <h2 id="preview-title">Go a round <em>with the book.</em></h2>
-        <p>Pick a question to see how Shruti might respond from Krishna’s perspective.</p>
+        <p>Pick a question. Read the reply, then see what you’d say back.</p>
         <div className="landing-prompts" role="group" aria-label="Sample questions">
-          {exchanges.map(({ label }, index) => (
+          {exchanges.map(({ label, bookTitle }, index) => (
             <button key={label} type="button" aria-pressed={selected === index} onClick={() => selectPrompt(index)}>
-              {label}<ArrowRight size={15} aria-hidden="true" />
+              <span>{label}<small>{bookTitle}</small></span>
+              {selected === index ? <Check size={16} aria-hidden="true" /> : <ArrowRight size={16} aria-hidden="true" />}
             </button>
           ))}
         </div>
       </div>
-      <div className="landing-folio">
-        <div className="landing-folio-spread" aria-live="polite" aria-atomic="true">
-          <div className="landing-folio-page landing-folio-reader">
-            <span><Mic size={15} aria-hidden="true" /> The reader</span>
-            <p>“{exchange.question}”</p>
-          </div>
-          <div className="landing-folio-page landing-folio-reply">
-            <span><AudioLines size={16} aria-hidden="true" /> Krishna’s perspective</span>
-            <p>{exchange.answer}</p>
+      <div className="landing-folio" data-edition={exchange.bookId} data-speaking={playing}>
+        <div className="landing-folio-heading">
+          <BookOpen size={16} aria-hidden="true" />
+          <cite>{exchange.bookTitle}</cite>
+          <span>Sample debate</span>
+        </div>
+        <div aria-live="polite" aria-atomic="true">
+          <div key={exchange.label} className="landing-folio-spread">
+            <div className="landing-folio-page landing-folio-reader">
+              <span><Mic size={15} aria-hidden="true" /> The reader</span>
+              <p>“{exchange.question}”</p>
+            </div>
+            <div className="landing-folio-page landing-folio-reply">
+              <span><AudioLines size={16} aria-hidden="true" /> {exchange.perspective}</span>
+              <p>{exchange.answer}</p>
+            </div>
           </div>
         </div>
-        {"speechSynthesis" in window && "SpeechSynthesisUtterance" in window && (
-          <div className="landing-folio-controls">
+        <div className="landing-folio-controls">
+          {"speechSynthesis" in window && "SpeechSynthesisUtterance" in window && <>
             <button type="button" onClick={playReply}>
               {playing ? <Square size={14} aria-hidden="true" /> : <Play size={14} aria-hidden="true" />}
               {playing ? "Stop playback" : "Listen to the reply"}
             </button>
             <span role="status">{audioError ? "Voice playback is unavailable." : "Browser voice preview"}</span>
-          </div>
-        )}
+          </>}
+          {book && (
+            <button type="button" className="landing-folio-explore" onClick={() => onExplore(book)}>
+              Explore this book <ArrowRight size={15} aria-hidden="true" />
+            </button>
+          )}
+        </div>
       </div>
     </section>
   );
@@ -256,14 +289,20 @@ export function Home() {
   );
   const [motionOverride, setMotionOverride] = useState<boolean>();
   const motion = motionOverride ?? prefersMotion;
-  const { story, stage, chapter } = useBookScroll(motion);
+  const [navigationOpen, setNavigationOpen] = useState(false);
+  const headerRef = useRef<HTMLElement>(null);
+  const navigationButton = useRef<HTMLButtonElement>(null);
+  const { story, stage, chapter, showChapters } = useBookScroll(motion);
 
   const [user, setUser] = useState<AuthUser | null>(null);
   const [hasSarvamKey, setHasSarvamKey] = useState<boolean | null>(null);
   const [catalog, setCatalog] = useState<Book[]>([]);
+  const [catalogStatus, setCatalogStatus] = useState<"loading" | "ready" | "error">("loading");
   const [catalogTab, setCatalogTab] = useState<CatalogTab>("all");
+  const [catalogQuery, setCatalogQuery] = useState("");
   const [showAllBooks, setShowAllBooks] = useState(false);
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
+  const bookDialog = useRef<HTMLElement>(null);
   const [showKeyReminder, setShowKeyReminder] = useState(false);
   const [reminderDismissed, setReminderDismissed] = useState(() => {
     try {
@@ -281,15 +320,43 @@ export function Home() {
   }, []);
 
   useEffect(() => {
+    if (!navigationOpen) return;
+    headerRef.current?.querySelector<HTMLElement>(".landing-site-nav a")?.focus();
+    function dismissOutside(event: PointerEvent) {
+      if (event.target instanceof Node && !headerRef.current?.contains(event.target)) {
+        setNavigationOpen(false);
+      }
+    }
+    function dismissOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setNavigationOpen(false);
+        navigationButton.current?.focus();
+      }
+    }
+    document.addEventListener("pointerdown", dismissOutside);
+    document.addEventListener("keydown", dismissOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", dismissOutside);
+      document.removeEventListener("keydown", dismissOnEscape);
+    };
+  }, [navigationOpen]);
+
+  useEffect(() => {
     const abort = new AbortController();
     fetch("/api/catalog", { signal: abort.signal })
-      .then((res) => (res.ok ? res.json() : []))
-      .then((data: unknown) => {
-        if (!abort.signal.aborted && Array.isArray(data)) {
-          setCatalog(data as Book[]);
-        }
+      .then((res) => {
+        if (!res.ok) throw new Error("Catalog unavailable");
+        return res.json();
       })
-      .catch(() => {});
+      .then((data: unknown) => {
+        if (abort.signal.aborted) return;
+        if (!Array.isArray(data)) throw new Error("Invalid catalog");
+        setCatalog(data as Book[]);
+        setCatalogStatus("ready");
+      })
+      .catch(() => {
+        if (!abort.signal.aborted) setCatalogStatus("error");
+      });
 
     fetch("/api/auth/me", { signal: abort.signal })
       .then((res) => (res.ok ? (res.json() as Promise<AuthSessionResponse>) : null))
@@ -309,17 +376,38 @@ export function Home() {
 
   useEffect(() => {
     if (!selectedBook) return;
+    const dialog = bookDialog.current;
+    if (!dialog) return;
+    const trigger = document.activeElement;
+    dialog.querySelector<HTMLElement>("button")?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") setSelectedBook(null);
+      if (event.key !== "Tab") return;
+      const controls = dialog.querySelectorAll<HTMLElement>("button:not([disabled]), a[href]");
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
+    };
   }, [selectedBook]);
 
-  const filteredBooks = useMemo(
-    () => catalog.filter((book) => matchesCatalogTab(book, catalogTab)),
-    [catalog, catalogTab]
-  );
+  const filteredBooks = useMemo(() => {
+    const searchKey = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+    const query = searchKey(catalogQuery.trim());
+    return catalog.filter(book =>
+      matchesCatalogTab(book, catalogTab) && searchKey(`${book.title} ${book.author}`).includes(query)
+    );
+  }, [catalog, catalogTab, catalogQuery]);
   const visibleBooks = showAllBooks ? filteredBooks : filteredBooks.slice(0, 12);
   const missingKeyForUser = Boolean(user && hasSarvamKey === false);
 
@@ -343,42 +431,55 @@ export function Home() {
   return (
     <div className="landing" data-motion={motion ? "on" : "off"}>
       <a className="landing-skip" href="#landing-content">Skip to content</a>
-      <header className="landing-header">
+      <header className="landing-header" ref={headerRef}>
         <a className="landing-brand" href="/" aria-label="Shruti home">
-          <BookOpen size={26} strokeWidth={1.55} aria-hidden="true" /> Shruti
+          <span className="landing-brand-mark" aria-hidden="true"><BookOpen size={21} strokeWidth={1.6} /></span>
+          Shruti
         </a>
-        <nav aria-label="Homepage navigation">
-          <a className="landing-nav-link" href="#books">Books</a>
-          <button className="landing-motion" type="button" aria-pressed={motion}
-            onClick={() => setMotionOverride(!motion)}>
-            <Sparkles size={15} aria-hidden="true" /> Motion
-          </button>
-          {user ? (
-            <>
-              <LibraryLink className="landing-cta-outline">Enter library</LibraryLink>
-              <a
-                className="landing-avatar-btn"
-                href="/app/#/profile"
-                aria-label={`Open profile for @${user.username}`}
-                title={`@${user.username} — Profile & settings`}
-              >
-                {(user.username[0] || "R").toUpperCase()}
-              </a>
-            </>
-          ) : (
-            <>
-              <a className="landing-auth-outline" href="/app/#/login">
-                <LogIn size={14} aria-hidden="true" /> Sign in
-              </a>
-              <a className="landing-cta landing-auth-link" href="/app/#/register">
-                <UserPlus size={14} aria-hidden="true" /> Register
-              </a>
-            </>
-          )}
+        <nav id="landing-navigation" className="landing-site-nav" aria-label="Homepage navigation" data-open={navigationOpen}>
+          <a href="#books" onClick={() => setNavigationOpen(false)}>Books</a>
+          <a href="#sample-debate" onClick={() => setNavigationOpen(false)}>Sample debate</a>
         </nav>
+        <div className="landing-header-actions">
+          <button className="landing-motion" type="button" aria-pressed={motion} aria-label="Motion"
+            onClick={() => setMotionOverride(!motion)}>
+            <span className="landing-motion-label">Motion</span>
+            <span className="landing-motion-track" aria-hidden="true"><span /></span>
+          </button>
+          <div className="landing-account-actions">
+            {user ? (
+              <>
+                <LibraryLink className="landing-cta-outline">Library</LibraryLink>
+                <a
+                  className="landing-avatar-btn"
+                  href="/app/#/profile"
+                  aria-label={`Open profile for @${user.username}`}
+                  title={`@${user.username} — Profile & settings`}
+                >
+                  {(user.username[0] || "R").toUpperCase()}
+                </a>
+              </>
+            ) : (
+              <>
+                <a className="landing-auth-outline" href="/app/#/login">
+                  <LogIn size={14} aria-hidden="true" /> Sign in
+                </a>
+                <a className="landing-cta landing-auth-link" href="/app/#/register">
+                  <UserPlus size={14} aria-hidden="true" /> Register
+                </a>
+              </>
+            )}
+          </div>
+          <button ref={navigationButton} type="button" className="landing-menu"
+            aria-label={navigationOpen ? "Close navigation" : "Open navigation"}
+            aria-expanded={navigationOpen} aria-controls="landing-navigation"
+            onClick={() => setNavigationOpen(open => !open)}>
+            {navigationOpen ? <X size={19} aria-hidden="true" /> : <Menu size={19} aria-hidden="true" />}
+          </button>
+        </div>
       </header>
 
-      <nav className="landing-chapter-rail" aria-label="Story chapters">
+      <nav className="landing-chapter-rail" aria-label="Story chapters" hidden={!showChapters}>
         {chapters.map(({ label, destination }, index) => (
           <a key={destination} href={destination} aria-current={chapter === index ? "location" : undefined}>
             <span>{label}</span><i aria-hidden="true" />
@@ -392,15 +493,6 @@ export function Home() {
             <div className="landing-stage-light" />
             <div className="landing-stage-reading-light" />
             <div className="landing-orbit" />
-            <div className="landing-dust">
-              {sparks.map((spark, index) => (
-                <i key={index} style={{
-                  left: `${spark.x}%`,
-                  top: `${spark.y}%`,
-                  animationDelay: `${spark.delay}s`,
-                } satisfies CSSProperties} />
-              ))}
-            </div>
             <div className="landing-book-position">
               <div className="landing-book-shadow" />
               <BookArt />
@@ -422,14 +514,15 @@ export function Home() {
             <section id="cover" className="landing-chapter landing-intro" aria-labelledby="landing-title">
               <div className="landing-chapter-copy">
                 <h1 id="landing-title">Some books<br /><em>talk back.</em></h1>
-                <p>Read or listen first. Then challenge the book aloud and hear a reply from the author’s perspective.</p>
+                <p>Read a book, listen to it, and debate its central thesis aloud with a reply from the author’s perspective.</p>
                 <div className="landing-hero-actions">
                   <a className="landing-cta" href="#sample-debate"><Mic size={17} aria-hidden="true" /> Try a sample debate</a>
                   <a className="landing-text-link" href={library}>Explore the library <ArrowRight size={16} aria-hidden="true" /></a>
                 </div>
               </div>
               {motion && <a className="landing-scroll-cue" href="#open-book">
-                Scroll to open the book <ArrowDown size={17} strokeWidth={1.5} aria-hidden="true" />
+                <Bookmark size={15} strokeWidth={1.6} aria-hidden="true" />
+                Open the book <ArrowDown className="landing-scroll-arrow" size={15} aria-hidden="true" />
               </a>}
             </section>
 
@@ -448,19 +541,20 @@ export function Home() {
             </section>
           </div>
         </div>
-        <DebatePreview />
+        <DebatePreview catalog={catalog} onExplore={openBookPreview} />
 
-        <section id="books" className="landing-books" aria-labelledby="books-title">
+        <section id="books" className="landing-books" aria-labelledby="books-title" tabIndex={-1}>
           <div className="landing-books-head">
             <div>
-              <span className="landing-books-eyebrow">Available library</span>
               <h2 id="books-title">Books you can <em>explore right now.</em></h2>
               <p>
                 Click any book to preview its ideas. Sign in or create a free account to unlock
                 narration, translation, and live voice debates.
               </p>
             </div>
-            <div className="landing-books-tabs" role="tablist" aria-label="Filter books by collection">
+          </div>
+          <div className="landing-catalog-tools">
+            <div className="landing-books-tabs" role="group" aria-label="Filter books by collection">
               {(
                 [
                   ["all", "All"],
@@ -472,8 +566,7 @@ export function Home() {
                 <button
                   key={key}
                   type="button"
-                  role="tab"
-                  aria-selected={catalogTab === key}
+                  aria-pressed={catalogTab === key}
                   className={catalogTab === key ? "active" : ""}
                   onClick={() => {
                     setCatalogTab(key);
@@ -484,6 +577,19 @@ export function Home() {
                 </button>
               ))}
             </div>
+            <label className="landing-book-search">
+              <Search size={16} aria-hidden="true" />
+              <input
+                type="search"
+                aria-label="Search books by title or author"
+                placeholder="Search title or author"
+                value={catalogQuery}
+                onChange={event => {
+                  setCatalogQuery(event.target.value);
+                  setShowAllBooks(false);
+                }}
+              />
+            </label>
           </div>
 
           {visibleBooks.length > 0 ? (
@@ -509,7 +615,11 @@ export function Home() {
               ))}
             </div>
           ) : (
-            <p className="landing-books-empty">Loading available books…</p>
+            <p className="landing-books-empty" role="status">
+              {catalogStatus === "loading" ? "Loading available books…" :
+                catalogStatus === "error" ? "The catalog is temporarily unavailable." :
+                  "No books match these filters."}
+            </p>
           )}
 
           {filteredBooks.length > 12 && (
@@ -551,6 +661,7 @@ export function Home() {
           }}
         >
           <section
+            ref={bookDialog}
             className="landing-modal"
             role="dialog"
             aria-modal="true"

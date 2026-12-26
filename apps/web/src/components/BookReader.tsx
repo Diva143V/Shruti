@@ -717,7 +717,12 @@ function CuratedStoryReader({
   onDebate: () => void;
 }) {
   const story = useMemo(() => getBookStory(book.id), [book.id]);
-  const [index, setIndex] = useState(0);
+  const totalPages = story?.length ?? 0;
+  const [index, setIndex] = useState(() => {
+    const saved = readLocalProgress(book.id);
+    return Math.min((saved?.currentPage ?? 1) - 1, Math.max(0, totalPages - 1));
+  });
+  const [progressReady, setProgressReady] = useState(false);
   const [turn, setTurn] = useState<{
     page: StoryPage;
     isLast: boolean;
@@ -734,6 +739,34 @@ function CuratedStoryReader({
   const usingBookVoice = voice.ttsModel === "bulbul:v4-flash" && isUsingBookSignatureVoice(book, voice);
   const voiceLabel = voiceOptions?.models.find(model => model.id === voice.ttsModel)?.speakers
     .find(speaker => speaker.id === voice.speaker)?.label ?? voice.speaker;
+
+  useEffect(() => {
+    if (!totalPages) return;
+    const controller = new AbortController();
+    void getReadingProgress(book.id, controller.signal)
+      .then(({ progress }) => {
+        if (controller.signal.aborted || !progress) return;
+        const local = readLocalProgress(book.id);
+        if (!local || Date.parse(progress.updatedAt) >= Date.parse(local.updatedAt)) {
+          setIndex(Math.max(0, Math.min(progress.currentPage, totalPages) - 1));
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!controller.signal.aborted) setProgressReady(true);
+      });
+    return () => controller.abort();
+  }, [book.id, totalPages]);
+
+  useEffect(() => {
+    if (!progressReady || !totalPages) return;
+    const progress = { currentPage: index + 1, totalPages, completed: index + 1 === totalPages };
+    writeLocalProgress({ ...progress, bookId: book.id, updatedAt: new Date().toISOString() });
+    const timer = window.setTimeout(() => {
+      void saveReadingProgress(book.id, progress).catch(() => {});
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [book.id, index, progressReady, totalPages]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -775,7 +808,7 @@ function CuratedStoryReader({
   }
 
   function changePage(delta: number) {
-    if (!story?.length) return;
+    if (!progressReady || !story?.length) return;
     const next = Math.max(0, Math.min(story.length - 1, index + delta));
     if (next === index) return;
     stopNarration();
@@ -790,7 +823,7 @@ function CuratedStoryReader({
   }
 
   async function listen() {
-    if (!page || !story) return;
+    if (!progressReady || !page || !story) return;
     if (narration.current) {
       stopNarration();
       return;
@@ -811,9 +844,10 @@ function CuratedStoryReader({
       for (let current = index; current < story.length; current++) {
         const reading = story[current];
         const isCurrentLast = current === story.length - 1;
-        const text = `${reading.title}. ${reading.text}`;
+        const prose = reading.paragraphs.join("\n\n");
+        const text = `${reading.title}. ${prose}`;
         audioEngine.clearScheduledCues();
-        const startSound = startPageSound(reading.text, book, voice.pace);
+        const startSound = startPageSound(prose, book, voice.pace);
         let chunks: string[] = [];
         if (live) {
           setAudioState("loading");
@@ -932,7 +966,9 @@ function CuratedStoryReader({
           <div className="story-book">
             <article className="story-sheet" aria-live="polite" aria-atomic="true">
               <h2>{page.title}</h2>
-              <p>{page.text}</p>
+              <div className="story-paragraphs">
+                {page.paragraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
+              </div>
               {last && (
                 <p className="story-thesis">
                   <strong>For the debate</strong> {book.thesis}
@@ -947,7 +983,9 @@ function CuratedStoryReader({
                 onAnimationEnd={() => setTurn(undefined)}
               >
                 <h2>{turn.page.title}</h2>
-                <p>{turn.page.text}</p>
+                <div className="story-paragraphs">
+                  {turn.page.paragraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
+                </div>
                 {turn.isLast && (
                   <p className="story-thesis">
                     <strong>For the debate</strong> {book.thesis}
@@ -960,12 +998,12 @@ function CuratedStoryReader({
             <button
               type="button"
               className="outline story-prev"
-              disabled={index === 0}
+              disabled={!progressReady || index === 0}
               onClick={() => changePage(-1)}
             >
               <ArrowLeft size={17} /> Previous
             </button>
-            <button type="button" className="primary story-listen" onClick={() => void listen()}>
+            <button type="button" className="primary story-listen" disabled={!progressReady} onClick={() => void listen()}>
               {audioState === "loading" ? (
                 <LoaderCircle size={17} className="story-loading-icon" />
               ) : audioState === "playing" ? (
@@ -991,7 +1029,7 @@ function CuratedStoryReader({
                 Start debate <ArrowRight size={17} />
               </button>
             ) : (
-              <button type="button" className="outline story-next" onClick={() => changePage(1)}>
+              <button type="button" className="outline story-next" disabled={!progressReady} onClick={() => changePage(1)}>
                 Next page <ArrowRight size={17} />
               </button>
             )}

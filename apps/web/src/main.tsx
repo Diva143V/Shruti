@@ -437,6 +437,7 @@ function App() {
         ) : isProfile && user ? (
           <ProfilePage
             user={user}
+            books={books}
             onUserUpdated={(updated) => setUser(updated)}
             onLogout={() => void handleLogout()}
             signingOut={signingOut}

@@ -57,7 +57,7 @@
   border: 1px solid #a76b4d;
   border-radius: 13px;
   background: repeating-linear-gradient(90deg, #ebdec5 0 2px, #d8c7a7 2px 3px);
-  box-shadow: 3px 5px 0 var(--shruti-wine-dark), 4px 13px 23px #3c17282e;
+  box-shadow: 3px 5px 0 var(--shruti-accent-strong), 4px 13px 23px #3c2d252e;
 }
 
 .story-sheet {

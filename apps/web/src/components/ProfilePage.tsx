@@ -16,7 +16,7 @@ import {
   Sparkles,
   UserPen,
 } from "lucide-react";
-import type { AuthUser, ProfileStatsResponse, SarvamKeyStatus } from "@book-tale/shared";
+import type { AuthUser, Book, ProfileBookProgressItem, ProfileStatsResponse, SarvamKeyStatus } from "@book-tale/shared";
 import {
   clearSarvamKey,
   getProfileStats,
@@ -25,24 +25,31 @@ import {
   updateProfilePassword,
   updateProfileUsername,
 } from "../api";
+import { BookCover } from "./BookCover";
 import "./ProfilePage.css";
 
 const USERNAME_CLIENT_RE = /^[a-z0-9][a-z0-9._-]{2,31}$/;
 
 function formatDate(iso: string | null): string {
-  if (!iso) return "Today";
+  if (!iso) return "";
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "Today";
+  if (Number.isNaN(d.getTime())) return "";
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+
+function readingPath(item: ProfileBookProgressItem): string {
+  return `#/story/${encodeURIComponent(item.bookId)}`;
 }
 
 export function ProfilePage({
   user,
+  books,
   onUserUpdated,
   onLogout,
   signingOut,
 }: {
   user: AuthUser;
+  books: Book[];
   onUserUpdated: (next: AuthUser) => void;
   onLogout: () => void;
   signingOut: boolean;
@@ -202,6 +209,12 @@ export function ProfilePage({
 
   const initial = (user.username[0] || "R").toUpperCase();
   const stats = profile?.stats;
+  const memberSince = formatDate(profile?.memberSince ?? null);
+  const reading = [...(profile?.inProgressBooks ?? [])].sort(
+    (first, second) => Date.parse(second.updatedAt) - Date.parse(first.updatedAt),
+  );
+  const [latest, ...otherReading] = reading;
+  const latestBook = books.find((book) => book.id === latest?.bookId);
 
   return (
     <main className="profile-page">
@@ -212,10 +225,12 @@ export function ProfilePage({
           </div>
           <div>
             <h1>@{user.username}</h1>
-            <p className="profile-member-since">
-              <Calendar size={14} aria-hidden="true" />
-              Reader since {formatDate(profile?.memberSince ?? null)}
-            </p>
+            {memberSince && (
+              <p className="profile-member-since">
+                <Calendar size={14} aria-hidden="true" />
+                Reader since {memberSince}
+              </p>
+            )}
           </div>
         </div>
         <button
@@ -239,6 +254,31 @@ export function ProfilePage({
         </p>
       ) : (
         <>
+          <section className="profile-resume" aria-labelledby="profile-resume-heading">
+            <div className="profile-resume-cover" aria-hidden="true">
+              {latestBook ? <BookCover key={latestBook.id} book={latestBook} compact /> : <BookOpen size={30} />}
+            </div>
+            <div className="profile-resume-copy">
+              <h2 id="profile-resume-heading">{latest ? "Continue reading" : "Start a book"}</h2>
+              {latest ? (
+                <>
+                  <p className="profile-resume-title">{latest.title}</p>
+                  <p className="profile-resume-meta">{latest.author} · Page {latest.currentPage} of {latest.totalPages}</p>
+                  <progress
+                    max={Math.max(1, latest.totalPages)}
+                    value={latest.currentPage}
+                    aria-label={`Reading progress for ${latest.title}`}
+                  />
+                </>
+              ) : (
+                <p className="profile-resume-meta">Your unfinished books will appear here.</p>
+              )}
+            </div>
+            <a className="primary profile-resume-action" href={latest ? readingPath(latest) : "#/library"}>
+              {latest ? "Resume book" : "Browse library"} <ArrowRight size={16} aria-hidden="true" />
+            </a>
+          </section>
+
           <section className="profile-stats-grid" aria-label="Reading statistics">
             <article className="profile-stat-card">
               <BookCheck size={19} className="stat-icon completed" aria-hidden="true" />
@@ -268,11 +308,11 @@ export function ProfilePage({
           </section>
 
           <section className="profile-shelf-grid" aria-label="Reading activity">
-            <article className="profile-card">
-              <h2>Currently reading</h2>
-              {profile && profile.inProgressBooks.length > 0 ? (
+            {otherReading.length > 0 && (
+              <article className="profile-card">
+                <h2>Other books in progress</h2>
                 <ul className="profile-book-list">
-                  {profile.inProgressBooks.map((item) => {
+                  {otherReading.map((item) => {
                     const pct = Math.min(
                       100,
                       Math.round((item.currentPage / Math.max(1, item.totalPages)) * 100)
@@ -290,7 +330,7 @@ export function ProfilePage({
                         </div>
                         <a
                           className="outline btn-sm"
-                          href={`#/${item.source === "upload" ? "story" : "read"}/${encodeURIComponent(item.bookId)}`}
+                          href={readingPath(item)}
                         >
                           Continue <ArrowRight size={13} />
                         </a>
@@ -298,12 +338,8 @@ export function ProfilePage({
                     );
                   })}
                 </ul>
-              ) : (
-                <p className="profile-empty">
-                  No books in progress yet. <a href="#/library">Open your library</a> to start reading.
-                </p>
-              )}
-            </article>
+              </article>
+            )}
 
             <article className="profile-card">
               <h2>Completed books</h2>
@@ -341,11 +377,11 @@ export function ProfilePage({
         <div className="profile-byok-head">
           <div>
             <h2>
-              <Sparkles size={17} aria-hidden="true" /> Sarvam API key (BYOK)
+              <Sparkles size={17} aria-hidden="true" /> Voice and translation
             </h2>
             <p className="profile-card-lead">
-              Add your own Sarvam AI key to unlock live voices, translation, and voice debates.
-              Held in server memory for this session only and cleared automatically when you sign out.
+              Use your Sarvam API key for narration, translation, and voice debates.
+              Your key is cleared when you sign out.
             </p>
           </div>
           <span
