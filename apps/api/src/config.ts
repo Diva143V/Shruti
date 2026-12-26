@@ -12,6 +12,10 @@ export interface AppConfig {
   hindsightMode: MemoryMode;
   hindsightApiUrl: string;
   hindsightApiKey: string;
+  supabaseUrl: string;
+  supabasePublishableKey: string;
+  supabaseSecretKey: string;
+  authRequired: boolean;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -29,6 +33,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     /\/+$/,
     ""
   );
+  const supabaseUrl = (env.SUPABASE_URL?.trim() || "").replace(/\/+$/, "");
+  const supabasePublishableKey =
+    env.SUPABASE_PUBLISHABLE_KEY?.trim() || env.SUPABASE_ANON_KEY?.trim() || "";
+  const supabaseSecretKey =
+    env.SUPABASE_SECRET_KEY?.trim() || env.SUPABASE_SERVICE_ROLE_KEY?.trim() || "";
 
   return {
     nodeEnv,
@@ -41,5 +50,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     hindsightMode,
     hindsightApiUrl,
     hindsightApiKey: env.HINDSIGHT_API_KEY?.trim() || "",
+    supabaseUrl,
+    supabasePublishableKey,
+    supabaseSecretKey,
+    authRequired: Boolean(supabaseUrl && supabasePublishableKey),
   };
 }

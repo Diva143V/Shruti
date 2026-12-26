@@ -1,4 +1,6 @@
 import type {
+  AuthSessionResponse,
+  AuthUser,
   BookPagesResponse,
   DebatePassageSeed,
   DigestRequest,
@@ -251,11 +253,69 @@ export function getBookPages(
   );
 }
 
-const PROGRESS_KEY_PREFIX = "book-tale.reading-progress.v1.";
+const PROGRESS_KEY_PREFIX = "book-tale.reading-progress.v2.";
+const LEGACY_PROGRESS_KEY_PREFIX = "book-tale.reading-progress.v1.";
+
+let activeStorageUserId: string | null = null;
+
+export function setActiveStorageUser(userId: string | null): void {
+  activeStorageUserId = userId;
+}
+
+function progressStorageKey(bookId: string): string {
+  return activeStorageUserId
+    ? `${PROGRESS_KEY_PREFIX}${activeStorageUserId}.${bookId}`
+    : `${LEGACY_PROGRESS_KEY_PREFIX}${bookId}`;
+}
+
+export function clearDebatePassageSeed(): void {
+  try {
+    window.sessionStorage.removeItem(DEBATE_PASSAGE_SEED_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearUserSessionPrefs(): void {
+  try {
+    window.localStorage.removeItem(GROUP_CODE_KEY);
+    window.localStorage.removeItem(USE_MEMORY_KEY);
+    window.localStorage.removeItem(VOICE_SETTINGS_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getAuthMe(signal?: AbortSignal) {
+  return request<AuthSessionResponse>("/api/auth/me", { signal });
+}
+
+export function registerUser(username: string, password: string, claimExistingData = false) {
+  return request<{ user: AuthUser; claimed?: { uploadsMoved: number; journalMoved: number; progressMoved: number } }>(
+    "/api/auth/register",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password, claimExistingData }),
+    }
+  );
+}
+
+export function loginUser(username: string, password: string) {
+  return request<{ user: AuthUser }>("/api/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password }),
+  });
+}
+
+export function logoutUser() {
+  return request<{ ok: true }>("/api/auth/logout", { method: "POST" });
+}
 
 export function readLocalProgress(bookId: string): ReadingProgress | null {
   try {
-    const raw = window.localStorage.getItem(`${PROGRESS_KEY_PREFIX}${bookId}`);
+    const raw = window.localStorage.getItem(progressStorageKey(bookId));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<ReadingProgress>;
     if (
@@ -281,7 +341,7 @@ export function readLocalProgress(bookId: string): ReadingProgress | null {
 export function writeLocalProgress(progress: ReadingProgress): void {
   try {
     window.localStorage.setItem(
-      `${PROGRESS_KEY_PREFIX}${progress.bookId}`,
+      progressStorageKey(progress.bookId),
       JSON.stringify(progress)
     );
   } catch {

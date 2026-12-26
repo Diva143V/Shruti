@@ -13,6 +13,7 @@ import type {
   VoiceServerEvent,
   VoiceSettings,
 } from "@book-tale/shared";
+import type { AuthService } from "./auth.js";
 import { books } from "./books.js";
 import type { AppConfig } from "./config.js";
 import { buildSystemPrompt, generateDigest, splitSpokenSegments } from "./debate.js";
@@ -132,6 +133,7 @@ export interface VoiceGatewayDeps {
   providers?: VoiceProviders;
   idleTimeoutMs?: number;
   maxAudioFrameBytes?: number;
+  authService?: AuthService;
 }
 
 type HeaderWebSocketConstructor = new (
@@ -737,11 +739,6 @@ export function attachVoiceGateway(
       rejectUpgrade(socket, 403, "Forbidden");
       return;
     }
-    const owner = parseOwnerCookie(req.headers.cookie);
-    if (!owner) {
-      rejectUpgrade(socket, 401, "Unauthorized");
-      return;
-    }
     const bookId = url.searchParams.get("bookId")?.trim() || "";
     if (!bookId || bookId.length > 160) {
       rejectUpgrade(socket, 400, "Bad Request");
@@ -750,6 +747,17 @@ export function attachVoiceGateway(
 
     void (async () => {
       try {
+        let owner: string | null = null;
+        if (deps.authService?.enabled) {
+          const user = await deps.authService.resolveFromCookieHeader(req.headers.cookie);
+          owner = user?.id ?? null;
+        } else {
+          owner = parseOwnerCookie(req.headers.cookie);
+        }
+        if (!owner) {
+          rejectUpgrade(socket, 401, "Unauthorized");
+          return;
+        }
         const uploaded = await getUpload(owner, bookId);
         const book = books.find((item) => item.id === bookId) || uploaded?.book;
         if (!book) {

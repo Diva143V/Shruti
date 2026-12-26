@@ -1,11 +1,22 @@
 import type { JournalEntry } from "@book-tale/shared";
 
-const STORAGE_KEY = "book-tale.journal.v1";
+const LEGACY_STORAGE_KEY = "book-tale.journal.v1";
+const STORAGE_KEY_PREFIX = "book-tale.journal.v2.";
 const MAX_ENTRIES = 50;
+
+let activeJournalUserId: string | null = null;
+
+export function setJournalStorageUser(userId: string | null): void {
+  activeJournalUserId = userId;
+}
+
+function currentStorageKey(): string {
+  return activeJournalUserId ? `${STORAGE_KEY_PREFIX}${activeJournalUserId}` : LEGACY_STORAGE_KEY;
+}
 
 function readRaw(): JournalEntry[] {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(currentStorageKey());
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -24,7 +35,7 @@ function readRaw(): JournalEntry[] {
 
 function writeRaw(entries: JournalEntry[]): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(entries.slice(0, MAX_ENTRIES)));
+    window.localStorage.setItem(currentStorageKey(), JSON.stringify(entries.slice(0, MAX_ENTRIES)));
   } catch {
     // Ignore storage quota errors cleanly.
   }

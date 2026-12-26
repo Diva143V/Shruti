@@ -186,12 +186,24 @@ export interface DebateResponse {
   verseRefs?: BookReferenceLink[];
 }
 
+export interface AuthUser {
+  id: string;
+  username: string;
+}
+
+export interface AuthSessionResponse {
+  authenticated: boolean;
+  user: AuthUser | null;
+  authEnabled: boolean;
+}
+
 export interface HealthResponse {
   status: "ok";
   mode: "demo" | "live";
   voiceReady: boolean;
   memoryMode?: MemoryMode;
   dbReady?: boolean;
+  authEnabled?: boolean;
 }
 
 export interface JournalEntry {

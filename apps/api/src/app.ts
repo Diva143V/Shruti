@@ -25,19 +25,38 @@ import { fetchVisvarupaVerses } from "./visvarupa.js";
 import { resolveVoiceSettings, VOICE_OPTIONS, voiceSettingsSchema } from "./voiceCatalog.js";
 import { chunkTextForPro } from "./voiceGateway.js";
 import { clearSarvamKey, getSarvamKeyStatus, hasSessionSarvamKey, resolveSarvamKey, setSarvamKey } from "./userKeys.js";
+import {
+  ACCESS_COOKIE,
+  AuthError,
+  LEGACY_OWNER_COOKIE,
+  clearAuthCookies,
+  loginSchema,
+  parseCookieValue,
+  registerSchema,
+  setAuthCookies,
+  type AuthService,
+} from "./auth.js";
 import { applyProEmotionTags } from "./emotionTags.js";
 import { TranslateError, translateRequestSchema, translateText } from "./translate.js";
 
 export function createApp(
   config: AppConfig,
   workflow: ReturnType<typeof createMemoryWorkflow>,
-  options: { voiceReady?: boolean; journalStore?: JournalStore; progressStore?: ProgressStore; dbReady?: boolean } = {}
+  options: {
+    voiceReady?: boolean;
+    journalStore?: JournalStore;
+    progressStore?: ProgressStore;
+    dbReady?: boolean;
+    authService?: AuthService;
+  } = {}
 ) {
 const memoryAdapter = workflow.adapter;
 const voiceReady = Boolean(options.voiceReady);
 const journalStore = options.journalStore ?? createNoopJournalStore();
 const progressStore = options.progressStore ?? createNoopProgressStore();
 const dbReady = Boolean(options.dbReady);
+const authService = options.authService;
+const authEnabled = Boolean(authService?.enabled);
 const app = express();
 if (config.trustProxy) {
   app.set("trust proxy", 1);
@@ -60,15 +79,136 @@ function rateLimit(maxPerMinute: number, bucketName: string) {
   };
 }
 app.use("/api", (req, res, next) => {
-  const existing = req.headers.cookie?.split(";").map(value => value.trim()).find(value => /^book_tale_owner=[a-f0-9]{64}$/.test(value));
-  res.locals.owner = existing?.split("=")[1] || randomBytes(32).toString("hex");
-  if (!existing) res.cookie("book_tale_owner", res.locals.owner, { httpOnly: true, sameSite: "strict", secure: req.secure, maxAge: 365 * 24 * 60 * 60 * 1000 });
   res.setHeader("Cache-Control", "no-store");
-  next();
+  if (!authEnabled) {
+    const existing = parseCookieValue(req.headers.cookie, LEGACY_OWNER_COOKIE);
+    const valid = existing && /^[a-f0-9]{64}$/.test(existing) ? existing : null;
+    res.locals.owner = valid || randomBytes(32).toString("hex");
+    if (!valid) res.cookie(LEGACY_OWNER_COOKIE, res.locals.owner, { httpOnly: true, sameSite: "strict", secure: req.secure, maxAge: 365 * 24 * 60 * 60 * 1000 });
+    next();
+    return;
+  }
+
+  // Public auth/health/catalog-option endpoints do not require an active session.
+  const isPublic =
+    req.path === "/health" ||
+    req.path === "/voice/options" ||
+    req.path === "/auth/me" ||
+    req.path === "/auth/login" ||
+    req.path === "/auth/register" ||
+    req.path === "/auth/logout";
+  if (isPublic) {
+    next();
+    return;
+  }
+
+  void authService!
+    .resolveFromRequest(req, res)
+    .then((user) => {
+      if (!user) {
+        res.status(401).json({ error: "Please sign in to continue." });
+        return;
+      }
+      res.locals.owner = user.id;
+      res.locals.user = user;
+      next();
+    })
+    .catch((error) => {
+      logMemoryError("auth-session", error);
+      res.status(503).json({ error: "Authentication service is temporarily unavailable." });
+    });
 });
 app.get("/api/health", (_req, res) =>
-  res.json({ status: "ok", mode, memoryMode: config.hindsightMode, voiceReady, dbReady })
+  res.json({ status: "ok", mode, memoryMode: config.hindsightMode, voiceReady, dbReady, authEnabled })
 );
+app.get("/api/auth/me", async (req, res) => {
+  if (!authEnabled || !authService) {
+    res.json({ authenticated: false, user: null, authEnabled: false });
+    return;
+  }
+  try {
+    const user = await authService.resolveFromRequest(req, res);
+    res.json({ authenticated: Boolean(user), user, authEnabled: true });
+  } catch (error) {
+    logMemoryError("auth-me", error);
+    res.status(503).json({ error: "Authentication service is temporarily unavailable." });
+  }
+});
+app.post("/api/auth/register", rateLimitByIp(10, "auth-register"), async (req, res) => {
+  if (!authEnabled || !authService) {
+    res.status(503).json({ error: "User accounts are not enabled on this server." });
+    return;
+  }
+  const parsed = registerSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid registration details." });
+    return;
+  }
+  const legacyCookie = parseCookieValue(req.headers.cookie, LEGACY_OWNER_COOKIE);
+  const anonymousOwner = legacyCookie && /^[a-f0-9]{64}$/.test(legacyCookie) ? legacyCookie : null;
+  try {
+    const result = await authService.register({
+      username: parsed.data.username,
+      password: parsed.data.password,
+      claimExistingData: Boolean(parsed.data.claimExistingData),
+      anonymousOwner,
+    });
+    const secure = config.isProduction || Boolean(req.secure);
+    setAuthCookies(res, result.tokens, secure);
+    // Always clear the legacy anonymous cookie after registration so a later user on this device cannot claim it.
+    if (anonymousOwner) {
+      res.clearCookie(LEGACY_OWNER_COOKIE, { httpOnly: true, sameSite: "strict", secure });
+    }
+    res.status(201).json({
+      user: result.user,
+      ...(result.claimed ? { claimed: result.claimed } : {}),
+    });
+  } catch (error) {
+    if (error instanceof AuthError) {
+      res.status(error.status).json({ error: error.message });
+      return;
+    }
+    logMemoryError("auth-register", error);
+    res.status(500).json({ error: "Could not create your account right now." });
+  }
+});
+app.post("/api/auth/login", rateLimitByIp(15, "auth-login"), async (req, res) => {
+  if (!authEnabled || !authService) {
+    res.status(503).json({ error: "User accounts are not enabled on this server." });
+    return;
+  }
+  const parsed = loginSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || "Enter your username and password." });
+    return;
+  }
+  try {
+    const result = await authService.login(parsed.data.username, parsed.data.password);
+    setAuthCookies(res, result.tokens, config.isProduction || Boolean(req.secure));
+    res.json({ user: result.user });
+  } catch (error) {
+    if (error instanceof AuthError) {
+      res.status(error.status).json({ error: error.message });
+      return;
+    }
+    logMemoryError("auth-login", error);
+    res.status(500).json({ error: "Could not sign in right now." });
+  }
+});
+app.post("/api/auth/logout", async (req, res) => {
+  const accessToken = parseCookieValue(req.headers.cookie, ACCESS_COOKIE);
+  if (authService) {
+    try {
+      const user = await authService.resolveFromRequest(req);
+      if (user) clearSarvamKey(user.id);
+    } catch {
+      // Proceed with logout even if lookup fails.
+    }
+    await authService.logout(accessToken);
+  }
+  clearAuthCookies(res, config.isProduction || Boolean(req.secure));
+  res.json({ ok: true });
+});
 app.get("/api/voice/options", (_req, res) => res.json(VOICE_OPTIONS));
 
 function rateLimitByIp(maxPerMinute: number, bucketName: string) {

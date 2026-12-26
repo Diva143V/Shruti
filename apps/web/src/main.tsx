@@ -1,14 +1,21 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ArrowRight, BookOpen, MessageSquare, Radio } from "lucide-react";
-import type { Book, HealthResponse, JournalEntry, Message } from "@book-tale/shared";
+import { ArrowRight, BookOpen, LogOut, MessageSquare, Radio, User } from "lucide-react";
+import type { AuthUser, Book, HealthResponse, JournalEntry, Message } from "@book-tale/shared";
 import {
+  clearDebatePassageSeed,
+  clearUserSessionPrefs,
   deleteJournalRemote,
+  getAuthMe,
   getJournalRemote,
+  logoutUser,
   request,
   saveJournalRemote,
+  setActiveStorageUser,
   updateJournalNoteRemote,
 } from "./api";
+import { audioEngine } from "./audio/audioEngine";
+import { AuthPage } from "./components/AuthPage";
 import { Library } from "./components/Library";
 import { Narration } from "./components/Narration";
 import { BookReader } from "./components/BookReader";
@@ -19,6 +26,7 @@ import {
   deleteJournalEntry,
   listJournal,
   saveJournalEntry,
+  setJournalStorageUser,
   updateJournalNote,
 } from "./journal";
 import "./brand.css";
@@ -28,11 +36,32 @@ import "./workspace-motion.css";
 function App() {
   const [books, setBooks] = useState<Book[]>([]);
   const [health, setHealth] = useState<HealthResponse>();
+  const [authEnabled, setAuthEnabled] = useState(false);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const [route, setRoute] = useState(location.hash);
   const [lastBook, setLastBook] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [journalEntries, setJournalEntries] = useState<JournalEntry[]>(() => listJournal());
+  const [journalEntries, setJournalEntries] = useState<JournalEntry[]>([]);
+  const [signingOut, setSigningOut] = useState(false);
+  const loadSeqRef = useRef(0);
+  const pendingRouteRef = useRef<string | null>(null);
+
+  const clearClientSessionState = useCallback(() => {
+    loadSeqRef.current += 1;
+    audioEngine.clearScheduledCues();
+    audioEngine.stopAmbience();
+    audioEngine.setDucking(false);
+    clearDebatePassageSeed();
+    clearUserSessionPrefs();
+    setActiveStorageUser(null);
+    setJournalStorageUser(null);
+    setUser(null);
+    setBooks([]);
+    setJournalEntries([]);
+    setLastBook("");
+  }, []);
 
   useEffect(() => {
     const update = () => {
@@ -43,16 +72,26 @@ function App() {
     return () => window.removeEventListener("hashchange", update);
   }, []);
 
-  useEffect(() => {
-    async function load() {
+  const loadWorkspaceData = useCallback(
+    async (activeUser: AuthUser | null, knownHealth?: HealthResponse) => {
+      const seq = ++loadSeqRef.current;
+      setLoading(true);
+      setError("");
+      setActiveStorageUser(activeUser?.id ?? null);
+      setJournalStorageUser(activeUser?.id ?? null);
+      setJournalEntries(listJournal());
+
       try {
-        // Establish the upload-owner cookie before subsequent API calls.
-        setBooks(await request<Book[]>("/api/books"));
-        const nextHealth = await request<HealthResponse>("/api/health");
+        const nextBooks = await request<Book[]>("/api/books");
+        if (loadSeqRef.current !== seq) return;
+        setBooks(nextBooks);
+        const nextHealth = knownHealth ?? (await request<HealthResponse>("/api/health"));
+        if (loadSeqRef.current !== seq) return;
         setHealth(nextHealth);
         if (nextHealth.dbReady) {
           try {
             const remote = await getJournalRemote();
+            if (loadSeqRef.current !== seq) return;
             if (remote.persistent) {
               const local = listJournal();
               const merged = new Map<string, JournalEntry>();
@@ -73,19 +112,90 @@ function App() {
           }
         }
       } catch (err) {
+        if (loadSeqRef.current !== seq) return;
+        if (err instanceof Error && "status" in err && (err as { status?: number }).status === 401) {
+          clearClientSessionState();
+          location.hash = "/login";
+          return;
+        }
         setError(err instanceof Error ? err.message : "Unable to load the library.");
       } finally {
+        if (loadSeqRef.current === seq) setLoading(false);
+      }
+    },
+    [clearClientSessionState]
+  );
+
+  useEffect(() => {
+    let active = true;
+    async function bootstrap() {
+      try {
+        const [nextHealth, me] = await Promise.all([
+          request<HealthResponse>("/api/health"),
+          getAuthMe(),
+        ]);
+        if (!active) return;
+        setHealth(nextHealth);
+        setAuthEnabled(me.authEnabled);
+        if (me.authEnabled && !me.authenticated) {
+          clearClientSessionState();
+          setLoading(false);
+          if (location.hash && location.hash !== "#/register" && location.hash !== "#/login") {
+            pendingRouteRef.current = location.hash;
+          }
+          if (location.hash !== "#/register" && location.hash !== "#/login") {
+            location.hash = "/login";
+          }
+          return;
+        }
+        setUser(me.user);
+        await loadWorkspaceData(me.user, nextHealth);
+      } catch (err) {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : "Unable to connect to Shruti.");
         setLoading(false);
+      } finally {
+        if (active) setAuthChecked(true);
       }
     }
-    void load();
-  }, []);
+    void bootstrap();
+    return () => {
+      active = false;
+    };
+  }, [clearClientSessionState, loadWorkspaceData]);
 
+  async function handleAuthenticated(nextUser: AuthUser) {
+    setUser(nextUser);
+    setAuthEnabled(true);
+    setAuthChecked(true);
+    const nextHash = pendingRouteRef.current || "#/library";
+    pendingRouteRef.current = null;
+    location.hash = nextHash.startsWith("#") ? nextHash.slice(1) : nextHash;
+    await loadWorkspaceData(nextUser, health);
+  }
+
+  async function handleLogout() {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await logoutUser();
+    } catch {
+      // Proceed with local cleanup even if upstream logout fails.
+    } finally {
+      clearClientSessionState();
+      setSigningOut(false);
+      location.hash = "/login";
+    }
+  }
+
+  const isLogin = route === "#/login";
+  const isRegister = route === "#/register";
+  const showAuthScreen = authChecked && authEnabled && !user;
   const isStory = route.startsWith("#/story/");
   const isRead = route === "#/read" || route.startsWith("#/read/");
   const isDebate = route.startsWith("#/debate/");
   const isJournal = route === "#/journal";
-  const isLibrary = !isStory && !isRead && !isDebate && !isJournal;
+  const isLibrary = !isStory && !isRead && !isDebate && !isJournal && !isLogin && !isRegister;
   const rawBookId = isStory || isRead || isDebate ? route.split("/")[2] ?? "" : "";
   let bookId = rawBookId;
   try {
@@ -165,43 +275,45 @@ function App() {
             <span className="brand-word">Shruti</span>
           </a>
 
-          <nav className="main-nav" aria-label="Main navigation">
-            <a href="/">Home</a>
-            <a
-              className={isLibrary ? "active" : ""}
-              aria-current={isLibrary ? "page" : undefined}
-              href="#/library"
-            >
-              Library
-            </a>
-            <a
-              className={isRead || isStory ? "active" : ""}
-              aria-current={isRead || isStory ? "page" : undefined}
-              href={lastBook ? "#/read/" + lastBook : "#/read/"}
-            >
-              Read
-            </a>
-            <a
-              className={isDebate ? "active" : ""}
-              aria-current={isDebate ? "page" : undefined}
-              href={lastBook ? "#/debate/" + lastBook : "#/debate/"}
-            >
-              Debate
-            </a>
-            <a
-              className={isJournal ? "active" : ""}
-              aria-current={isJournal ? "page" : undefined}
-              href="#/journal"
-            >
-              Journal
-              {journalEntries.length > 0 && (
-                <span className="nav-count">{journalEntries.length}</span>
-              )}
-            </a>
-          </nav>
+          {!showAuthScreen && (
+            <nav className="main-nav" aria-label="Main navigation">
+              <a href="/">Home</a>
+              <a
+                className={isLibrary ? "active" : ""}
+                aria-current={isLibrary ? "page" : undefined}
+                href="#/library"
+              >
+                Library
+              </a>
+              <a
+                className={isRead || isStory ? "active" : ""}
+                aria-current={isRead || isStory ? "page" : undefined}
+                href={lastBook ? "#/read/" + lastBook : "#/read/"}
+              >
+                Read
+              </a>
+              <a
+                className={isDebate ? "active" : ""}
+                aria-current={isDebate ? "page" : undefined}
+                href={lastBook ? "#/debate/" + lastBook : "#/debate/"}
+              >
+                Debate
+              </a>
+              <a
+                className={isJournal ? "active" : ""}
+                aria-current={isJournal ? "page" : undefined}
+                href="#/journal"
+              >
+                Journal
+                {journalEntries.length > 0 && (
+                  <span className="nav-count">{journalEntries.length}</span>
+                )}
+              </a>
+            </nav>
+          )}
 
           <div className="header-status">
-            {health && (
+            {health && !showAuthScreen && (
               <span
                 className={`mode-badge ${health.mode}`}
                 title={
@@ -214,18 +326,48 @@ function App() {
                 {health.mode === "live" ? "Live AI" : "Demo mode"}
               </span>
             )}
+            {user && (
+              <>
+                <span className="auth-user-pill" title={`Signed in as @${user.username}`}>
+                  <User size={12} />
+                  @{user.username}
+                </span>
+                <button
+                  type="button"
+                  className="auth-logout-btn"
+                  disabled={signingOut}
+                  onClick={() => void handleLogout()}
+                >
+                  <LogOut size={12} />
+                  <span>Sign out</span>
+                </button>
+              </>
+            )}
+            {showAuthScreen && (
+              <a className="auth-logout-btn" href="/">
+                Back to home
+              </a>
+            )}
           </div>
         </div>
       </header>
 
       <div id="main-content" className="app-main" tabIndex={-1} data-route={route}>
-        {loading ? (
+        {loading || !authChecked ? (
           <div className="loading-state" role="status">
             <div className="loading-book-pulse" aria-hidden="true">
               <BookOpen size={30} strokeWidth={1.5} />
             </div>
-            <p>Opening your library…</p>
+            <p>Opening Shruti…</p>
           </div>
+        ) : showAuthScreen ? (
+          <AuthPage
+            mode={isRegister ? "register" : "login"}
+            onSwitchMode={(next) => {
+              location.hash = next === "register" ? "/register" : "/login";
+            }}
+            onAuthenticated={(nextUser) => void handleAuthenticated(nextUser)}
+          />
         ) : error ? (
           <div className="empty-state">
             <div className="empty-state-icon">
