@@ -70,7 +70,9 @@ function LandingBookArtwork({ book }: { book: Book }) {
 
 const chapters = [
   { label: "Cover", destination: "#cover" },
-  { label: "Open book", destination: "#open-book" },
+  { label: "The question", destination: "#open-book" },
+  { label: "Voices & sound", destination: "#voices" },
+  { label: "How it works", destination: "#how-it-works" },
   { label: "Your turn", destination: "#your-turn" },
 ];
 
@@ -128,49 +130,111 @@ const leaves = [
   { x: 93, y: 33, angle: 67, speed: 1.1, size: 31 },
 ];
 
+const motes = [
+  { x: 18, y: 31, size: 4, delay: 0, dur: 6.4 },
+  { x: 27, y: 58, size: 6, delay: -2.1, dur: 7.8 },
+  { x: 35, y: 24, size: 3, delay: -4.2, dur: 5.9 },
+  { x: 44, y: 69, size: 5, delay: -1.4, dur: 8.2 },
+  { x: 51, y: 18, size: 4, delay: -3.5, dur: 6.8 },
+  { x: 58, y: 74, size: 3, delay: -0.9, dur: 5.6 },
+  { x: 64, y: 28, size: 6, delay: -5.1, dur: 7.5 },
+  { x: 72, y: 62, size: 4, delay: -2.8, dur: 6.2 },
+  { x: 79, y: 36, size: 5, delay: -1.1, dur: 8.5 },
+  { x: 84, y: 71, size: 3, delay: -3.9, dur: 6.1 },
+  { x: 23, y: 76, size: 4, delay: -4.7, dur: 7.1 },
+  { x: 69, y: 16, size: 3, delay: -0.4, dur: 5.7 },
+];
+
+const voiceBars = [0.38, 0.72, 1, 0.56, 0.88, 0.44, 0.94, 0.62, 0.34];
+
 function BookArt() {
   return (
-    <div className="landing-book">
-      <div className="landing-cover-base" />
-      <div className="landing-page-block" />
-      <div className="landing-book-spine" />
-      <span className="landing-book-ribbon" />
-      <div className="landing-paper landing-book-end">
-        <span className="landing-print-rule" />
-        <p>What would<br /><em>you ask?</em></p>
-        <span className="landing-print-rule" />
-      </div>
-      <div className="landing-leaf landing-leaf-last">
-        <div className="landing-paper landing-face landing-face-front landing-book-illustration">
-          <img src="/landing-gita.webp" alt="" width="720" height="960" />
-        </div>
-        <div className="landing-paper landing-face landing-face-back landing-print-guide">
+    <div className="landing-book-float">
+      <div className="landing-book">
+        <div className="landing-cover-base-left" />
+        <div className="landing-cover-base" />
+        <div className="landing-page-block-left" />
+        <div className="landing-page-block" />
+        <div className="landing-book-spine" />
+        <span className="landing-book-ribbon" />
+        <div className="landing-paper landing-book-end">
           <span className="landing-print-rule" />
-          <div><BookOpen /><span>Read</span></div>
-          <div><Headphones /><span>Listen</span></div>
-          <div><Mic /><span>Debate</span></div>
+          <p>What would<br /><em>you ask?</em></p>
           <span className="landing-print-rule" />
         </div>
-      </div>
-      <div className="landing-leaf landing-leaf-intro">
-        <div className="landing-paper landing-face landing-face-front landing-flyleaf">
-          <BookOpen size={39} strokeWidth={1.15} />
-          <span>Shruti</span>
-        </div>
-        <div className="landing-paper landing-face landing-face-back landing-book-title">
-          <small>The reader asks</small>
-          <span className="landing-print-rule" />
-          <p>“{exchanges[0].question}”</p>
-          <span className="landing-print-rule" />
-        </div>
-      </div>
-      <div className="landing-leaf landing-leaf-cover">
-        <div className="landing-face landing-face-front landing-book-cover">
-          <div className="landing-cover-border">
-            <strong>Shruti</strong>
+        <div className="landing-leaf landing-leaf-last">
+          <div className="landing-paper landing-face landing-face-front landing-fan-sheet" aria-hidden="true" />
+          <div className="landing-paper landing-face landing-face-back landing-print-guide">
+            <span className="landing-print-rule" />
+            <div className="landing-guide-step landing-guide-step-1"><BookOpen /><span>Read</span></div>
+            <div className="landing-guide-step landing-guide-step-2"><Headphones /><span>Listen</span></div>
+            <div className="landing-guide-step landing-guide-step-3"><Mic /><span>Debate</span></div>
+            <span className="landing-print-rule" />
           </div>
         </div>
-        <div className="landing-face landing-face-back landing-cover-inside" />
+        <div className="landing-leaf landing-leaf-fan landing-leaf-fan-3" aria-hidden="true">
+          <div className="landing-paper landing-face landing-face-front landing-fan-sheet" />
+          <div className="landing-paper landing-face landing-face-back landing-fan-sheet" />
+        </div>
+        <div className="landing-leaf landing-leaf-fan landing-leaf-fan-2" aria-hidden="true">
+          <div className="landing-paper landing-face landing-face-front landing-fan-sheet" />
+          <div className="landing-paper landing-face landing-face-back landing-fan-sheet" />
+        </div>
+        <div className="landing-leaf landing-leaf-fan landing-leaf-fan-1" aria-hidden="true">
+          <div className="landing-paper landing-face landing-face-front landing-fan-sheet" />
+          <div className="landing-paper landing-face landing-face-back landing-fan-sheet" />
+        </div>
+        <div className="landing-leaf landing-leaf-voice">
+          <div className="landing-paper landing-face landing-face-front landing-book-voice">
+            <small>Immersive audio</small>
+            <AudioLines size={28} strokeWidth={1.35} />
+            <div className="landing-ink-waves" aria-hidden="true">
+              {voiceBars.map((level, index) => (
+                <i
+                  key={index}
+                  style={{
+                    "--bar-level": level,
+                    "--bar-delay": `${index * -0.18}s`,
+                  } as CSSProperties}
+                />
+              ))}
+            </div>
+            <p>Every book carries<br />its own voice.</p>
+          </div>
+          <div className="landing-paper landing-face landing-face-back landing-fan-sheet" aria-hidden="true" />
+        </div>
+        <div className="landing-leaf landing-leaf-gita">
+          <div className="landing-paper landing-face landing-face-front landing-book-illustration">
+            <img src="/landing-gita.webp" alt="" width="720" height="960" />
+          </div>
+          <div className="landing-paper landing-face landing-face-back landing-book-title">
+            <small>Socratic reply</small>
+            <span className="landing-print-rule" />
+            <p>“Hear the silence before the argument begins.”</p>
+            <span className="landing-print-rule" />
+          </div>
+        </div>
+        <div className="landing-leaf landing-leaf-intro">
+          <div className="landing-paper landing-face landing-face-front landing-flyleaf">
+            <BookOpen size={39} strokeWidth={1.15} />
+            <span>Shruti</span>
+          </div>
+          <div className="landing-paper landing-face landing-face-back landing-book-title landing-book-quote">
+            <small>The reader asks</small>
+            <span className="landing-print-rule" />
+            <p><span className="landing-quote-ink">“{exchanges[0].question}”</span></p>
+            <span className="landing-print-rule" />
+          </div>
+        </div>
+        <div className="landing-leaf landing-leaf-cover">
+          <div className="landing-face landing-face-front landing-book-cover">
+            <span className="landing-cover-sheen" aria-hidden="true" />
+            <div className="landing-cover-border">
+              <strong>Shruti</strong>
+            </div>
+          </div>
+          <div className="landing-face landing-face-back landing-cover-inside" />
+        </div>
       </div>
     </div>
   );
@@ -480,6 +544,21 @@ export function Home() {
               <div className="landing-book-shadow" />
               <BookArt />
             </div>
+            <div className="landing-motes">
+              {motes.map((mote, index) => (
+                <i
+                  key={index}
+                  style={{
+                    left: `${mote.x}%`,
+                    top: `${mote.y}%`,
+                    width: `${mote.size}px`,
+                    height: `${mote.size}px`,
+                    animationDelay: `${mote.delay}s`,
+                    animationDuration: `${mote.dur}s`,
+                  }}
+                />
+              ))}
+            </div>
             <div className="landing-loose-pages">
               {leaves.map(leaf => (
                 <i key={leaf.x} style={{
@@ -512,6 +591,20 @@ export function Home() {
             <section id="open-book" className="landing-chapter landing-open-chapter" aria-labelledby="open-title">
               <div className="landing-open-caption">
                 <h2 id="open-title">What would the book say?</h2>
+                <a href="#voices">Listen closer <ArrowDown size={15} aria-hidden="true" /></a>
+              </div>
+            </section>
+
+            <section id="voices" className="landing-chapter landing-open-chapter" aria-labelledby="voices-title">
+              <div className="landing-open-caption">
+                <h2 id="voices-title">Every voice &amp; mood, alive.</h2>
+                <a href="#how-it-works">Turn the chapters <ArrowDown size={15} aria-hidden="true" /></a>
+              </div>
+            </section>
+
+            <section id="how-it-works" className="landing-chapter landing-open-chapter" aria-labelledby="how-title">
+              <div className="landing-open-caption">
+                <h2 id="how-title">Read, listen, and push back.</h2>
                 <a href="#your-turn">Turn the page <ArrowDown size={15} aria-hidden="true" /></a>
               </div>
             </section>
@@ -563,6 +656,8 @@ export function Home() {
             <label className="landing-book-search">
               <Search size={16} aria-hidden="true" />
               <input
+                id="books-search"
+                name="books-search"
                 type="search"
                 aria-label="Search books by title or author"
                 placeholder="Search title or author"
