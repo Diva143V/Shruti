@@ -37,7 +37,11 @@ export function createMemoryWorkflow(
       // Extraction can expose partial records before the operation completes.
       // Only return records attributable to a completed document in our ledger.
       const complete = new Set(state.items.filter(item => item.state === "completed").map(item => item.id));
-      return results.filter(result => complete.has(recalledRecord(result).metadata?.saveId ?? ""));
+      return results.filter(result => {
+        const record = recalledRecord(result);
+        const key = record.metadata?.saveId || record.documentId || "";
+        return complete.has(key);
+      });
     },
     async recent(bank, limit) { return (await demo(bank)).recent!(bank, limit); },
     async reflect(bank, query, signal) {

@@ -35,7 +35,7 @@ export class MemoryOperationIdentityError extends Error {
   constructor() { super("Provider does not confirm the requested operation identity."); this.name = "MemoryOperationIdentityError"; }
 }
 
-export interface RecalledMemory { id?: string; text: string; metadata?: Record<string, string> }
+export interface RecalledMemory { id?: string; documentId?: string; text: string; metadata?: Record<string, string> }
 export type RecallResult = string | RecalledMemory;
 export function recalledRecord(item: RecallResult): RecalledMemory { return typeof item === "string" ? { text: item } : item; }
 
@@ -283,7 +283,12 @@ function extractRecallTexts(payload: unknown): RecallResult[] {
       const value = rec.text ?? rec.content ?? rec.memory;
       if (typeof value === "string" && value.trim()) {
         const metadata = rec.metadata && typeof rec.metadata === "object" ? Object.fromEntries(Object.entries(rec.metadata).filter((entry): entry is [string, string] => typeof entry[1] === "string")) : undefined;
-        texts.push({ text: value.trim(), ...(typeof rec.id === "string" ? { id: rec.id } : {}), ...(metadata ? { metadata } : {}) });
+        texts.push({
+          text: value.trim(),
+          ...(typeof rec.id === "string" ? { id: rec.id } : {}),
+          ...(typeof rec.document_id === "string" && rec.document_id.trim() ? { documentId: rec.document_id.trim() } : {}),
+          ...(metadata ? { metadata } : {}),
+        });
       }
     }
   }
