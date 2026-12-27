@@ -107,6 +107,7 @@ export interface TtsSynthesizeOptions {
   signal: AbortSignal;
   voice?: VoiceSettings;
   onAudio(pcm24k: Buffer): void;
+  onError?(err: Error): void;
 }
 
 export interface TtsStreamSession {
@@ -571,14 +572,26 @@ function createSarvamProviders(): VoiceProviders {
         } catch {
           // ignore
         }
-        if (err) rejectDone?.(err);
-        else resolveDone?.();
+        if (err) {
+          rejectDone?.(err);
+          if (!options.signal.aborted) {
+            options.onError?.(err);
+          }
+        } else {
+          resolveDone?.();
+        }
       };
 
       const onAbort = () => {
         const err = new Error("Aborted");
         err.name = "AbortError";
         settle(err);
+      };
+
+      const writeText = (text: string) => {
+        const payload = sentAnyText ? ` ${text}` : text;
+        ws.send(JSON.stringify({ type: "text", data: { text: payload } }));
+        sentAnyText = true;
       };
 
       const sendFlushIfReady = () => {
@@ -598,7 +611,8 @@ function createSarvamProviders(): VoiceProviders {
         onAbort();
       } else {
         options.signal.addEventListener("abort", onAbort, { once: true });
-        timer = setTimeout(() => settle(new Error("TTS synthesis timed out")), 60_000);
+        // 90 s accommodates up to 75 s spoken briefings as well as debate turns.
+        timer = setTimeout(() => settle(new Error("TTS synthesis timed out")), 90_000);
       }
 
       ws.addEventListener("open", () => {
@@ -623,8 +637,7 @@ function createSarvamProviders(): VoiceProviders {
         );
         while (queuedTexts.length > 0 && !settled) {
           const next = queuedTexts.shift()!;
-          ws.send(JSON.stringify({ type: "text", data: { text: next } }));
-          sentAnyText = true;
+          writeText(next);
         }
         sendFlushIfReady();
       });
@@ -692,8 +705,7 @@ function createSarvamProviders(): VoiceProviders {
             return;
           }
           try {
-            ws.send(JSON.stringify({ type: "text", data: { text: clean } }));
-            sentAnyText = true;
+            writeText(clean);
           } catch {
             settle(new Error("Bulbul TTS WebSocket send failed"));
           }
@@ -1096,18 +1108,57 @@ export function attachVoiceGateway(
           grounding = digest.grounding;
           assembledText = digest.script;
 
-          for (const segment of digest.segments) {
+          const resolvedVoice = resolveVoiceSettings(ctx.voice);
+          const digestTtsStream =
+            resolvedVoice.ttsModel !== "bulbul:v4-pro" && providers.openTtsStream
+              ? providers.openTtsStream(activeApiKey, {
+                  signal: abort.signal,
+                  voice: resolvedVoice,
+                  onAudio: (pcm) => {
+                    if (isCurrent()) sendBinary(pcm);
+                  },
+                  onError: () => {
+                    if (!abort.signal.aborted) {
+                      failedWithTtsError = true;
+                      abort.abort();
+                    }
+                  },
+                })
+              : null;
+
+          if (digestTtsStream) {
+            for (const segment of digest.segments) {
+              if (!isCurrent()) {
+                digestTtsStream.abort();
+                return;
+              }
+              sendEvent({ type: "reply.segment", replyId, segment });
+              digestTtsStream.sendText(segment.text);
+            }
+            try {
+              await digestTtsStream.finish();
+            } catch (err) {
+              failedWithTtsError = true;
+              throw err;
+            }
             if (!isCurrent()) return;
-            sendEvent({ type: "reply.segment", replyId, segment });
-            await providers.synthesizeSegment(segment.text, activeApiKey, {
-              signal: abort.signal,
-              voice: ctx.voice,
-              onAudio: (pcm) => {
-                if (isCurrent()) sendBinary(pcm);
-              },
-            });
-            if (!isCurrent()) return;
-            sendEvent({ type: "reply.segment_end", replyId, segmentId: segment.segmentId });
+            for (const segment of digest.segments) {
+              sendEvent({ type: "reply.segment_end", replyId, segmentId: segment.segmentId });
+            }
+          } else {
+            for (const segment of digest.segments) {
+              if (!isCurrent()) return;
+              sendEvent({ type: "reply.segment", replyId, segment });
+              await providers.synthesizeSegment(segment.text, activeApiKey, {
+                signal: abort.signal,
+                voice: ctx.voice,
+                onAudio: (pcm) => {
+                  if (isCurrent()) sendBinary(pcm);
+                },
+              });
+              if (!isCurrent()) return;
+              sendEvent({ type: "reply.segment_end", replyId, segmentId: segment.segmentId });
+            }
           }
         } else {
           const nextMessages: Message[] = [
@@ -1156,6 +1207,13 @@ export function attachVoiceGateway(
                   voice: resolvedVoice,
                   onAudio: (pcm) => {
                     if (isCurrent()) sendBinary(pcm);
+                  },
+                  onError: (err) => {
+                    if (!ttsError) {
+                      ttsError = err;
+                      failedWithTtsError = true;
+                      abort.abort();
+                    }
                   },
                 })
               : null;

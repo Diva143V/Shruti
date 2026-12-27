@@ -381,3 +381,99 @@ test("openTtsStream reuses one upstream TTS stream across multiple sentences", a
   assert.equal(c.events.filter((e) => e.type === "reply.segment_end").length, 2);
   assert.ok(c.binaryChunks.length >= 2);
 });
+
+test("openTtsStream early error aborts in-flight streamChat and surfaces TTS_CONFIG_ERROR", async (t) => {
+  let chatAborted = false;
+  const providers: VoiceProviders = {
+    openStt: () => ({ sendAudio() {}, endSpeech() {}, close() {} }),
+    async streamChat(params, onDelta) {
+      onDelta("Opening sentence. Next");
+      await new Promise<void>((_resolve, reject) => {
+        params.signal.addEventListener(
+          "abort",
+          () => {
+            chatAborted = true;
+            reject(new Error("aborted"));
+          },
+          { once: true }
+        );
+      });
+    },
+    async synthesizeSegment() {},
+    openTtsStream(_apiKey, options) {
+      const configErr = new Error("TTS_CONFIG_ERROR: Invalid speaker.");
+      return {
+        sendText() {
+          queueMicrotask(() => options.onError?.(configErr));
+        },
+        async finish() {
+          throw configErr;
+        },
+        abort() {},
+      };
+    },
+  };
+  const { baseUrl } = await setup(t, { providers });
+  const { ws, c } = await openSession(`${baseUrl}/api/voice?bookId=on-liberty`, { Cookie: COOKIE });
+  t.after(() => ws.close());
+  await c.waitFor(() => c.events.some((e) => e.type === "session.state" && e.state === "ready"));
+
+  ws.send(JSON.stringify({ type: "turn.text", turnId: "err-stream-1", text: "Explain liberty." }));
+  await c.waitFor(() => c.events.some((e) => e.type === "error" && e.code === "TTS_CONFIG_ERROR"));
+  assert.equal(chatAborted, true);
+});
+
+test("digest mode reuses one upstream openTtsStream across all segments", async (t) => {
+  let openCount = 0;
+  let finishCount = 0;
+  const sentTexts: string[] = [];
+  const providers: VoiceProviders = {
+    openStt: () => ({ sendAudio() {}, endSpeech() {}, close() {} }),
+    async streamChat() {},
+    async synthesizeSegment() {
+      throw new Error("Digest should use openTtsStream when available");
+    },
+    openTtsStream(_apiKey, options) {
+      openCount += 1;
+      return {
+        sendText(text) {
+          sentTexts.push(text);
+          options.onAudio(Buffer.alloc(1200, 2));
+        },
+        async finish() {
+          finishCount += 1;
+        },
+        abort() {},
+      };
+    },
+  };
+  const prevFetch = globalThis.fetch;
+  const prevKey = process.env.SARVAM_API_KEY;
+  process.env.SARVAM_API_KEY = "test-key";
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({
+        choices: [{ message: { content: "Mill defends liberty. When does harm begin?" } }],
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    )) as typeof fetch;
+
+  try {
+    const { baseUrl } = await setup(t, { providers });
+    const { ws, c } = await openSession(`${baseUrl}/api/voice?bookId=on-liberty`, { Cookie: COOKIE });
+    t.after(() => ws.close());
+    await c.waitFor(() => c.events.some((e) => e.type === "session.state" && e.state === "ready"));
+
+    ws.send(JSON.stringify({ type: "turn.text", turnId: "dig-stream-1", text: "Brief me.", mode: "digest" }));
+    await c.waitFor(() => c.events.some((e) => e.type === "reply.complete"));
+
+    assert.equal(openCount, 1);
+    assert.equal(finishCount, 1);
+    assert.deepEqual(sentTexts, ["Mill defends liberty.", "When does harm begin?"]);
+    assert.equal(c.events.filter((e) => e.type === "reply.segment_end").length, 2);
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevKey === undefined) delete process.env.SARVAM_API_KEY;
+    else process.env.SARVAM_API_KEY = prevKey;
+  }
+});
