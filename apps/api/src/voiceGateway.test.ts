@@ -529,3 +529,94 @@ test("digest openTtsStream early error surfaces TTS_CONFIG_ERROR and resets sess
     else process.env.SARVAM_API_KEY = prevKey;
   }
 });
+
+test("voice gateway deduplicates turnId, sanitizes turn.text history, and omits hardcoded evidenceIds", async (t) => {
+  let chatCalls = 0;
+  let capturedRoles: string[] = [];
+  const providers: VoiceProviders = {
+    openStt(_params, handlers) {
+      return {
+        sendAudio() {},
+        endSpeech() {
+          handlers.onFinal("Unused.");
+        },
+        close() {},
+      };
+    },
+    async streamChat(params, onDelta) {
+      chatCalls += 1;
+      capturedRoles = params.messages.map((m) => m.role);
+      onDelta("Mill answers calmly. Where do you draw the line?");
+    },
+    async synthesizeSegment(_text, _apiKey, options) {
+      options.onAudio(Buffer.alloc(64));
+    },
+  };
+
+  const { baseUrl } = await setup(t, { providers });
+  const { ws, c } = await openSession(`${baseUrl}/api/voice?bookId=on-liberty`, { Cookie: COOKIE });
+  t.after(() => ws.close());
+  await c.waitFor(() => c.events.some((e) => e.type === "session.state" && e.state === "ready"));
+
+  const payload = {
+    type: "turn.text",
+    turnId: "dup-turn-1",
+    text: "Does Mill ignore platforms?",
+    messages: [
+      { role: "user", content: "First claim" },
+      { role: "user", content: "Duplicate user message" },
+      { role: "assistant", content: "Partner reply" },
+      { role: "user", content: "Trailing user message" },
+    ],
+  };
+  ws.send(JSON.stringify(payload));
+  ws.send(JSON.stringify(payload));
+
+  await c.waitFor(() => c.events.some((e) => e.type === "reply.complete"));
+  assert.equal(chatCalls, 1);
+  assert.deepEqual(capturedRoles, ["user", "assistant", "user"]);
+
+  const segments = c.events.filter((e) => e.type === "reply.segment");
+  assert.ok(segments.length > 0);
+  for (const evt of segments) {
+    if (evt.type === "reply.segment") {
+      assert.equal(evt.segment.evidenceIds, undefined);
+    }
+  }
+
+  // segment.played should be accepted without emitting errors
+  const replyId = segments[0]?.type === "reply.segment" ? segments[0].replyId : "r-1";
+  const segmentId = segments[0]?.type === "reply.segment" ? segments[0].segment.segmentId : "seg-1";
+  ws.send(JSON.stringify({ type: "segment.played", replyId, segmentId }));
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(c.events.some((e) => e.type === "error"), false);
+});
+
+test("voice gateway turn.text prechecks missing live API key before transcript.final", async (t) => {
+  const config = loadConfig({ SARVAM_MODE: "live", HINDSIGHT_MODE: "demo" });
+  const workflow = createMemoryWorkflow(createEphemeralMemoryStore(), createInMemoryAdapter());
+  const app = createApp(config, workflow, { voiceReady: true });
+  const server = createServer(app);
+  const gateway = attachVoiceGateway(server, { config, workflow });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = (server.address() as AddressInfo).port;
+  t.after(async () => {
+    await gateway.closeAll();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await workflow.stop();
+  });
+
+  const { ws, c } = await openSession(`ws://127.0.0.1:${port}/api/voice?bookId=on-liberty`, {
+    Cookie: COOKIE,
+  });
+  t.after(() => ws.close());
+  await c.waitFor(() => c.events.some((e) => e.type === "session.state" && e.state === "ready"));
+
+  ws.send(JSON.stringify({ type: "turn.text", turnId: "no-key-1", text: "Hello?" }));
+  await c.waitFor(() => c.events.some((e) => e.type === "error"));
+
+  assert.equal(c.events.some((e) => e.type === "transcript.final"), false);
+  const errEvt = c.events.find((e) => e.type === "error");
+  assert.ok(errEvt && errEvt.type === "error");
+  assert.equal(errEvt.code, "TTS_CONFIG_ERROR");
+});

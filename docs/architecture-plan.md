@@ -11,8 +11,8 @@ The agent takes the author's position as presented in the selected book. The int
 | Area | First release |
 | --- | --- |
 | Books | Three curated nonfiction titles, each with a reviewed thesis, 3–5 debatable claims and supporting references. The reader selects a book and a claim instead of writing a prompt from scratch. |
-| Interaction | Browser-based push-to-talk with live captions, a text input fallback, a stop control, and a 4–6 turn debate. Pressing to speak can interrupt the agent. |
-| Languages | English first (`en-IN`). Validate Hindi end to end before adding it, including pronunciation and code-switching. |
+| Interaction | Browser-based push-to-talk with live captions, a text input fallback, a stop control, and up to a 12-turn debate (`MAX_MESSAGES = 24`; originally targeted 4–6 turns for MVP). Pressing to speak can interrupt the agent. |
+| Languages | English default (`en-IN`) with 11 supported Indic languages across voice and translation (`hi-IN`, `bn-IN`, `gu-IN`, `kn-IN`, `ml-IN`, `mr-IN`, `od-IN`, `pa-IN`, `ta-IN`, `te-IN`). |
 | Output | A spoken reply of roughly 2–4 sentences per turn, with a transcript and supporting references. End with a short text recap of the reader's position, the strongest counterargument, and an open question. |
 | Storage | Versioned book cards in the repository. Keep active sessions in server memory for the initial demo. Recaps can be read or copied within the session. |
 
@@ -49,7 +49,7 @@ A book card contains its title, author, edition, thesis, debatable claims, trans
 
 Give the dialogue model four inputs each turn: the debate instructions, the selected claim and supporting evidence, recent dialogue, and the reader's latest objection. The instructions ask it to restate the objection fairly, defend the strongest relevant claim, and ask one question that advances the debate. Treat book excerpts and transcripts as data. If the reader disputes a term or the transcript is ambiguous, ask for clarification. If evidence is thin, describe the limits of the argument.
 
-Have the model return one newline-delimited record per spoken sentence with `text` and optional `evidenceIds` fields. The gateway validates each record and resolves IDs against the selected book card before attaching references and sending the sentence to Bulbul. A malformed first record can be retried once before playback. If a later record fails, keep the valid prefix and mark the reply incomplete. ID validation confirms that a reference exists. Human evaluation checks whether the cited passage actually supports the statement. Spoken text stays free of URLs and page callouts.
+Have the model respond in plain spoken prose free of URLs and markdown. The API runs post-hoc verification (`apps/api/src/grounding.ts`) against retrieved passages to flag unverified page citations, mismatched verbatim quotes, insufficient evidence, and sycophancy. Spoken replies split into sentences cleanly and stream into Bulbul without hardcoding an arbitrary evidence ID onto every sentence. *(Note: an earlier MVP draft considered newline-delimited `{text, evidenceIds}` JSON records per sentence; the shipped design uses plain prose + post-hoc verification to keep streaming latency and reliability high.)*
 
 Example for a fictional book whose thesis is that quiet, uninterrupted time improves judgment:
 

@@ -679,3 +679,39 @@ test("profile stats, change username, and change password work while preserving 
   assert.equal(afterStats.stats.uploadedBooks, 1);
   assert.equal(afterStats.stats.booksCompleted, 1);
 });
+
+test("rateLimitByIp keys cookieless requests by IP when auth is disabled, health/ready uses pingDb, and CSP header is set", async (t) => {
+  let pings = 0;
+  const workflow = createMemoryWorkflow(createEphemeralMemoryStore(), createInMemoryAdapter());
+  const config = loadConfig({ SARVAM_MODE: "demo", HINDSIGHT_MODE: "demo" });
+  const server = createApp(config, workflow, {
+    voiceReady: true,
+    dbReady: true,
+    pingDb: async () => {
+      pings += 1;
+    },
+  }).listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await workflow.stop();
+  });
+  const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  const readyRes = await fetch(`${baseUrl}/api/health/ready`);
+  assert.equal(readyRes.status, 200);
+  assert.equal(pings, 1);
+  assert.match(readyRes.headers.get("content-security-policy") ?? "", /default-src 'self'/);
+
+  // Cookieless calls to /api/settings/sarvam-key (rateLimitByIp 15/min) must hit 429 instead of bypassing per random cookie.
+  let saw429 = false;
+  for (let i = 0; i < 18; i += 1) {
+    const res = await fetch(`${baseUrl}/api/settings/sarvam-key`, { method: "DELETE" });
+    if (res.status === 429) {
+      saw429 = true;
+      break;
+    }
+  }
+  assert.equal(saw429, true);
+});

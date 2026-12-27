@@ -90,8 +90,23 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
   let activeReplyId: string | null = null;
   let currentSegment: SpokenSegment | null = null;
   let endedSegmentIds = new Set<string>();
+  let pendingChunksBySegment = new Map<string, number>();
+  let ackedSegmentIds = new Set<string>();
   let lastHeardSegment: SpokenSegment | null = null;
   let stoppedReplyId: string | null = null;
+
+  const maybeAckSegment = (replyId: string, segmentId: string) => {
+    if (!ws || replyId !== activeReplyId) return;
+    if (ackedSegmentIds.has(segmentId) || !endedSegmentIds.has(segmentId)) return;
+    const remaining = pendingChunksBySegment.get(segmentId) ?? 0;
+    if (remaining > 0) return;
+    ackedSegmentIds.add(segmentId);
+    sendJson(ws, {
+      type: "segment.played",
+      replyId,
+      segmentId,
+    });
+  };
 
   const createAudioContext = (): AudioContext => {
     const AudioCtx =
@@ -129,6 +144,9 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
     }
     activeSources.clear();
     pendingPcmByte = null;
+    pendingChunksBySegment.clear();
+    ackedSegmentIds.clear();
+    endedSegmentIds.clear();
     if (playCtx && playCtx.state !== "closed") {
       nextPlayTime = playCtx.currentTime;
     }
@@ -162,24 +180,22 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
 
     if (segmentForChunk) {
       lastHeardSegment = segmentForChunk;
+      pendingChunksBySegment.set(
+        segmentForChunk.segmentId,
+        (pendingChunksBySegment.get(segmentForChunk.segmentId) ?? 0) + 1
+      );
     }
 
     activeSources.add(source);
     source.onended = () => {
       activeSources.delete(source);
-      if (
-        ws &&
-        replyIdForChunk &&
-        replyIdForChunk === activeReplyId &&
-        segmentForChunk &&
-        endedSegmentIds.has(segmentForChunk.segmentId) &&
-        activeSources.size === 0
-      ) {
-        sendJson(ws, {
-          type: "segment.played",
-          replyId: replyIdForChunk,
-          segmentId: segmentForChunk.segmentId,
-        });
+      if (replyIdForChunk && segmentForChunk) {
+        const nextCount = Math.max(
+          0,
+          (pendingChunksBySegment.get(segmentForChunk.segmentId) ?? 1) - 1
+        );
+        pendingChunksBySegment.set(segmentForChunk.segmentId, nextCount);
+        maybeAckSegment(replyIdForChunk, segmentForChunk.segmentId);
       }
     };
     source.start(startAt);
@@ -260,6 +276,8 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
               lastHeardSegment = null;
               pendingPcmByte = null;
               endedSegmentIds = new Set<string>();
+              pendingChunksBySegment = new Map<string, number>();
+              ackedSegmentIds = new Set<string>();
             }
             currentSegment = parsed.segment;
             callbacks.onSegment(parsed.replyId, parsed.segment);
@@ -268,17 +286,7 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
             if (parsed.replyId === activeReplyId) {
               endedSegmentIds.add(parsed.segmentId);
               // Audio can finish before segment_end arrives; ack immediately if drained.
-              if (
-                ws &&
-                currentSegment?.segmentId === parsed.segmentId &&
-                activeSources.size === 0
-              ) {
-                sendJson(ws, {
-                  type: "segment.played",
-                  replyId: parsed.replyId,
-                  segmentId: parsed.segmentId,
-                });
-              }
+              maybeAckSegment(parsed.replyId, parsed.segmentId);
             }
             break;
           case "reply.complete":
@@ -286,6 +294,9 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
               activeReplyId = null;
               currentSegment = null;
               pendingPcmByte = null;
+              pendingChunksBySegment.clear();
+              ackedSegmentIds.clear();
+              endedSegmentIds.clear();
             }
             callbacks.onComplete(parsed.replyId, parsed.interrupted, parsed.grounding);
             break;
@@ -294,6 +305,9 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
               activeReplyId = null;
               currentSegment = null;
               pendingPcmByte = null;
+              pendingChunksBySegment.clear();
+              ackedSegmentIds.clear();
+              endedSegmentIds.clear();
             }
             callbacks.onError(parsed.code, parsed.message);
             break;

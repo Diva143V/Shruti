@@ -13,8 +13,9 @@ import {
   Radio,
   X,
 } from "lucide-react";
-import type { AuthUser, Book, HealthResponse, JournalEntry, Message } from "@book-tale/shared";
+import type { AuthUser, Book, HealthResponse, JournalCitationSummary, JournalEntry, Message } from "@book-tale/shared";
 import {
+  ApiError,
   clearDebatePassageSeed,
   clearUserSessionPrefs,
   deleteJournalRemote,
@@ -37,8 +38,14 @@ import { Debate } from "./components/Debate";
 import { Journal } from "./components/Journal";
 import { BookCover } from "./components/BookCover";
 import {
+  clearJournalDeleted,
+  clearJournalDirty,
   deleteJournalEntry,
   listJournal,
+  markJournalDeleted,
+  markJournalDirty,
+  mergeRemoteAndLocalJournal,
+  readJournalSyncState,
   replaceJournalCache,
   saveJournalEntry,
   setJournalStorageUser,
@@ -60,15 +67,65 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [journalEntries, setJournalEntries] = useState<JournalEntry[]>([]);
+  const [journalSyncError, setJournalSyncError] = useState("");
   const [signingOut, setSigningOut] = useState(false);
   const [hasSarvamKey, setHasSarvamKey] = useState<boolean | null>(null);
   const [isOffline, setIsOffline] = useState(() =>
     typeof navigator !== "undefined" ? !navigator.onLine : false
   );
   const [showKeyReminder, setShowKeyReminder] = useState(false);
+  const dbReadyRef = useRef(false);
+  dbReadyRef.current = Boolean(health?.dbReady);
+
+  const flushPendingJournalSync = useCallback(async () => {
+    if (!dbReadyRef.current) return;
+    const syncState = readJournalSyncState();
+    if (syncState.dirtyIds.length === 0 && syncState.deletedIds.length === 0) {
+      setJournalSyncError("");
+      return;
+    }
+    const localById = new Map(listJournal().map((entry) => [entry.id, entry]));
+    let failed = false;
+
+    for (const id of syncState.deletedIds) {
+      try {
+        await deleteJournalRemote(id);
+        clearJournalDeleted(id);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          clearJournalDeleted(id);
+        } else {
+          failed = true;
+        }
+      }
+    }
+
+    for (const id of syncState.dirtyIds) {
+      const entry = localById.get(id);
+      if (!entry) {
+        clearJournalDirty(id);
+        continue;
+      }
+      try {
+        await saveJournalRemote(entry);
+        clearJournalDirty(id);
+      } catch {
+        failed = true;
+      }
+    }
+
+    setJournalSyncError(
+      failed
+        ? "Some journal changes are saved on this device only and couldn't sync to the cloud yet."
+        : ""
+    );
+  }, []);
 
   useEffect(() => {
-    const onOnline = () => setIsOffline(false);
+    const onOnline = () => {
+      setIsOffline(false);
+      void flushPendingJournalSync();
+    };
     const onOffline = () => setIsOffline(true);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
@@ -76,7 +133,7 @@ function App() {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
-  }, []);
+  }, [flushPendingJournalSync]);
   const [reminderDismissed, setReminderDismissed] = useState(() => {
     try {
       return window.sessionStorage.getItem("shruti.sarvam-key-reminder-dismissed") === "1";
@@ -125,6 +182,7 @@ function App() {
     setUser(null);
     setBooks([]);
     setJournalEntries([]);
+    setJournalSyncError("");
     setLastBook("");
     setHasSarvamKey(null);
     setShowKeyReminder(false);
@@ -171,19 +229,49 @@ function App() {
             if (loadSeqRef.current !== seq) return;
             if (remote.persistent) {
               const local = listJournal();
-              const merged = new Map<string, JournalEntry>();
-              for (const entry of remote.entries) merged.set(entry.id, entry);
-              for (const entry of local) {
-                if (!merged.has(entry.id)) {
-                  merged.set(entry.id, entry);
-                  void saveJournalRemote(entry).catch(() => {});
+              const syncState = readJournalSyncState();
+              const { entries: mergedEntries, pendingUpserts, pendingDeletes } =
+                mergeRemoteAndLocalJournal(remote.entries, local, syncState);
+              const sorted = replaceJournalCache(mergedEntries);
+              setJournalEntries(sorted);
+
+              let failed = false;
+              for (const id of pendingDeletes) {
+                try {
+                  await deleteJournalRemote(id);
+                  clearJournalDeleted(id);
+                } catch (err) {
+                  if (err instanceof ApiError && err.status === 404) {
+                    clearJournalDeleted(id);
+                  } else {
+                    failed = true;
+                  }
                 }
               }
-              const sorted = replaceJournalCache([...merged.values()]);
-              setJournalEntries(sorted);
+              for (const entry of pendingUpserts) {
+                try {
+                  await saveJournalRemote(entry);
+                  clearJournalDirty(entry.id);
+                } catch {
+                  markJournalDirty(entry.id);
+                  failed = true;
+                }
+              }
+              if (loadSeqRef.current === seq) {
+                setJournalSyncError(
+                  failed
+                    ? "Some journal changes are saved on this device only and couldn't sync to the cloud yet."
+                    : ""
+                );
+              }
             }
           } catch {
             // Keep local journal entries visible if remote sync fails temporarily.
+            if (loadSeqRef.current === seq) {
+              setJournalSyncError(
+                "Could not reach cloud journal sync. Showing entries saved on this device."
+              );
+            }
           }
         }
       } catch (err) {
@@ -292,30 +380,31 @@ function App() {
   function start(selectedBook: Book) {
     setLastBook(selectedBook.id);
     maybeShowKeyReminder();
-    location.hash = "/debate/" + selectedBook.id;
+    location.hash = "/debate/" + encodeURIComponent(selectedBook.id);
     window.scrollTo({ top: 0 });
   }
 
   function startStory(selectedBook: Book) {
     setLastBook(selectedBook.id);
     maybeShowKeyReminder();
-    location.hash = "/story/" + selectedBook.id;
+    location.hash = "/story/" + encodeURIComponent(selectedBook.id);
   }
 
   function startRead(selectedBook: Book) {
     setLastBook(selectedBook.id);
     maybeShowKeyReminder();
-    location.hash = "/read/" + selectedBook.id;
+    location.hash = "/read/" + encodeURIComponent(selectedBook.id);
     window.scrollTo({ top: 0 });
   }
 
   async function handleDeleteBook(target: Book) {
-    await request<{ deleted: true; id: string }>(`/api/books/${target.id}`, {
+    const encodedId = encodeURIComponent(target.id);
+    await request<{ deleted: true; id: string }>(`/api/books/${encodedId}`, {
       method: "DELETE",
     });
     setBooks((previous) => previous.filter((item) => item.id !== target.id));
     if (lastBook === target.id) setLastBook("");
-    if (route === "#/debate/" + target.id || route === "#/read/" + target.id || route === "#/story/" + target.id) {
+    if (bookId === target.id && (isDebate || isRead || isStory)) {
       location.hash = "/library";
     }
   }
@@ -325,6 +414,7 @@ function App() {
     messages: Message[];
     mode: "demo" | "live";
     recapNote?: string;
+    citations?: JournalCitationSummary[];
   }): JournalEntry {
     const { entry, entries } = saveJournalEntry({
       bookId: payload.book.id,
@@ -336,10 +426,21 @@ function App() {
       turnCount: Math.ceil(payload.messages.length / 2),
       messages: payload.messages,
       recapNote: payload.recapNote,
+      ...(payload.citations?.length ? { citations: payload.citations } : {}),
     });
     setJournalEntries(entries);
     if (health?.dbReady) {
-      void saveJournalRemote(entry).catch(() => {});
+      markJournalDirty(entry.id);
+      void saveJournalRemote(entry)
+        .then(() => {
+          clearJournalDirty(entry.id);
+          setJournalSyncError("");
+        })
+        .catch(() => {
+          setJournalSyncError(
+            "Saved on this device, but cloud sync failed. Changes will retry when online."
+          );
+        });
     }
     return entry;
   }
@@ -375,14 +476,14 @@ function App() {
               <a
                 className={isRead || isStory ? "active" : ""}
                 aria-current={isRead || isStory ? "page" : undefined}
-                href={lastBook ? "#/read/" + lastBook : "#/read/"}
+                href={lastBook ? "#/read/" + encodeURIComponent(lastBook) : "#/read/"}
               >
                 <BookOpenText size={15} aria-hidden="true" /> Read
               </a>
               <a
                 className={isDebate ? "active" : ""}
                 aria-current={isDebate ? "page" : undefined}
-                href={lastBook ? "#/debate/" + lastBook : "#/debate/"}
+                href={lastBook ? "#/debate/" + encodeURIComponent(lastBook) : "#/debate/"}
               >
                 <MessagesSquare size={15} aria-hidden="true" /> Debate
               </a>
@@ -483,13 +584,45 @@ function App() {
             entries={journalEntries}
             books={books}
             health={health}
+            syncError={journalSyncError}
+            onRetrySync={() => void flushPendingJournalSync()}
             onUpdateNote={(id, note) => {
-              setJournalEntries(updateJournalNote(id, note));
-              if (health?.dbReady) void updateJournalNoteRemote(id, note).catch(() => {});
+              const updated = updateJournalNote(id, note);
+              setJournalEntries(updated);
+              if (health?.dbReady) {
+                markJournalDirty(id);
+                void updateJournalNoteRemote(id, note)
+                  .then(() => {
+                    clearJournalDirty(id);
+                    setJournalSyncError("");
+                  })
+                  .catch(() => {
+                    setJournalSyncError(
+                      "Note saved on this device, but cloud sync failed. It will retry when online."
+                    );
+                  });
+              }
             }}
             onDelete={(id) => {
               setJournalEntries(deleteJournalEntry(id));
-              if (health?.dbReady) void deleteJournalRemote(id).catch(() => {});
+              clearJournalDirty(id);
+              if (health?.dbReady) {
+                markJournalDeleted(id);
+                void deleteJournalRemote(id)
+                  .then(() => {
+                    clearJournalDeleted(id);
+                    setJournalSyncError("");
+                  })
+                  .catch((err) => {
+                    if (err instanceof ApiError && err.status === 404) {
+                      clearJournalDeleted(id);
+                    } else {
+                      setJournalSyncError(
+                        "Removed on this device, but cloud delete failed. It will retry when online."
+                      );
+                    }
+                  });
+              }
             }}
             onStartBook={start}
           />

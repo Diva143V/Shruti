@@ -208,6 +208,7 @@ export function Narration({
   const [translateMode, setTranslateMode] = useState<TranslateMode>("code-mixed");
   const [customPrompt, setCustomPrompt] = useState("");
   const [translated, setTranslated] = useState<TranslateResponse | null>(null);
+  const [translatedSourceText, setTranslatedSourceText] = useState<string | null>(null);
   const [clientTruncated, setClientTruncated] = useState(false);
   const [translateBusy, setTranslateBusy] = useState(false);
   const [translateError, setTranslateError] = useState("");
@@ -340,6 +341,7 @@ export function Narration({
     translateAbortRef.current?.abort();
     setTranslateBusy(false);
     setTranslated(null);
+    setTranslatedSourceText(null);
     setClientTruncated(false);
     setTranslateError("");
     speech.stop();
@@ -428,6 +430,7 @@ export function Narration({
     translateAbortRef.current = abort;
     setTranslateBusy(true);
     setTranslated(null);
+    setTranslatedSourceText(null);
     speech.stop();
     setTranslateError("");
     const overLimit = source.length > 4000;
@@ -452,6 +455,7 @@ export function Narration({
       );
       if (abort.signal.aborted) return;
       setTranslated(result);
+      setTranslatedSourceText(source);
       setViewMode(current => current === "original" ? "side-by-side" : current);
     } catch (err) {
       if (abort.signal.aborted) return;
@@ -946,6 +950,13 @@ export function Narration({
                     <div className="reader-truncation-note" role="status">
                       <AlertTriangle size={14} aria-hidden="true" />
                       <span>{truncationMessage}</span>
+                    </div>
+                  )}
+
+                  {translated && translatedSourceText !== null && translatedSourceText !== originalText.trim() && (
+                    <div className="reader-truncation-note" role="status">
+                      <AlertTriangle size={14} aria-hidden="true" />
+                      <span>Passage changed since last transform. Click Transform to update this view.</span>
                     </div>
                   )}
 

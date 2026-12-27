@@ -18,6 +18,7 @@ import type {
   Book,
   GroupMemoryItem,
   HealthResponse,
+  JournalCitationSummary,
   JournalEntry,
   MemoryReflectionResponse,
 } from "@book-tale/shared";
@@ -37,6 +38,8 @@ export function Journal({
   entries,
   books,
   health,
+  syncError,
+  onRetrySync,
   onUpdateNote,
   onDelete,
   onStartBook,
@@ -44,6 +47,8 @@ export function Journal({
   entries: JournalEntry[];
   books: Book[];
   health?: HealthResponse;
+  syncError?: string;
+  onRetrySync?: () => void;
   onUpdateNote: (id: string, note: string) => void;
   onDelete: (id: string) => void;
   onStartBook: (book: Book) => void;
@@ -240,9 +245,24 @@ export function Journal({
           <p>Revisit your arguments, notes, and takeaways.</p>
         </div>
         <span className="journal-sync">
-          <Bookmark size={15} /> {health?.dbReady ? "Cloud sync enabled" : "Saved in this browser"}
+          <Bookmark size={15} />{" "}
+          {syncError
+            ? "Sync pending (saved locally)"
+            : health?.dbReady
+              ? "Cloud sync enabled"
+              : "Saved in this browser"}
         </span>
       </section>
+      {syncError && (
+        <div className="panel-alert" role="alert" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", marginBottom: "16px" }}>
+          <span>{syncError}</span>
+          {onRetrySync && (
+            <button type="button" className="outline btn-sm" onClick={onRetrySync}>
+              <RefreshCw size={14} /> Retry sync
+            </button>
+          )}
+        </div>
+      )}
 
       {memoryEnabled && (
         <section className="memory-panels-grid" aria-label="Personal patterns and book club ideas">
@@ -700,12 +720,31 @@ export function Journal({
 
                 {expanded && (
                   <div className="journal-transcript">
-                    {entry.messages.map((message, index) => (
-                      <div key={index} className={`journal-msg ${message.role}`}>
-                        <strong>{message.role === "user" ? "You" : "AI debate partner"}</strong>
-                        <p>{message.content}</p>
-                      </div>
-                    ))}
+                    {entry.messages.map((message, index) => {
+                      const citation: JournalCitationSummary | undefined = entry.citations?.find(
+                        (item) => item.messageIndex === index
+                      );
+                      return (
+                        <div key={index} className={`journal-msg ${message.role}`}>
+                          <strong>{message.role === "user" ? "You" : "AI debate partner"}</strong>
+                          <p>{message.content}</p>
+                          {citation && (citation.verifiedPages?.length || citation.verseLoci?.length) ? (
+                            <div className="meta-pills" style={{ marginTop: "6px" }}>
+                              {citation.verifiedPages && citation.verifiedPages.length > 0 && (
+                                <span className="pill pill-genre pill-sm">
+                                  Verified p. {citation.verifiedPages.join(", ")}
+                                </span>
+                              )}
+                              {citation.verseLoci && citation.verseLoci.length > 0 && (
+                                <span className="pill pill-muted pill-sm">
+                                  {citation.verseLoci.join(" · ")}
+                                </span>
+                              )}
+                            </div>
+                          ) : null}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </article>

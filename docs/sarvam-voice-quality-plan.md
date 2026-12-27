@@ -21,7 +21,7 @@ Identify every factor in Shruti's codebase causing Sarvam Bulbul TTS to sound le
 ## Key Decisions for Review
 
 - **Baseline "True to Sarvam" defaults vs. book mood:** Phase 1 resets book signature defaults to **`pitch: 0.0, pace: 1.0, loudness: 1.0, temperature: 0.6`** (keeping each book's curated persona speaker ID) and defaults `ambienceEnabled` to `false` (users can still turn ambience or Fine-tune sliders back on manually).
-- **Audio fidelity vs. bandwidth:** Switching REST `/api/voice/preview` and `/api/voice/speak` from `mp3` @ `22050` Hz to **`wav` @ `24000` Hz** (cleanest audio, ~2–4× larger downloads) or **`mp3` @ `24000` Hz** (smaller downloads, good fidelity). Verify Sarvam's exact accepted sample rate for `mp3` vs `wav` in live testing.
+- **Audio fidelity vs. bandwidth:** REST `/api/voice/preview` and `/api/voice/speak` currently use **`mp3` @ `24000` Hz** (smaller downloads with upgraded sample rate and `enable_preprocessing: true`); lossless `wav` @ `24000` Hz remains optional if needed after A/B testing.
 
 ## Proposed Changes
 

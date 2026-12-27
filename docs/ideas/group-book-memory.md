@@ -4,7 +4,7 @@
 How might a trusted reading group, class, or hackathon team collectively train a book's Socratic debate partner and spoken audio digest—turning isolated solo sessions into shared intellectual momentum—without leaking private remarks or poisoning the agent with raw unvetted chat logs?
 
 ## Recommended Direction
-Add **invite-code-scoped book-club memory banks** (`group-<groupHash>-<bookId>`) alongside the existing private per-reader bank (`reader-<ownerHash>`) defined in [hindsight_memory_plan.md](../../hindsight_memory_plan.md).
+Add **invite-code-scoped book-club memory banks** (`book-tale-grp-<groupHash>-<bookId>`) alongside the existing private per-reader bank (`book-tale-<ownerHash>`) defined in [hindsight_memory_plan.md](../../hindsight_memory_plan.md).
 
 Rather than dumping every chat turn into a global public pool, group memory flows through a **distilled + opt-in/reviewed** gate:
 1. **Opt-in nomination:** After a debate turn or recap, a member clicks **"Share with group"** (personal details stripped; only the generalized argument, claim link, and optional counter-question are proposed).

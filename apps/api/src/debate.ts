@@ -618,7 +618,7 @@ export async function generateDigest(
       options.callModel ??
       ((prompt, messages) =>
         callChatModel(prompt, messages, {
-          maxTokens: 300,
+          maxTokens: 500,
           temperature: 0.5,
           signal: options.signal,
           apiKey: options.apiKey,

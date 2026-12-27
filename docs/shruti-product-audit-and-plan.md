@@ -22,7 +22,7 @@ Shruti already has strong core features (curated library, PDF extraction, Sarvam
 
 1. **Debate mobile sidebar toggle (`apps/web/src/components/Debate.tsx`, `apps/web/src/style.css`)** — Added `.reader-sidebar-toggle` + `.reader-sidebar-open` drawer support matching `Narration.tsx`.
 2. **React `ErrorBoundary` (`apps/web/src/components/ErrorBoundary.tsx`, `main.tsx`, `landing.tsx`)** — Wraps `<App />` and `<Home />` with a clean recovery UI (reload + return home).
-3. **`prefers-reduced-motion` support (`style.css`, `Home.css`, `workspace-motion.css`, `Home.tsx`)** — Respects `prefers-reduced-motion: reduce` globally and disables continuous scroll-driven 3D animations when enabled.
+3. **`prefers-reduced-motion` support (`style.css`, `Home.css`, `Home.tsx`)** — Respects `prefers-reduced-motion: reduce` globally and disables continuous scroll-driven 3D animations when enabled.
 4. **Dialog accessibility (`Debate.tsx`, `SoundMixer.tsx`)** — Added Escape + outside-click close to `SoundMixer`. *(Recap/Share focus traps & focus restoration deferred to Wave 4b.)*
 5. **BYOK session `apiKey` in `createUpload` (`apps/api/src/uploads.ts`, `apps/api/src/app.ts`)** — Threaded `resolveSarvamKey(owner, config.sarvamApiKey)` and `config.sarvamMode` into `createUpload` so AI PDF metadata & structure detection work in BYOK production mode.
 6. **Voice client fixes (`apps/web/src/voice.ts`, `apps/web/public/audio/pcm-processor.js`, `apps/api/src/voiceGateway.ts`)**:
@@ -40,7 +40,7 @@ Shruti already has strong core features (curated library, PDF extraction, Sarvam
 ## Wave 3 — Backend Hardening, Observability & Audio Controls
 
 1. **DB lock release across external HTTP calls (`apps/api/src/memoryWorkflow.ts`, `apps/api/src/db.ts`)** — Guards `ROLLBACK` against dropped connections, passes errors to `client.release(err)` on broken clients, and logs the actual pool error code/message.
-2. **Bounded `rateBuckets` with TTL sweep (`apps/api/src/app.ts`)** — Sweeps expired entries periodically and caps map size to eliminate unbounded memory growth. Also keys unauthenticated cookieless requests by IP so cookieless callers cannot bypass rate limits.
+2. **Bounded `rateBuckets` with TTL sweep (`apps/api/src/app.ts`)** — Sweeps expired entries periodically and caps map size to eliminate unbounded memory growth. Keys unauthenticated cookieless requests by IP (fixed in follow-up for `rateLimitByIp` as well when `authEnabled === false`).
 3. **HTTP Byte-Range & error-handler fixes (`apps/api/src/app.ts`)** — Fixed RFC 9110 suffix range (`bytes=-500`) and invalid empty range (`bytes=-`), and preserved real HTTP `.status` (e.g. `413 Payload Too Large`) instead of collapsing to `400`.
 4. **Security headers & graceful shutdown (`apps/api/src/app.ts`, `apps/api/src/index.ts`)** — Added `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and `X-Frame-Options: SAMEORIGIN`; made `shutdown()` idempotent and closed `voiceGateway` *before* `server.close()`.
 5. **Health readiness endpoint (`apps/api/src/app.ts`)** — Uses `config.sarvamMode` instead of module-level `mode` and adds `GET /api/health/ready` pinging Postgres when configured.

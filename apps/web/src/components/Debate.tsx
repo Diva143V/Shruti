@@ -40,6 +40,7 @@ import type {
   DigestResponse,
   GroupMemoryItem,
   HealthResponse,
+  JournalCitationSummary,
   JournalEntry,
   Message,
   ReaderMemory,
@@ -153,6 +154,7 @@ export function Debate({
     messages: Message[];
     mode: "demo" | "live";
     recapNote?: string;
+    citations?: JournalCitationSummary[];
   }) => JournalEntry;
 }) {
   const [messages, setMessages] = useState<Turn[]>([]);
@@ -211,6 +213,9 @@ export function Debate({
   const messagesRef = useRef<Turn[]>([]);
   const pendingVoiceUserRef = useRef<string | null>(null);
   const pendingVoiceModeRef = useRef<"debate" | "digest">("debate");
+  const awaitingDigestReplyRef = useRef(false);
+  const digestReplyIdsRef = useRef(new Set<string>());
+  const focusComposerAfterStopRef = useRef(false);
   const voiceAssembledRef = useRef("");
   const threadEnd = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -283,16 +288,21 @@ export function Debate({
       },
       onFinal(_turnId, text) {
         setPartialCaption("");
-        if (pendingVoiceModeRef.current === "digest") return;
+        if (awaitingDigestReplyRef.current || pendingVoiceModeRef.current === "digest") {
+          return;
+        }
         pendingVoiceUserRef.current = text;
         voiceAssembledRef.current = "";
         setVoiceStreamText("");
         if (messagesRef.current.length === 0) setThesisCollapsed(true);
       },
-      onSegment(_replyId, segment) {
-        if (pendingVoiceModeRef.current === "digest") {
+      onSegment(replyId, segment) {
+        if (digestReplyIdsRef.current.has(replyId) || awaitingDigestReplyRef.current || pendingVoiceModeRef.current === "digest") {
+          digestReplyIdsRef.current.add(replyId);
+          awaitingDigestReplyRef.current = false;
+          pendingVoiceModeRef.current = "debate";
           setDigestSpeaking(true);
-          setSpokenDigest((previous) => previous ? `${previous} ${segment.text}` : segment.text);
+          setSpokenDigest((previous) => (previous ? `${previous} ${segment.text}` : segment.text));
           return;
         }
         voiceAssembledRef.current = voiceAssembledRef.current
@@ -300,9 +310,15 @@ export function Debate({
           : segment.text;
         setVoiceStreamText(voiceAssembledRef.current);
       },
-      onComplete(_replyId, interrupted, grounding) {
+      onComplete(replyId, interrupted, grounding) {
         setDigestSpeaking(false);
-        if (pendingVoiceModeRef.current === "digest") {
+        if (digestReplyIdsRef.current.delete(replyId)) {
+          awaitingDigestReplyRef.current = false;
+          pendingVoiceModeRef.current = "debate";
+          return;
+        }
+        if (awaitingDigestReplyRef.current) {
+          awaitingDigestReplyRef.current = false;
           pendingVoiceModeRef.current = "debate";
           return;
         }
@@ -325,6 +341,8 @@ export function Debate({
         setPartialCaption("");
         setVoiceStreamText("");
         voiceAssembledRef.current = "";
+        awaitingDigestReplyRef.current = false;
+        pendingVoiceModeRef.current = "debate";
         setDigestSpeaking(false);
         if (code === "EMPTY_TRANSCRIPT") {
           pendingVoiceUserRef.current = null;
@@ -439,6 +457,12 @@ export function Debate({
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [messages.length, isSavedCurrent]);
 
+  useEffect(() => {
+    if (!focusComposerAfterStopRef.current || isAnyBusy || isComplete) return;
+    focusComposerAfterStopRef.current = false;
+    textareaRef.current?.focus();
+  }, [isAnyBusy, isComplete]);
+
   function updateUseMemory(next: boolean) {
     setUseMemory(next);
     writeStoredUseMemory(next);
@@ -517,12 +541,13 @@ export function Debate({
     if (voiceState === "responding") {
       audioEngine.playSfx("mic-end");
       const heard = client.stopReply();
-      if (pendingVoiceModeRef.current === "digest" && heard) {
+      if ((digestSpeaking || pendingVoiceModeRef.current === "digest" || awaitingDigestReplyRef.current) && heard) {
         setInterruptedSegment(heard);
       }
       setDigestSpeaking(false);
     }
 
+    awaitingDigestReplyRef.current = false;
     pendingVoiceModeRef.current = "debate";
     try {
       const prefs = readSoundPrefs();
@@ -583,6 +608,7 @@ export function Debate({
     setDigestError("");
     setSpokenDigest(null);
     pendingVoiceModeRef.current = "digest";
+    awaitingDigestReplyRef.current = true;
     try {
       const prefs = readSoundPrefs();
       audioEngine.setPrefs(prefs);
@@ -597,6 +623,7 @@ export function Debate({
         ...(activeCustomPrompt ? { customPrompt: activeCustomPrompt } : {}),
       });
     } catch (err) {
+      awaitingDigestReplyRef.current = false;
       pendingVoiceModeRef.current = "debate";
       setDigestSpeaking(false);
       setDigestError(err instanceof Error ? err.message : "Could not play spoken briefing.");
@@ -611,8 +638,10 @@ export function Debate({
       setInterruptedSegment(seg);
     }
     setDigestSpeaking(false);
+    awaitingDigestReplyRef.current = false;
     pendingVoiceModeRef.current = "debate";
-    textareaRef.current?.focus();
+    focusComposerAfterStopRef.current = true;
+    setVoiceState("ready");
   }
 
   function handleSubmit(event: React.FormEvent) {
@@ -636,10 +665,13 @@ export function Debate({
     speech.stop();
     stopPreviewRef.current?.();
     const heard = voiceClientRef.current?.stopReply();
-    if (pendingVoiceModeRef.current === "digest" && heard) {
+    if ((digestSpeaking || pendingVoiceModeRef.current === "digest" || awaitingDigestReplyRef.current) && heard) {
       setInterruptedSegment(heard);
     }
     setDigestSpeaking(false);
+    awaitingDigestReplyRef.current = false;
+    pendingVoiceModeRef.current = "debate";
+    focusComposerAfterStopRef.current = false;
     setPartialCaption("");
     setVoiceState("ready");
   }
@@ -665,12 +697,27 @@ export function Debate({
   function saveCurrent(noteOverride?: string) {
     if (messages.length === 0) return;
     const trimmedMessages = messages.map(({ role, content }) => ({ role, content }));
+    const citations: JournalCitationSummary[] = [];
+    messages.forEach((msg, index) => {
+      if (msg.role !== "assistant") return;
+      const verifiedPages = msg.grounding?.verifiedPages?.slice(0, 12);
+      const verseLoci = msg.verseRefs?.map((ref) => ref.locus).filter(Boolean).slice(0, 8);
+      if (msg.grounding?.status || verifiedPages?.length || verseLoci?.length) {
+        citations.push({
+          messageIndex: index,
+          ...(msg.grounding?.status ? { status: msg.grounding.status } : {}),
+          ...(verifiedPages?.length ? { verifiedPages } : {}),
+          ...(verseLoci?.length ? { verseLoci } : {}),
+        });
+      }
+    });
     const note = (noteOverride ?? recapNote).trim() || undefined;
     const entry = onSaveJournal({
       book,
       messages: trimmedMessages,
       mode: activeMode,
       recapNote: note,
+      ...(citations.length > 0 ? { citations } : {}),
     });
     setSavedAtLength(messages.length);
     setSaveStatus("Saved to journal");
