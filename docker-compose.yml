@@ -1,0 +1,59 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-shruti}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shruti_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-shruti}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-shruti} -d ${POSTGRES_DB:-shruti}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    restart: unless-stopped
+    profiles: ["cache"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "3001"
+      TRUST_PROXY: "0"
+      SARVAM_MODE: ${SARVAM_MODE:-demo}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      HINDSIGHT_MODE: ${HINDSIGHT_MODE:-demo}
+      HINDSIGHT_API_URL: ${HINDSIGHT_API_URL:-https://api.hindsight.ai}
+      HINDSIGHT_API_KEY: ${HINDSIGHT_API_KEY:-}
+      MEMORY_DATABASE_URL: postgresql://${POSTGRES_USER:-shruti}:${POSTGRES_PASSWORD:-shruti_dev_password}@postgres:5432/${POSTGRES_DB:-shruti}
+      GROUP_HASH_SECRET: ${GROUP_HASH_SECRET:-}
+      ENCRYPTION_MASTER_KEY: ${ENCRYPTION_MASTER_KEY:-}
+    ports:
+      - "127.0.0.1:3001:3001"
+    volumes:
+      - uploads:/app/data/uploads
+
+volumes:
+  pgdata:
+  uploads:

@@ -1,4 +1,6 @@
-:root {
+:root,
+[data-theme="parchment"] {
+  color-scheme: light;
   --shruti-ink: #3c2d25;
   --shruti-ink-muted: #6a5043;
   --shruti-accent: #914d3c;
@@ -11,4 +13,46 @@
   --shruti-line: #d9c7b6;
   --shruti-serif: "Newsreader", Georgia, "Times New Roman", serif;
   --shruti-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+}
+
+[data-theme="sepia"] {
+  color-scheme: light;
+  --shruti-ink: #36281c;
+  --shruti-ink-muted: #5c4632;
+  --shruti-accent: #82422a;
+  --shruti-accent-strong: #64301c;
+  --shruti-foil: #e8cfa4;
+  --shruti-on-accent: #fff8ef;
+  --shruti-paper: #efe3cc;
+  --shruti-surface: #f7eedb;
+  --shruti-tint: #e4d2b4;
+  --shruti-line: #cbb595;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --shruti-ink: #f0e7dc;
+  --shruti-ink-muted: #c4b4a3;
+  --shruti-accent: #e09880;
+  --shruti-accent-strong: #ebb09c;
+  --shruti-foil: #d9b683;
+  --shruti-on-accent: #1c1410;
+  --shruti-paper: #161311;
+  --shruti-surface: #211c18;
+  --shruti-tint: #2e241e;
+  --shruti-line: #3f352e;
+}
+
+[data-theme="high-contrast"] {
+  color-scheme: dark;
+  --shruti-ink: #ffffff;
+  --shruti-ink-muted: #e5e5e5;
+  --shruti-accent: #ffb74d;
+  --shruti-accent-strong: #ffd080;
+  --shruti-foil: #ffe082;
+  --shruti-on-accent: #000000;
+  --shruti-paper: #000000;
+  --shruti-surface: #0c0c0c;
+  --shruti-tint: #1d1810;
+  --shruti-line: #7a7a7a;
 }

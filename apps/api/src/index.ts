@@ -1,6 +1,7 @@
+import { createApp } from "./app.js";
 import { createAuthService, createSupabaseAuthProvider } from "./auth.js";
 import { loadConfig } from "./config.js";
-import { createApp } from "./app.js";
+import { runMigrations } from "./db/migrator.js";
 import { createPostgresPool } from "./db.js";
 import { invalidateGroupDigestCache } from "./debate.js";
 import { createNoopJournalStore, createPostgresJournalStore } from "./journalStore.js";
@@ -9,6 +10,8 @@ import { createEphemeralMemoryStore, openPostgresMemoryStoreFromPool } from "./m
 import { createMemoryWorkflow } from "./memoryWorkflow.js";
 import { createPostgresProfileStore } from "./profileStore.js";
 import { createNoopProgressStore, createPostgresProgressStore } from "./progressStore.js";
+import { createPostgresFlashcardStore } from "./srs/postgresStore.js";
+import { createFlashcardService, createInMemoryFlashcardStore } from "./srs/service.js";
 import { createPostgresUploadStore } from "./uploadStore.js";
 import { setUploadStore } from "./uploads.js";
 import { attachVoiceGateway } from "./voiceGateway.js";
@@ -26,12 +29,22 @@ if (config.authRequired && !databaseUrl) {
 
 const pool = databaseUrl ? createPostgresPool(databaseUrl) : undefined;
 try {
+  if (pool && process.env.AUTO_MIGRATE !== "0") {
+    const migration = await runMigrations(pool);
+    if (migration.applied.length > 0) {
+      console.log(`Applied SQL migrations: ${migration.applied.join(", ")}`);
+    }
+  }
   const store =
     pool && config.hindsightMode !== "off"
       ? await openPostgresMemoryStoreFromPool(pool)
       : createEphemeralMemoryStore();
   const journalStore = pool ? await createPostgresJournalStore(pool) : createNoopJournalStore();
   const progressStore = pool ? await createPostgresProgressStore(pool) : createNoopProgressStore();
+  const flashcardStore = pool
+    ? await createPostgresFlashcardStore(pool)
+    : createInMemoryFlashcardStore();
+  const flashcardService = createFlashcardService(flashcardStore);
   const authService =
     pool && config.authRequired
       ? createAuthService(
@@ -43,7 +56,7 @@ try {
   if (pool) {
     setUploadStore(await createPostgresUploadStore(pool));
     console.log(
-      `Postgres persistence enabled (memory, journal, uploads, progress${authService ? ", auth" : ""}).`
+      `Postgres persistence enabled (memory, journal, uploads, progress, flashcards${authService ? ", auth" : ""}).`
     );
   } else if (config.hindsightMode === "demo") {
     console.warn("Demo memory is ephemeral. Set MEMORY_DATABASE_URL to enable restart recovery.");
@@ -56,6 +69,7 @@ try {
     voiceReady: true,
     journalStore,
     progressStore,
+    flashcardService,
     dbReady: Boolean(pool),
     pingDb: pool ? () => pool.query("SELECT 1").then(() => undefined) : undefined,
     authService,
