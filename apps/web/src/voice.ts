@@ -265,6 +265,11 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
             callbacks.onComplete(parsed.replyId, parsed.interrupted, parsed.grounding);
             break;
           case "error":
+            if (parsed.replyId && parsed.replyId === activeReplyId) {
+              activeReplyId = null;
+              currentSegment = null;
+              pendingPcmByte = null;
+            }
             callbacks.onError(parsed.code, parsed.message);
             break;
         }

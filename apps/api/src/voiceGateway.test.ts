@@ -477,3 +477,55 @@ test("digest mode reuses one upstream openTtsStream across all segments", async 
     else process.env.SARVAM_API_KEY = prevKey;
   }
 });
+
+test("digest openTtsStream early error surfaces TTS_CONFIG_ERROR and resets session ready", async (t) => {
+  const providers: VoiceProviders = {
+    openStt: () => ({ sendAudio() {}, endSpeech() {}, close() {} }),
+    async streamChat() {},
+    async synthesizeSegment() {},
+    openTtsStream(_apiKey, options) {
+      return {
+        sendText() {
+          options.onError?.(new Error("TTS_CONFIG_ERROR: Invalid digest speaker."));
+        },
+        async finish() {
+          throw new Error("AbortError");
+        },
+        abort() {},
+      };
+    },
+  };
+  const prevFetch = globalThis.fetch;
+  const prevKey = process.env.SARVAM_API_KEY;
+  process.env.SARVAM_API_KEY = "test-key";
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({
+        choices: [{ message: { content: "First sentence. Second sentence." } }],
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    )) as typeof fetch;
+
+  try {
+    const { baseUrl } = await setup(t, { providers });
+    const { ws, c } = await openSession(`${baseUrl}/api/voice?bookId=on-liberty`, { Cookie: COOKIE });
+    t.after(() => ws.close());
+    await c.waitFor(() => c.events.some((e) => e.type === "session.state" && e.state === "ready"));
+
+    ws.send(JSON.stringify({ type: "turn.text", turnId: "dig-err-1", text: "Brief me.", mode: "digest" }));
+    await c.waitFor(() => c.events.some((e) => e.type === "error"));
+
+    const errEvt = c.events.find((e) => e.type === "error");
+    assert.ok(errEvt && errEvt.type === "error");
+    assert.equal(errEvt.code, "TTS_CONFIG_ERROR");
+    assert.match(errEvt.message, /Invalid digest speaker/);
+    await c.waitFor(
+      () =>
+        c.events.filter((e) => e.type === "session.state" && e.state === "ready").length >= 2
+    );
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevKey === undefined) delete process.env.SARVAM_API_KEY;
+    else process.env.SARVAM_API_KEY = prevKey;
+  }
+});

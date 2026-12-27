@@ -618,28 +618,32 @@ function createSarvamProviders(): VoiceProviders {
       ws.addEventListener("open", () => {
         if (settled) return;
         isOpen = true;
-        ws.send(
-          JSON.stringify({
-            type: "config",
-            data: {
-              language_code: voice.languageCode,
-              speaker: voice.speaker,
-              pace: voice.pace,
-              pitch: voice.pitch,
-              loudness: voice.loudness,
-              temperature: voice.temperature,
-              enable_preprocessing: true,
-              min_buffer_size: 50,
-              output_audio_codec: "linear16",
-              speech_sample_rate: 24000,
-            },
-          })
-        );
-        while (queuedTexts.length > 0 && !settled) {
-          const next = queuedTexts.shift()!;
-          writeText(next);
+        try {
+          ws.send(
+            JSON.stringify({
+              type: "config",
+              data: {
+                language_code: voice.languageCode,
+                speaker: voice.speaker,
+                pace: voice.pace,
+                pitch: voice.pitch,
+                loudness: voice.loudness,
+                temperature: voice.temperature,
+                enable_preprocessing: true,
+                min_buffer_size: 50,
+                output_audio_codec: "linear16",
+                speech_sample_rate: 24000,
+              },
+            })
+          );
+          while (queuedTexts.length > 0 && !settled) {
+            const next = queuedTexts.shift()!;
+            writeText(next);
+          }
+          sendFlushIfReady();
+        } catch {
+          settle(new Error("Bulbul TTS WebSocket send failed"));
         }
-        sendFlushIfReady();
       });
 
       ws.addEventListener("message", (event) => {
@@ -1109,16 +1113,20 @@ export function attachVoiceGateway(
           assembledText = digest.script;
 
           const resolvedVoice = resolveVoiceSettings(ctx.voice);
+          let digestTtsError: Error | null = null;
           const digestTtsStream =
-            resolvedVoice.ttsModel !== "bulbul:v4-pro" && providers.openTtsStream
+            digest.segments.length > 0 &&
+            resolvedVoice.ttsModel !== "bulbul:v4-pro" &&
+            providers.openTtsStream
               ? providers.openTtsStream(activeApiKey, {
                   signal: abort.signal,
                   voice: resolvedVoice,
                   onAudio: (pcm) => {
                     if (isCurrent()) sendBinary(pcm);
                   },
-                  onError: () => {
-                    if (!abort.signal.aborted) {
+                  onError: (err) => {
+                    if (!digestTtsError) {
+                      digestTtsError = err;
                       failedWithTtsError = true;
                       abort.abort();
                     }
@@ -1128,6 +1136,10 @@ export function attachVoiceGateway(
 
           if (digestTtsStream) {
             for (const segment of digest.segments) {
+              if (digestTtsError) {
+                digestTtsStream.abort();
+                throw digestTtsError;
+              }
               if (!isCurrent()) {
                 digestTtsStream.abort();
                 return;
@@ -1135,12 +1147,17 @@ export function attachVoiceGateway(
               sendEvent({ type: "reply.segment", replyId, segment });
               digestTtsStream.sendText(segment.text);
             }
+            if (digestTtsError) {
+              digestTtsStream.abort();
+              throw digestTtsError;
+            }
             try {
               await digestTtsStream.finish();
             } catch (err) {
               failedWithTtsError = true;
-              throw err;
+              throw digestTtsError ?? err;
             }
+            if (digestTtsError) throw digestTtsError;
             if (!isCurrent()) return;
             for (const segment of digest.segments) {
               sendEvent({ type: "reply.segment_end", replyId, segmentId: segment.segmentId });
@@ -1294,10 +1311,12 @@ export function attachVoiceGateway(
             try {
               await ttsStream.finish();
             } catch (err) {
-              ttsError = err;
+              const finalErr = ttsError ?? err;
+              ttsError = finalErr;
               failedWithTtsError = true;
-              throw err;
+              throw finalErr;
             }
+            if (ttsError) throw ttsError;
             if (isCurrent()) {
               for (const seg of emittedSegments) {
                 sendEvent({ type: "reply.segment_end", replyId, segmentId: seg.segmentId });
