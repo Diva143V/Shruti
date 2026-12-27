@@ -25,12 +25,31 @@ export function SoundMixer({
   const [prefs, setPrefs] = useState<SoundPrefs>(() => readSoundPrefs());
   const [lastTested, setLastTested] = useState<string>("");
   const testIndexRef = useRef(0);
+  const wrapRef = useRef<HTMLDivElement>(null);
   const profile = book.audioProfile;
   const bed = profile?.ambience ?? "library-warm";
 
   useEffect(() => {
     audioEngine.setPrefs(prefs);
   }, [prefs]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    const onPointerDown = (event: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("mousedown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("mousedown", onPointerDown);
+    };
+  }, [open]);
 
   function update(patch: Partial<SoundPrefs>) {
     setPrefs((prev) => {
@@ -56,7 +75,7 @@ export function SoundMixer({
   }
 
   return (
-    <div className="sound-mixer-wrap">
+    <div className="sound-mixer-wrap" ref={wrapRef}>
       <button
         type="button"
         className={`outline btn-sm sound-mixer-trigger${prefs.ambienceEnabled || prefs.sfxEnabled ? " active" : ""}`}

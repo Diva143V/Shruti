@@ -188,11 +188,28 @@ function decodeMcpResponse(bodyText: string): string | null {
   if (!trimmed) return null;
   let jsonPayload = trimmed;
   if (trimmed.startsWith("event:") || /\ndata:/.test(trimmed)) {
-    const dataLine = trimmed
+    const dataLines = trimmed
       .split(/\r?\n/)
-      .find((line) => line.startsWith("data:"));
-    if (!dataLine) return null;
-    jsonPayload = dataLine.slice(5).trim();
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).trim())
+      .filter(Boolean);
+    if (dataLines.length === 0) return null;
+    // Prefer the last JSON event carrying a result payload (skip heartbeats).
+    for (let i = dataLines.length - 1; i >= 0; i -= 1) {
+      try {
+        const candidate = JSON.parse(dataLines[i]) as {
+          result?: { isError?: boolean; content?: { type?: string; text?: string }[] };
+        };
+        if (candidate.result) {
+          if (candidate.result.isError) return null;
+          const text = candidate.result.content?.[0]?.text;
+          return typeof text === "string" ? text : null;
+        }
+      } catch {
+        // skip non-JSON heartbeat/partial lines
+      }
+    }
+    return null;
   }
   const parsed = JSON.parse(jsonPayload) as {
     result?: { isError?: boolean; content?: { type?: string; text?: string }[] };
@@ -329,7 +346,8 @@ export async function fetchVisvarupaVerses(
       writeCache(cacheKey, refs);
     }
     return refs;
-  } catch {
+  } catch (err) {
+    console.warn(`Visvarupa lookup skipped (${err instanceof Error ? err.name : "Error"}).`);
     return [];
   }
 }

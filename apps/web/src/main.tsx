@@ -39,10 +39,12 @@ import { BookCover } from "./components/BookCover";
 import {
   deleteJournalEntry,
   listJournal,
+  replaceJournalCache,
   saveJournalEntry,
   setJournalStorageUser,
   updateJournalNote,
 } from "./journal";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import "./brand.css";
 import "./style.css";
 import "./workspace-motion.css";
@@ -60,7 +62,21 @@ function App() {
   const [journalEntries, setJournalEntries] = useState<JournalEntry[]>([]);
   const [signingOut, setSigningOut] = useState(false);
   const [hasSarvamKey, setHasSarvamKey] = useState<boolean | null>(null);
+  const [isOffline, setIsOffline] = useState(() =>
+    typeof navigator !== "undefined" ? !navigator.onLine : false
+  );
   const [showKeyReminder, setShowKeyReminder] = useState(false);
+
+  useEffect(() => {
+    const onOnline = () => setIsOffline(false);
+    const onOffline = () => setIsOffline(true);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, []);
   const [reminderDismissed, setReminderDismissed] = useState(() => {
     try {
       return window.sessionStorage.getItem("shruti.sarvam-key-reminder-dismissed") === "1";
@@ -163,9 +179,7 @@ function App() {
                   void saveJournalRemote(entry).catch(() => {});
                 }
               }
-              const sorted = [...merged.values()].sort((a, b) =>
-                b.savedAt.localeCompare(a.savedAt)
-              );
+              const sorted = replaceJournalCache([...merged.values()]);
               setJournalEntries(sorted);
             }
           } catch {
@@ -424,6 +438,11 @@ function App() {
         </div>
       </header>
 
+      {isOffline && (
+        <div className="app-offline-banner" role="status" aria-live="polite">
+          You’re offline. Local reading still works, and changes may not sync until you reconnect.
+        </div>
+      )}
       <div id="main-content" className="app-main" tabIndex={-1} data-route={route}>
         {loading || !authChecked ? (
           <div className="loading-state" role="status">
@@ -607,4 +626,8 @@ function App() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  <ErrorBoundary>
+    <App />
+  </ErrorBoundary>
+);

@@ -64,16 +64,24 @@ try {
     console.log(`Shruti API listening on ${config.host}:${config.port} (${config.sarvamMode})`)
   );
   const voiceGateway = attachVoiceGateway(server, { config, workflow, authService });
+  let shuttingDown = false;
   const shutdown = () => {
-    server.close(() => {
-      void voiceGateway
-        .closeAll()
-        .then(() => workflow.stop())
-        .then(() => pool?.end())
-        .then(() => process.exit(0))
-        .catch(() => process.exit(1));
-    });
-    setTimeout(() => process.exit(1), 10_000).unref();
+    if (shuttingDown) return;
+    shuttingDown = true;
+    const forceTimer = setTimeout(() => process.exit(1), 10_000);
+    forceTimer.unref();
+    // Close WebSockets first so server.close() doesn't stall on open upgrade sockets.
+    void voiceGateway
+      .closeAll()
+      .catch(() => {})
+      .then(() => new Promise<void>((resolve) => server.close(() => resolve())))
+      .then(() => workflow.stop())
+      .then(() => pool?.end())
+      .then(() => {
+        clearTimeout(forceTimer);
+        process.exit(0);
+      })
+      .catch(() => process.exit(1));
   };
   process.on("SIGTERM", shutdown);
   process.on("SIGINT", shutdown);

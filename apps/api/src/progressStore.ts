@@ -1,10 +1,6 @@
-import { createHash } from "node:crypto";
 import type pg from "pg";
 import type { ReadingProgress } from "@book-tale/shared";
-
-function hashOwner(owner: string): string {
-  return createHash("sha256").update(owner.trim()).digest("hex");
-}
+import { hashOwner, lockDownPublicTable } from "./dbUtils.js";
 
 export interface ProgressStore {
   readonly persistent: boolean;
@@ -54,6 +50,7 @@ export async function createPostgresProgressStore(pool: pg.Pool): Promise<Progre
     CREATE INDEX IF NOT EXISTS idx_book_tale_reading_progress_owner_updated
       ON public.book_tale_reading_progress (owner_hash, updated_at DESC)
   `);
+  await lockDownPublicTable(pool, "public.book_tale_reading_progress");
 
   return {
     persistent: true,

@@ -78,6 +78,7 @@ export function ProfilePage({
   const [keyDraft, setKeyDraft] = useState("");
   const [showKey, setShowKey] = useState(false);
   const [keyBusy, setKeyBusy] = useState(false);
+  const [keyStatusError, setKeyStatusError] = useState(false);
   const [keyErr, setKeyErr] = useState("");
   const [keyOk, setKeyOk] = useState("");
 
@@ -87,11 +88,17 @@ export function ProfilePage({
 
   useEffect(() => {
     const abort = new AbortController();
+    setKeyStatusError(false);
     void getSarvamKeyStatus(abort.signal)
       .then((status) => {
-        if (!abort.signal.aborted) setKeyStatus(status);
+        if (!abort.signal.aborted) {
+          setKeyStatus(status);
+          setKeyStatusError(false);
+        }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!abort.signal.aborted) setKeyStatusError(true);
+      });
     return () => abort.abort();
   }, [user.id]);
 
@@ -391,7 +398,9 @@ export function ProfilePage({
               ? `Active (${keyStatus.masked ?? "session"})`
               : keyStatus?.source === "env"
                 ? "Server key active"
-                : "Not configured"}
+                : keyStatusError
+                  ? "Unable to verify"
+                  : "Not configured"}
           </span>
         </div>
 

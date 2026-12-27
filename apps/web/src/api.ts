@@ -121,13 +121,17 @@ function clampFinite(value: unknown, fallback: number, min: number, max: number)
   return Math.min(max, Math.max(min, value));
 }
 
+function scopedKey(base: string): string {
+  return activeStorageUserId ? `${base}.u.${activeStorageUserId}` : base;
+}
+
 export function readStoredVoiceSettings(
   bookId?: string,
   defaults = FALLBACK_VOICE_SETTINGS
 ): VoiceSettings {
   try {
-    const key = bookId ? `${VOICE_SETTINGS_KEY}.book.${bookId}` : VOICE_SETTINGS_KEY;
-    const raw = window.localStorage.getItem(key);
+    const base = bookId ? `${VOICE_SETTINGS_KEY}.book.${bookId}` : VOICE_SETTINGS_KEY;
+    const raw = window.localStorage.getItem(scopedKey(base));
     if (!raw) return { ...defaults };
     const parsed = JSON.parse(raw) as Partial<VoiceSettings>;
     const ttsModel =
@@ -166,8 +170,8 @@ export function readStoredVoiceSettings(
 
 export function writeStoredVoiceSettings(settings: VoiceSettings, bookId?: string): void {
   try {
-    const key = bookId ? `${VOICE_SETTINGS_KEY}.book.${bookId}` : VOICE_SETTINGS_KEY;
-    window.localStorage.setItem(key, JSON.stringify(settings));
+    const base = bookId ? `${VOICE_SETTINGS_KEY}.book.${bookId}` : VOICE_SETTINGS_KEY;
+    window.localStorage.setItem(scopedKey(base), JSON.stringify(settings));
   } catch {
     // ignore quota errors
   }
@@ -175,7 +179,7 @@ export function writeStoredVoiceSettings(settings: VoiceSettings, bookId?: strin
 
 export function clearStoredBookVoiceSettings(bookId: string): void {
   try {
-    window.localStorage.removeItem(`${VOICE_SETTINGS_KEY}.book.${bookId}`);
+    window.localStorage.removeItem(scopedKey(`${VOICE_SETTINGS_KEY}.book.${bookId}`));
   } catch {
     // ignore restricted storage
   }
@@ -185,7 +189,7 @@ const RESPONSE_PROMPT_KEY = "book-tale.response-prompt.v1";
 
 export function readStoredResponsePrompt(): string {
   try {
-    const raw = window.localStorage.getItem(RESPONSE_PROMPT_KEY);
+    const raw = window.localStorage.getItem(scopedKey(RESPONSE_PROMPT_KEY));
     return typeof raw === "string" ? raw.slice(0, 400) : "";
   } catch {
     return "";
@@ -195,10 +199,11 @@ export function readStoredResponsePrompt(): string {
 export function writeStoredResponsePrompt(value: string): void {
   try {
     const trimmed = value.slice(0, 400);
+    const key = scopedKey(RESPONSE_PROMPT_KEY);
     if (trimmed.trim()) {
-      window.localStorage.setItem(RESPONSE_PROMPT_KEY, trimmed);
+      window.localStorage.setItem(key, trimmed);
     } else {
-      window.localStorage.removeItem(RESPONSE_PROMPT_KEY);
+      window.localStorage.removeItem(key);
     }
   } catch {
     // ignore quota errors
@@ -287,6 +292,10 @@ export function setActiveStorageUser(userId: string | null): void {
   activeStorageUserId = userId;
 }
 
+export function getActiveStorageUser(): string | null {
+  return activeStorageUserId;
+}
+
 function progressStorageKey(bookId: string): string {
   return activeStorageUserId
     ? `${PROGRESS_KEY_PREFIX}${activeStorageUserId}.${bookId}`
@@ -303,9 +312,28 @@ export function clearDebatePassageSeed(): void {
 
 export function clearUserSessionPrefs(): void {
   try {
-    window.localStorage.removeItem(GROUP_CODE_KEY);
-    window.localStorage.removeItem(USE_MEMORY_KEY);
-    window.localStorage.removeItem(VOICE_SETTINGS_KEY);
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const key = window.localStorage.key(i);
+      if (!key) continue;
+      if (
+        key === GROUP_CODE_KEY ||
+        key.startsWith(`${GROUP_CODE_KEY}.u.`) ||
+        key === USE_MEMORY_KEY ||
+        key.startsWith(`${USE_MEMORY_KEY}.u.`) ||
+        key === VOICE_SETTINGS_KEY ||
+        key.startsWith(`${VOICE_SETTINGS_KEY}.`) ||
+        key === RESPONSE_PROMPT_KEY ||
+        key.startsWith(`${RESPONSE_PROMPT_KEY}.u.`) ||
+        key === "book-tale.sound-prefs.v2" ||
+        key.startsWith("book-tale.sound-prefs.v2.u.")
+      ) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      window.localStorage.removeItem(key);
+    }
   } catch {
     // ignore storage errors
   }
@@ -445,7 +473,7 @@ export function postTranslate(
 
 export function readStoredGroupCode(): string {
   try {
-    return window.localStorage.getItem(GROUP_CODE_KEY) ?? "";
+    return window.localStorage.getItem(scopedKey(GROUP_CODE_KEY)) ?? "";
   } catch {
     return "";
   }
@@ -454,8 +482,9 @@ export function readStoredGroupCode(): string {
 export function writeStoredGroupCode(code: string): void {
   try {
     const trimmed = code.trim();
-    if (trimmed) window.localStorage.setItem(GROUP_CODE_KEY, trimmed);
-    else window.localStorage.removeItem(GROUP_CODE_KEY);
+    const key = scopedKey(GROUP_CODE_KEY);
+    if (trimmed) window.localStorage.setItem(key, trimmed);
+    else window.localStorage.removeItem(key);
   } catch {
     // ignore quota errors
   }
@@ -463,7 +492,7 @@ export function writeStoredGroupCode(code: string): void {
 
 export function readStoredUseMemory(): boolean {
   try {
-    const raw = window.localStorage.getItem(USE_MEMORY_KEY);
+    const raw = window.localStorage.getItem(scopedKey(USE_MEMORY_KEY));
     return raw === null ? true : raw === "1";
   } catch {
     return true;
@@ -472,7 +501,7 @@ export function readStoredUseMemory(): boolean {
 
 export function writeStoredUseMemory(enabled: boolean): void {
   try {
-    window.localStorage.setItem(USE_MEMORY_KEY, enabled ? "1" : "0");
+    window.localStorage.setItem(scopedKey(USE_MEMORY_KEY), enabled ? "1" : "0");
   } catch {
     // ignore
   }

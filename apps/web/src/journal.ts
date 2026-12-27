@@ -45,6 +45,12 @@ export function listJournal(): JournalEntry[] {
   return readRaw().sort((a, b) => b.savedAt.localeCompare(a.savedAt));
 }
 
+export function replaceJournalCache(entries: JournalEntry[]): JournalEntry[] {
+  const sorted = [...entries].sort((a, b) => b.savedAt.localeCompare(a.savedAt)).slice(0, MAX_ENTRIES);
+  writeRaw(sorted);
+  return sorted;
+}
+
 export function saveJournalEntry(
   input: Omit<JournalEntry, "id" | "savedAt">
 ): { entry: JournalEntry; entries: JournalEntry[] } {

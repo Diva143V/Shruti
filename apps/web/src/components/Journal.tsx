@@ -53,7 +53,14 @@ export function Journal({
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [draftNote, setDraftNote] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copyErrorId, setCopyErrorId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!expandedId && entries.length > 0) {
+      setExpandedId(entries[0].id);
+    }
+  }, [entries, expandedId]);
 
   // Private memory reflection & clear
   const [reflection, setReflection] = useState<MemoryReflectionResponse | null>(null);
@@ -85,11 +92,12 @@ export function Journal({
   const filtered = useMemo(() => {
     const q = query.toLowerCase().trim();
     if (!q) return entries;
-    return entries.filter((entry) =>
-      `${entry.bookTitle} ${entry.bookAuthor} ${entry.recapNote ?? ""} ${entry.thesis}`
+    return entries.filter((entry) => {
+      const transcript = entry.messages.map((m) => m.content).join(" ");
+      return `${entry.bookTitle} ${entry.bookAuthor} ${entry.recapNote ?? ""} ${entry.thesis} ${transcript}`
         .toLowerCase()
-        .includes(q)
-    );
+        .includes(q);
+    });
   }, [entries, query]);
 
   async function handleReflect() {
@@ -196,12 +204,16 @@ export function Journal({
   async function handleCopyMarkdown(entry: JournalEntry) {
     try {
       await navigator.clipboard.writeText(formatEntryMarkdown(entry));
+      setCopyErrorId(null);
       setCopiedId(entry.id);
       window.setTimeout(() => {
         setCopiedId((current) => (current === entry.id ? null : current));
       }, 1800);
     } catch {
-      // Clipboard may be unavailable.
+      setCopyErrorId(entry.id);
+      window.setTimeout(() => {
+        setCopyErrorId((current) => (current === entry.id ? null : current));
+      }, 2400);
     }
   }
 
@@ -578,6 +590,8 @@ export function Journal({
                         <>
                           <Check size={14} /> Copied
                         </>
+                      ) : copyErrorId === entry.id ? (
+                        <>Copy failed</>
                       ) : (
                         <>
                           <Copy size={14} /> Copy MD

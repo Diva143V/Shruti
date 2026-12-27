@@ -1,5 +1,6 @@
 import pg from "pg";
 import { createPostgresPool, runWithTransaction } from "./db.js";
+import { lockDownPublicTable } from "./dbUtils.js";
 import { GroupMemoryError, type GroupMemoryItem } from "./memory.js";
 
 export interface MemoryWork {
@@ -33,6 +34,8 @@ export async function createSqlMemoryStore(db: MemoryDatabase): Promise<MemorySt
   await db.query("CREATE TABLE IF NOT EXISTS book_tale_memory_guard (id integer PRIMARY KEY)");
   await db.query("INSERT INTO book_tale_memory_guard (id) VALUES (1) ON CONFLICT DO NOTHING");
   await db.query("CREATE TABLE IF NOT EXISTS book_tale_memory_banks (bank_id text PRIMARY KEY, data jsonb NOT NULL)");
+  await lockDownPublicTable(db, "book_tale_memory_guard");
+  await lockDownPublicTable(db, "book_tale_memory_banks");
   return {
     async read(bank) {
       const result = await db.query("SELECT data FROM book_tale_memory_banks WHERE bank_id = $1", [bank]);

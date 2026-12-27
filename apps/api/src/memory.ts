@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import type {
   GroupMemoryItem,
   GroupMemoryNominateRequest,
@@ -140,7 +140,11 @@ export function deriveGroupHash(inviteCode: string): string {
   if (normalized.length > 128) {
     throw new GroupMemoryError("Group invite code is too long.", 400);
   }
-  return sha256Hex(normalized).slice(0, 16);
+  const secret = process.env.GROUP_HASH_SECRET?.trim();
+  const digest = secret
+    ? createHmac("sha256", secret).update(normalized).digest("hex")
+    : sha256Hex(normalized);
+  return digest.slice(0, 16);
 }
 
 const GROUP_BANK_PREFIX = "book-tale-grp-";

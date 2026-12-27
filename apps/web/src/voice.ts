@@ -89,8 +89,16 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
   const activeSources = new Set<AudioBufferSourceNode>();
   let activeReplyId: string | null = null;
   let currentSegment: SpokenSegment | null = null;
+  let endedSegmentIds = new Set<string>();
   let lastHeardSegment: SpokenSegment | null = null;
   let stoppedReplyId: string | null = null;
+
+  const createAudioContext = (): AudioContext => {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    return new AudioCtx();
+  };
 
   const sendJson = (socket: WebSocket, event: VoiceClientEvent) => {
     if (socket.readyState === WebSocket.OPEN) {
@@ -101,11 +109,11 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
   const ensurePlaybackCtx = () => {
     if (!playCtx || playCtx.state === "closed") {
       // Use native hardware rate so Web Audio handles clean resampling of 24 kHz buffers.
-      playCtx = new AudioContext();
+      playCtx = createAudioContext();
       nextPlayTime = playCtx.currentTime;
     }
     if (playCtx.state === "suspended") {
-      void playCtx.resume();
+      void playCtx.resume().catch(() => {});
     }
     return playCtx;
   };
@@ -164,6 +172,7 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
         replyIdForChunk &&
         replyIdForChunk === activeReplyId &&
         segmentForChunk &&
+        endedSegmentIds.has(segmentForChunk.segmentId) &&
         activeSources.size === 0
       ) {
         sendJson(ws, {
@@ -250,11 +259,15 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
               stoppedReplyId = null;
               lastHeardSegment = null;
               pendingPcmByte = null;
+              endedSegmentIds = new Set<string>();
             }
             currentSegment = parsed.segment;
             callbacks.onSegment(parsed.replyId, parsed.segment);
             break;
           case "reply.segment_end":
+            if (parsed.replyId === activeReplyId) {
+              endedSegmentIds.add(parsed.segmentId);
+            }
             break;
           case "reply.complete":
             if (parsed.replyId === activeReplyId) {
@@ -286,13 +299,24 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
       });
 
       socket.addEventListener("close", () => {
+        const hadActiveInteraction = Boolean(activeTurnId || activeReplyId);
         if (ws === socket) ws = null;
         connectPromise = null;
+        activeTurnId = null;
+        activeReplyId = null;
+        currentSegment = null;
+        pendingPcmByte = null;
         stopMicCapture();
         if (!settled) {
           settled = true;
           reject(new Error("Voice connection closed before opening."));
         } else if (!disposed) {
+          if (hadActiveInteraction) {
+            callbacks.onError(
+              "WS_CLOSED",
+              "Voice connection dropped mid-turn. Reconnect by tapping Speak again or continue typing."
+            );
+          }
           callbacks.onState("ready");
         }
       });
@@ -339,7 +363,10 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
       }
 
       try {
-        const audioCtx = new AudioContext();
+        const audioCtx = createAudioContext();
+        if (audioCtx.state === "suspended") {
+          await audioCtx.resume().catch(() => {});
+        }
         await audioCtx.audioWorklet.addModule("/audio/pcm-processor.js");
         const source = audioCtx.createMediaStreamSource(stream);
         const node = new AudioWorkletNode(audioCtx, "pcm-16k-processor");
@@ -385,11 +412,22 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
 
     endTurn() {
       const turnId = activeTurnId;
-      activeTurnId = null;
-      stopMicCapture();
-      if (ws && turnId) {
-        sendJson(ws, { type: "turn.end", turnId });
+      if (workletNode && ws && ws.readyState === WebSocket.OPEN) {
+        try {
+          workletNode.port.postMessage("flush");
+        } catch {
+          // ignore flush errors
+        }
       }
+      const socket = ws;
+      // Allow any flushed tail frame to be delivered before closing capture & ending turn.
+      window.setTimeout(() => {
+        if (activeTurnId === turnId) activeTurnId = null;
+        stopMicCapture();
+        if (socket && turnId) {
+          sendJson(socket, { type: "turn.end", turnId });
+        }
+      }, 25);
     },
 
     async startDigest(context) {

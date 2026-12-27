@@ -22,6 +22,7 @@ import {
   speakMessage,
   updateBookStructure,
   writeLocalProgress,
+  writeStoredVoiceSettings,
 } from "../api";
 import { audioEngine } from "../audio/audioEngine";
 import {
@@ -954,7 +955,10 @@ function CuratedStoryReader({
                 voiceSettings={voice}
                 onChange={next => {
                   if (narration.current) stopNarration();
-                  setSavedVoice(next);
+                  // Preserve any non-English language saved for this book in Read & Narrate.
+                  const merged = { ...next, languageCode: savedVoice.languageCode };
+                  writeStoredVoiceSettings(merged, book.id);
+                  setSavedVoice(merged);
                 }}
                 showLanguage={false}
                 previewDisabled={!live || audioState !== "idle"}

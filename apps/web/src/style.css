@@ -3480,6 +3480,27 @@ svg {
   font-weight: 600;
 }
 
+.app-offline-banner {
+  padding: 6px 14px;
+  text-align: center;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--surface-warm);
+  border-bottom: 1px solid var(--border-strong);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 .prompt-hint {
   font-size: 0.68rem;
   line-height: 1.35;

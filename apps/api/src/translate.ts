@@ -159,7 +159,10 @@ export async function translateText(
   input: ValidatedTranslateInput,
   options: TranslateOptions
 ): Promise<TranslateResponse> {
-  const customPrompt = input.customPrompt?.trim() || "";
+  const customPrompt = (input.customPrompt ?? "")
+    .replace(/\p{Cc}/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   const strategy: "translate" | "prompt" = customPrompt ? "prompt" : "translate";
   const model: TranslateModel = input.model ?? "mayura:v1";
   const mode: TranslateMode = input.mode ?? (model === "mayura:v1" ? "code-mixed" : "formal");
@@ -193,7 +196,10 @@ export async function translateText(
     }
   }
 
-  const apiKey = options.apiKey?.trim() || process.env.SARVAM_API_KEY?.trim() || "";
+  const apiKey =
+    options.apiKey !== undefined
+      ? options.apiKey.trim()
+      : process.env.SARVAM_API_KEY?.trim() || "";
   if (!apiKey && !options.callModel) {
     throw new TranslateError(
       "Add your Sarvam API key in Profile or Voice settings to translate.",

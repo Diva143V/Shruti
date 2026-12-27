@@ -475,7 +475,6 @@ export async function debate(
   let content: string;
 
   const customPrompt = normalizeCustomPrompt(options.customPrompt);
-  const demoPrefix = customPrompt ? `[Style preference: "${customPrompt}"] ` : "";
 
   if (activeMode === "demo") {
     if (isUploadedPdf) {

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   CheckCircle2,
@@ -68,10 +68,38 @@ export function Library({
   onDeleted: (book: Book) => Promise<void>;
   onStart: (book: Book) => void;
 }) {
-  const [tab, setTab] = useState<LibraryTab>("modern");
-  const [query, setQuery] = useState("");
-  const [genre, setGenre] = useState<string>("All books");
-  const [sort, setSort] = useState<"featured" | "title" | "author">("featured");
+  const [tab, setTab] = useState<LibraryTab>(() => {
+    try {
+      const saved = window.sessionStorage.getItem("shruti.library.tab");
+      if (saved === "modern" || saved === "classics" || saved === "sacred" || saved === "upload") return saved;
+    } catch {
+      // ignore
+    }
+    return "modern";
+  });
+  const [query, setQuery] = useState(() => {
+    try {
+      return window.sessionStorage.getItem("shruti.library.query") ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const [genre, setGenre] = useState<string>(() => {
+    try {
+      return window.sessionStorage.getItem("shruti.library.genre") ?? "All books";
+    } catch {
+      return "All books";
+    }
+  });
+  const [sort, setSort] = useState<"featured" | "title" | "author">(() => {
+    try {
+      const saved = window.sessionStorage.getItem("shruti.library.sort");
+      if (saved === "featured" || saved === "title" || saved === "author") return saved;
+    } catch {
+      // ignore
+    }
+    return "featured";
+  });
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Book>();
   const [organizing, setOrganizing] = useState<Book>();
@@ -84,6 +112,17 @@ export function Library({
   const input = useRef<HTMLInputElement>(null);
   const uploadLock = useRef(false);
   const dragDepth = useRef(0);
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem("shruti.library.tab", tab);
+      window.sessionStorage.setItem("shruti.library.query", query);
+      window.sessionStorage.setItem("shruti.library.genre", genre);
+      window.sessionStorage.setItem("shruti.library.sort", sort);
+    } catch {
+      // ignore storage errors
+    }
+  }, [tab, query, genre, sort]);
 
   const modernCount = useMemo(
     () => books.filter((b) => bookMatchesTab(b, "modern")).length,
