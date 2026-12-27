@@ -1,7 +1,8 @@
 import { Router } from "express";
 import { z } from "zod";
-import { clearAuthCookies } from "../auth.js";
+import { AuthError, clearAuthCookies } from "../auth.js";
 import type { AppConfig } from "../config.js";
+import { GroupMemoryError } from "../memory.js";
 import type { RateLimiter } from "../middleware/rateLimit.js";
 import { deleteAccountData, exportAccountData, type GdprDependencies } from "../security/gdpr.js";
 
@@ -37,9 +38,17 @@ export function createGdprRouter(options: {
       return;
     }
     const owner = res.locals.owner;
-    const summary = await deleteAccountData(owner, deps);
-    clearAuthCookies(res, config.isProduction || Boolean(req.secure));
-    res.json({ deleted: true, summary });
+    try {
+      const summary = await deleteAccountData(owner, deps);
+      clearAuthCookies(res, config.isProduction || Boolean(req.secure));
+      res.json({ deleted: true, summary });
+    } catch (error) {
+      if (error instanceof GroupMemoryError || error instanceof AuthError) {
+        res.status(error.status).json({ error: error.message });
+        return;
+      }
+      throw error;
+    }
   });
 
   return router;

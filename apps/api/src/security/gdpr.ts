@@ -68,6 +68,9 @@ export async function deleteAccountData(
   clearedMemory: boolean;
   clearedApiKey: boolean;
 }> {
+  // Clear memory first so a pending-save conflict cannot leave the account half-deleted.
+  await deps.workflow.clear(owner);
+
   const [journalEntries, uploads] = await Promise.all([
     deps.journalStore.list(owner),
     listUploads(owner),
@@ -78,9 +81,12 @@ export async function deleteAccountData(
     deps.progressStore.clearOwner ? deps.progressStore.clearOwner(owner) : Promise.resolve(0),
     Promise.all(uploads.map((up) => deleteUpload(owner, up.id))),
     deps.flashcardService.clearOwner(owner),
-    deps.workflow.clear(owner),
   ]);
   clearSarvamKey(owner);
+
+  if (deps.authService?.enabled) {
+    await deps.authService.deleteAccount(owner);
+  }
 
   return {
     deletedJournalEntries: journalEntries.length,

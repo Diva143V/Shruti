@@ -1,5 +1,5 @@
 import type { BookEvidenceRecord, BookReferenceLink } from "./books.js";
-import type { CitationCheck, SpokenSegment } from "./debate.js";
+import type { CitationCheck, SocraticPersonaId, SpokenSegment } from "./debate.js";
 
 export interface Message {
   role: "user" | "assistant";
@@ -83,6 +83,7 @@ export type VoiceClientEvent =
       voice?: VoiceSettings;
       glossary?: CustomGlossaryEntry[];
       customPrompt?: string;
+      persona?: SocraticPersonaId;
     }
   | { type: "turn.end"; turnId: string }
   | {
@@ -97,6 +98,7 @@ export type VoiceClientEvent =
       voice?: VoiceSettings;
       glossary?: CustomGlossaryEntry[];
       customPrompt?: string;
+      persona?: SocraticPersonaId;
     }
   | { type: "reply.stop"; replyId: string }
   | { type: "segment.played"; replyId: string; segmentId: string };

@@ -3,6 +3,7 @@ import type {
   CitationCheck,
   CustomGlossaryEntry,
   Message,
+  SocraticPersonaId,
   SpokenSegment,
   TurnMode,
   VoiceClientEvent,
@@ -21,6 +22,7 @@ export interface VoiceTurnContext {
   voice?: VoiceSettings;
   glossary?: CustomGlossaryEntry[];
   customPrompt?: string;
+  persona?: SocraticPersonaId;
 }
 
 export interface VoiceClientCallbacks {
@@ -430,6 +432,7 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
           ...(context.voice ? { voice: context.voice } : {}),
           ...(glossary.length > 0 ? { glossary } : {}),
           ...(context.customPrompt?.trim() ? { customPrompt: context.customPrompt.trim() } : {}),
+          ...(context.persona && context.persona !== "balanced" ? { persona: context.persona } : {}),
         });
 
         node.port.onmessage = (event) => {

@@ -133,6 +133,7 @@ export function createDebateRouter(options: {
           verseRefs,
           customPrompt: parsed.data.customPrompt,
           persona: parsed.data.persona,
+          mode: config.sarvamMode,
           signal,
           apiKey: resolveSarvamKey(res.locals.owner, config.sarvamApiKey),
         });

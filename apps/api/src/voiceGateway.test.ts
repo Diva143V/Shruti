@@ -748,3 +748,33 @@ test("voice gateway forwards custom pronunciation glossary to TTS without alteri
   assert.ok(seg && seg.type === "reply.segment");
   assert.equal(seg.segment.text, "Arjuna asks about Dharma on the battlefield.");
 });
+
+test("voice gateway forwards the selected debate persona into the system prompt", async (t) => {
+  let capturedSystemPrompt = "";
+  const providers: VoiceProviders = {
+    openStt: () => ({ sendAudio() {}, endSpeech() {}, close() {} }),
+    async streamChat(params, onDelta) {
+      capturedSystemPrompt = params.systemPrompt;
+      onDelta("A sharper reading is available. Which premise fails first?");
+    },
+    async synthesizeSegment(_text, _apiKey, options) {
+      options.onAudio(Buffer.alloc(64));
+    },
+  };
+  const { baseUrl } = await setup(t, { providers });
+  const { ws, c } = await openSession(`${baseUrl}/api/voice?bookId=on-liberty`, { Cookie: COOKIE });
+  t.after(() => ws.close());
+  await c.waitFor(() => c.events.some((e) => e.type === "session.state" && e.state === "ready"));
+
+  ws.send(
+    JSON.stringify({
+      type: "turn.text",
+      turnId: "persona-1",
+      text: "Press the harm principle.",
+      mode: "debate",
+      persona: "sharp_professor",
+    })
+  );
+  await c.waitFor(() => c.events.some((e) => e.type === "reply.complete"));
+  assert.match(capturedSystemPrompt, /sharp|professor|premise/i);
+});

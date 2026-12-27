@@ -39,6 +39,7 @@ export interface AuthService {
     currentPassword: string,
     newPassword: string
   ): Promise<{ user: AuthUser; tokens: AuthTokens }>;
+  deleteAccount(userId: string): Promise<void>;
   resolveFromRequest(req: express.Request, res?: express.Response): Promise<AuthUser | null>;
   resolveFromCookieHeader(cookieHeader: string | undefined): Promise<AuthUser | null>;
 }
@@ -121,7 +122,7 @@ export function createAuthService(
       try {
         user = await profiles.create(session.userId, username);
       } catch (err) {
-        await provider.deleteUser?.(session.userId);
+        await provider.deleteUser?.(session.userId).catch(() => {});
         const pgCode = (err as { code?: string }).code;
         if (pgCode === "23505") {
           throw new AuthError("That username is already taken.", 409);
@@ -226,6 +227,17 @@ export function createAuthService(
       }
       setCached(refreshed.tokens.accessToken, currentUser);
       return { user: currentUser, tokens: refreshed.tokens };
+    },
+
+    async deleteAccount(userId) {
+      await profiles.remove(userId);
+      if (!provider.deleteUser) {
+        throw new AuthError("Account deletion is temporarily unavailable.", 503);
+      }
+      await provider.deleteUser(userId);
+      for (const [key, entry] of sessionCache) {
+        if (entry.user.id === userId) sessionCache.delete(key);
+      }
     },
 
     async resolveFromRequest(req, res) {

@@ -158,6 +158,14 @@ test("buildSystemPrompt grounds uploaded PDFs with passages and flags INSUFFICIE
   const withoutPassages = buildSystemPrompt(uploadedBook, []);
   assert.match(withoutPassages, /INSUFFICIENT_EVIDENCE/);
   assert.match(withoutPassages, /Never invent quotations/i);
+
+  const importedPrompt = buildSystemPrompt(
+    { ...uploadedBook, hasPdfBinary: false, genre: "Document" },
+    samplePassages
+  );
+  assert.match(importedPrompt, /imported document/i);
+  assert.match(importedPrompt, /section 2/i);
+  assert.doesNotMatch(importedPrompt, /PDF page/i);
 });
 
 test("debate supports injected live model adapter and runs grounding verification", async () => {

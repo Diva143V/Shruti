@@ -173,12 +173,17 @@ export function createSupabaseAuthProvider(
     },
 
     async deleteUser(userId) {
-      if (!secretKey) return;
-      await fetchImpl(`${baseUrl}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
+      if (!secretKey) {
+        throw new AuthError("Account deletion is temporarily unavailable.", 503);
+      }
+      const res = await fetchImpl(`${baseUrl}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
         method: "DELETE",
         headers: adminHeaders(),
         signal: AbortSignal.timeout(8_000),
-      }).catch(() => {});
+      });
+      if (!res.ok && res.status !== 404) {
+        throw new AuthError("Unable to delete the sign-in account.", 502);
+      }
     },
 
     async updateUsername(userId, username) {

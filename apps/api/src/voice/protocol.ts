@@ -44,6 +44,17 @@ export const clientEventSchema = z.discriminatedUnion("type", [
     voice: voiceSettingsSchema.optional(),
     glossary: customGlossarySchema.optional(),
     customPrompt: z.string().trim().max(RESPONSE_PROMPT_MAX_LENGTH).optional(),
+    persona: z
+      .enum([
+        "balanced",
+        "gentle_tutor",
+        "sharp_professor",
+        "devils_advocate",
+        "cross_examiner",
+        "historical_author",
+        "code_switched_friend",
+      ])
+      .optional(),
   }),
   z.object({
     type: z.literal("turn.end"),
@@ -61,6 +72,17 @@ export const clientEventSchema = z.discriminatedUnion("type", [
     voice: voiceSettingsSchema.optional(),
     glossary: customGlossarySchema.optional(),
     customPrompt: z.string().trim().max(RESPONSE_PROMPT_MAX_LENGTH).optional(),
+    persona: z
+      .enum([
+        "balanced",
+        "gentle_tutor",
+        "sharp_professor",
+        "devils_advocate",
+        "cross_examiner",
+        "historical_author",
+        "code_switched_friend",
+      ])
+      .optional(),
   }),
   z.object({
     type: z.literal("reply.stop"),

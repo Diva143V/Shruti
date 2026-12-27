@@ -86,10 +86,14 @@ export async function debate(
 
   if (activeMode === "demo") {
     if (isUploadedPdf) {
+      const importedDocument = book.hasPdfBinary === false;
+      const locus = importedDocument ? `section ${sources[0]?.page}` : `PDF page ${sources[0]?.page}`;
       content =
         sources.length > 0
-          ? `This is a scripted demo response citing PDF page ${sources[0].page}. Which claim in the retrieved passages below do you disagree with, and what evidence would challenge it?`
-          : `This is a scripted demo response. I don't have enough evidence in the supplied PDF passages to address that claim. Which term or section from your PDF would you like to examine?`;
+          ? `This is a scripted demo response citing ${locus}. Which claim in the retrieved passages below do you disagree with, and what evidence would challenge it?`
+          : importedDocument
+            ? `This is a scripted demo response. I don't have enough evidence in the supplied document passages to address that claim. Which term or section from your document would you like to examine?`
+            : `This is a scripted demo response. I don't have enough evidence in the supplied PDF passages to address that claim. Which term or section from your PDF would you like to examine?`;
     } else if (verseRefs.length > 0) {
       content = `This is a scripted demo response anchored to ${verseRefs[0].locus}. Consider this interpretation: ${book.thesis} What concrete example would make you question that argument?`;
     } else {

@@ -491,6 +491,7 @@ export function Debate({
         interruptedSegment,
         voice: effectiveVoiceSettings,
         ...(activeCustomPrompt ? { customPrompt: activeCustomPrompt } : {}),
+        ...(persona !== "balanced" ? { persona } : {}),
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Unable to start microphone.";

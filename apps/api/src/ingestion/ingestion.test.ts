@@ -127,6 +127,16 @@ test("parseDocument extracts text from a valid minimal DOCX archive via mammoth"
   assert.match(doc.pages[0].text, /Socratic dialogue sharpens judgment/);
 });
 
+test("parseDocument rejects a DOCX whose decompressed entries exceed the size cap", async () => {
+  const bombZip = new JSZip();
+  bombZip.file("word/document.xml", "A".repeat(9 * 1024 * 1024));
+  const bombBytes = await bombZip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+  await assert.rejects(
+    () => parseDocument({ filename: "bomb.docx", bytes: bombBytes }),
+    (err: unknown) => err instanceof DocumentParseError && err.status === 413
+  );
+});
+
 test("epubParser rejects oversized decompressed chapters and fetchAndParseWebArticle bounds streamed bodies", async () => {
   const bombZip = new JSZip();
   bombZip.file(

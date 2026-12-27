@@ -64,7 +64,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { CommandPalette } from "./components/CommandPalette";
 import { KeyboardShortcutsModal } from "./components/KeyboardShortcutsModal";
 import { ThemeSwitcher } from "./components/ThemeSwitcher";
-import { cacheBooksOffline } from "./offline/db";
+import { cacheBooksOffline, clearOfflineUserData } from "./offline/db";
 import { queryClient } from "./queryClient";
 import { setReaderPrefsStorageScope } from "./stores/useReaderPrefsStore";
 import { setVoicePrefsStorageScope } from "./stores/useVoiceSettingsStore";
@@ -98,6 +98,7 @@ function App() {
   const dbReadyRef = useRef(false);
   dbReadyRef.current = Boolean(health?.dbReady);
   const loadSeqRef = useRef(0);
+  const storageScopeRef = useRef("anon");
 
   const syncJournalFromRemote = useCallback(async (seq?: number) => {
     if (!dbReadyRef.current) return;
@@ -200,6 +201,9 @@ function App() {
   }, []);
 
   const clearClientSessionState = useCallback(() => {
+    const previousScope = storageScopeRef.current;
+    storageScopeRef.current = "anon";
+    void clearOfflineUserData(previousScope).catch(() => {});
     loadSeqRef.current += 1;
     audioEngine.clearScheduledCues();
     audioEngine.stopAmbience();
@@ -239,6 +243,7 @@ function App() {
       setActiveStorageUser(activeUser?.id ?? null);
       setJournalStorageUser(activeUser?.id ?? null);
       const scope = activeUser?.id ?? "anon";
+      storageScopeRef.current = scope;
       setVoicePrefsStorageScope(scope);
       setReaderPrefsStorageScope(scope);
       setJournalEntries(listJournal());
@@ -247,7 +252,7 @@ function App() {
         const nextBooks = await request<Book[]>("/api/books");
         if (loadSeqRef.current !== seq) return;
         setBooks(nextBooks);
-        void cacheBooksOffline(nextBooks).catch(() => {});
+        void cacheBooksOffline(nextBooks, scope).catch(() => {});
         const nextHealth = knownHealth ?? (await request<HealthResponse>("/api/health"));
         if (loadSeqRef.current !== seq) return;
         setHealth(nextHealth);

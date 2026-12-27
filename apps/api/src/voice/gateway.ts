@@ -9,6 +9,7 @@ import type {
   Message,
   SourcePassage,
   SpokenSegment,
+  SocraticPersonaId,
   TurnMode,
   VoiceServerEvent,
   VoiceSettings,
@@ -59,6 +60,7 @@ interface TurnContext {
   voice: VoiceSettings;
   glossary?: CustomGlossaryEntry[];
   customPrompt?: string;
+  persona?: SocraticPersonaId;
 }
 
 export function attachVoiceGateway(
@@ -414,6 +416,7 @@ export function attachVoiceGateway(
             groupMemories,
             verseRefs,
             customPrompt: ctx.customPrompt,
+            persona: ctx.persona,
           });
 
           let sentenceBuf = "";
@@ -660,6 +663,7 @@ export function attachVoiceGateway(
           voice: resolvedVoice,
           glossary: event.glossary,
           customPrompt: event.customPrompt,
+          persona: event.persona,
         };
         activeTurn = ctx;
         turnEndSent = false;
@@ -742,6 +746,7 @@ export function attachVoiceGateway(
           voice: event.voice ? resolveVoiceSettings(event.voice) : { ...DEFAULT_VOICE_SETTINGS },
           glossary: event.glossary,
           customPrompt: event.customPrompt,
+          persona: event.persona,
         };
         sendEvent({ type: "transcript.final", turnId: event.turnId, text: event.text });
         void runReply(ctx, event.text);

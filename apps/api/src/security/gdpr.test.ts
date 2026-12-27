@@ -9,6 +9,8 @@ import { createMemoryWorkflow } from "../memoryWorkflow.js";
 import type { ProgressStore } from "../progressStore.js";
 import { createFlashcardService } from "../srs/service.js";
 import { setSarvamKey } from "../userKeys.js";
+import { deleteAccountData } from "./gdpr.js";
+import type { AuthService } from "../auth.js";
 
 test("GDPR export excludes secrets and DELETE /api/account deletes reading progress and requires confirmation", async (t) => {
   const progressByOwner = new Map<
@@ -92,4 +94,50 @@ test("GDPR export excludes secrets and DELETE /api/account deletes reading progr
   assert.equal(delBody.summary.deletedProgressEntries, 1);
   assert.equal((await flashcardService.list(ownerId)).length, 0);
   assert.equal((await progressStore.list!(ownerId)).length, 0);
+});
+
+test("deleteAccountData removes the signed-in auth account after wiping reading data", async () => {
+  const deletedUsers: string[] = [];
+  const config = loadConfig({ NODE_ENV: "test", SARVAM_MODE: "demo", HINDSIGHT_MODE: "off" });
+  const workflow = createMemoryWorkflow(createEphemeralMemoryStore(), getMemoryAdapter(config));
+  const flashcardService = createFlashcardService();
+  const authService = {
+    enabled: true,
+    async deleteAccount(userId: string) {
+      deletedUsers.push(userId);
+    },
+  } as AuthService;
+
+  await deleteAccountData("user-42", {
+    journalStore: {
+      persistent: false,
+      async list() {
+        return [];
+      },
+      async upsert(_owner, entry) {
+        return entry;
+      },
+      async updateNote() {
+        return undefined;
+      },
+      async remove() {
+        return false;
+      },
+    },
+    progressStore: {
+      persistent: false,
+      async get() {
+        return null;
+      },
+      async save() {
+        throw new Error("unused");
+      },
+    },
+    flashcardService,
+    workflow,
+    authService,
+  });
+
+  assert.deepEqual(deletedUsers, ["user-42"]);
+  await workflow.stop();
 });

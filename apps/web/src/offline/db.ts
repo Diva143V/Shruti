@@ -3,6 +3,7 @@ import Dexie, { type Table } from "dexie";
 
 export interface OfflineBookRecord {
   id: string;
+  ownerScope: string;
   title: string;
   author: string;
   genre: string;
@@ -48,6 +49,15 @@ export class ShrutiOfflineDb extends Dexie {
       flashcards: "id, ownerScope, bookId, dueAt",
       syncQueue: "++id, ownerScope, kind, createdAt",
     });
+    this.version(2)
+      .stores({
+        books: "id, ownerScope, genre, cachedAt",
+        flashcards: "id, ownerScope, bookId, dueAt",
+        syncQueue: "++id, ownerScope, kind, createdAt",
+      })
+      .upgrade(async (tx) => {
+        await tx.table("books").clear();
+      });
   }
 }
 
@@ -60,26 +70,32 @@ export function getOfflineDb(): ShrutiOfflineDb {
   return singletonDb;
 }
 
-export async function cacheBooksOffline(books: readonly Book[]): Promise<void> {
-  if (typeof indexedDB === "undefined" || books.length === 0) return;
+export async function cacheBooksOffline(books: readonly Book[], ownerScope = "anon"): Promise<void> {
+  if (typeof indexedDB === "undefined") return;
   const db = getOfflineDb();
   const cachedAt = new Date().toISOString();
-  await db.books.bulkPut(
-    books.map((book) => ({
-      id: book.id,
-      title: book.title,
-      author: book.author,
-      genre: book.genre,
-      book,
-      cachedAt,
-    }))
-  );
+  await db.transaction("rw", db.books, async () => {
+    await db.books.where("ownerScope").equals(ownerScope).delete();
+    if (books.length === 0) return;
+    await db.books.bulkPut(
+      books.map((book) => ({
+        id: `${ownerScope}:${book.id}`,
+        ownerScope,
+        title: book.title,
+        author: book.author,
+        genre: book.genre,
+        book,
+        cachedAt,
+      }))
+    );
+  });
 }
 
 export async function clearOfflineUserData(ownerScope: string): Promise<void> {
   if (typeof indexedDB === "undefined") return;
   const db = getOfflineDb();
-  await db.transaction("rw", db.flashcards, db.syncQueue, async () => {
+  await db.transaction("rw", db.books, db.flashcards, db.syncQueue, async () => {
+    await db.books.where("ownerScope").equals(ownerScope).delete();
     await db.flashcards.where("ownerScope").equals(ownerScope).delete();
     await db.syncQueue.where("ownerScope").equals(ownerScope).delete();
   });

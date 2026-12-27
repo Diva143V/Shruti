@@ -26,6 +26,50 @@ const MAX_EPUB_TOTAL_UNCOMPRESSED_BYTES = 16 * 1024 * 1024;
 const MAX_WEB_BYTES = 2 * 1024 * 1024;
 const MAX_WEB_REDIRECTS = 3;
 const PAGES_CHAR_BUDGET = 2_400;
+const MAX_DOCX_ENTRY_BYTES = 8 * 1024 * 1024;
+const MAX_DOCX_TOTAL_UNCOMPRESSED_BYTES = 16 * 1024 * 1024;
+const MAX_EPUB_METADATA_BYTES = 1 * 1024 * 1024;
+
+async function readZipEntryBytes(
+  entry: JSZip.JSZipObject,
+  maxBytes: number,
+  label: string
+): Promise<Uint8Array> {
+  const stream = entry.nodeStream("nodebuffer") as NodeJS.ReadableStream & {
+    destroy?: () => void;
+  };
+  const chunks: Buffer[] = [];
+  let total = 0;
+  await new Promise<void>((resolve, reject) => {
+    stream.on("data", (chunk: Buffer | string) => {
+      const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      total += bytes.byteLength;
+      if (total > maxBytes) {
+        stream.destroy?.();
+        reject(new DocumentParseError(`${label} exceeds the decompressed size limit.`, 413));
+        return;
+      }
+      chunks.push(bytes);
+    });
+    stream.on("error", reject);
+    stream.on("end", () => resolve());
+  });
+  return Buffer.concat(chunks, total);
+}
+
+async function assertDocxWithinDecompressedLimits(bytes: Uint8Array): Promise<void> {
+  const zip = await JSZip.loadAsync(bytes);
+  let total = 0;
+  for (const name of Object.keys(zip.files)) {
+    const entry = zip.files[name];
+    if (!entry || entry.dir) continue;
+    const entryBytes = await readZipEntryBytes(entry, MAX_DOCX_ENTRY_BYTES, "DOCX archive entry");
+    total += entryBytes.byteLength;
+    if (total > MAX_DOCX_TOTAL_UNCOMPRESSED_BYTES) {
+      throw new DocumentParseError("DOCX archive exceeds the 16 MB decompressed content limit.", 413);
+    }
+  }
+}
 
 function countWords(text: string): number {
   return text.trim().split(/\s+/).filter(Boolean).length;
@@ -131,6 +175,7 @@ export const docxParser: DocumentParser = {
       throw new DocumentParseError("Invalid DOCX file signature.");
     }
     try {
+      await assertDocxWithinDecompressedLimits(input.bytes);
       const result = await mammoth.extractRawText({ buffer: Buffer.from(input.bytes) });
       const text = result.value.trim();
       if (!text) {
@@ -179,7 +224,9 @@ export const epubParser: DocumentParser = {
       const containerFile = zip.file("META-INF/container.xml");
       let opfPath = "";
       if (containerFile) {
-        const containerXml = await containerFile.async("string");
+        const containerXml = Buffer.from(
+          await readZipEntryBytes(containerFile, MAX_EPUB_METADATA_BYTES, "EPUB container")
+        ).toString("utf8");
         const fullPathMatch = /full-path="([^"]+)"/i.exec(containerXml);
         opfPath = fullPathMatch?.[1] ?? "";
       }
@@ -194,7 +241,9 @@ export const epubParser: DocumentParser = {
       if (!opfFile) {
         throw new DocumentParseError("EPUB package metadata could not be read.", 422);
       }
-      const opfXml = await opfFile.async("string");
+      const opfXml = Buffer.from(
+        await readZipEntryBytes(opfFile, MAX_EPUB_METADATA_BYTES, "EPUB package metadata")
+      ).toString("utf8");
       const opfDir = opfPath.includes("/") ? opfPath.slice(0, opfPath.lastIndexOf("/")) : "";
       const title =
         extractXmlTag(opfXml, "title") || titleFromFilename(input.filename, "EPUB Book");
@@ -236,10 +285,7 @@ export const epubParser: DocumentParser = {
         if (totalChars >= MAX_DOCUMENT_CHARS) break;
         const entry = zip.file(path);
         if (!entry) continue;
-        const entryBytes = await entry.async("uint8array");
-        if (entryBytes.byteLength > MAX_EPUB_ENTRY_BYTES) {
-          throw new DocumentParseError("EPUB chapter exceeds the 2 MB decompressed limit.", 413);
-        }
+        const entryBytes = await readZipEntryBytes(entry, MAX_EPUB_ENTRY_BYTES, "EPUB chapter");
         totalDecompressedBytes += entryBytes.byteLength;
         if (totalDecompressedBytes > MAX_EPUB_TOTAL_UNCOMPRESSED_BYTES) {
           throw new DocumentParseError(
