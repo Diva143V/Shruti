@@ -647,7 +647,12 @@ function App() {
               </div>
             }
           >
-            <KnowledgeGraphView books={books} journalEntries={journalEntries} onSelectBook={startStory} />
+            <KnowledgeGraphView
+              books={books}
+              username={user?.username ?? "Reader"}
+              onSelectBook={startStory}
+              onDeleteBook={handleDeleteBook}
+            />
           </Suspense>
         ) : isJournal ? (
           <Journal

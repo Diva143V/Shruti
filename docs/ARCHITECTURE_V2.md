@@ -14,7 +14,7 @@ flowchart TB
     Dexie["Dexie IndexedDB\n(offline books · flashcards · syncQueue)"]
     SW["Workbox Service Worker (vite-plugin-pwa)\nruntime caching for catalog/PDF worker/covers"]
     UI["Views: Library · Reader · Narration · Debate (Personas + Chips) · Journal · Profile"]
-    Lazy["Lazy Chunks\nFlashcardsView (ts-fsrs) · KnowledgeGraphView (@xyflow/react)"]
+    Lazy["Lazy Chunks\nFlashcardsView (ts-fsrs) · KnowledgeGraphView (3D orbit)"]
     Palette["CommandPalette (Ctrl/Cmd+K) · Shortcuts (?) · Modal"]
 
     Workspace --> RQ --> UI
@@ -103,7 +103,7 @@ flowchart TB
 | `components/PronunciationGlossaryEditor.tsx` | Custom phonetic override editor in Profile | `zustand` |
 | `features/debate/{Composer,DebateView}.tsx` | Socratic persona selector & smart action chips wired to `/api/debate` | `@book-tale/shared` |
 | `features/srs/FlashcardsView.tsx` | Lazy-loaded offline-first FSRS review UI with keyboard controls & Obsidian export link | `ts-fsrs`, `dexie` |
-| `features/graph/{graphData,KnowledgeGraphView}.tsx` | Lazy-loaded interactive book & journal connection graph | `@xyflow/react` |
+| `features/graph/{graphData,KnowledgeGraphView}.tsx` | Lazy-loaded 3D orbit of every book around the signed-in reader | CSS 3D |
 | `vite.config.ts` | Dual-entry PWA build generating `sw.js`, `registerSW.js`, and `manifest.webmanifest` | `vite-plugin-pwa` |
 
 ## Known Limitations & Deferred Live-Infra Items

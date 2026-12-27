@@ -311,9 +311,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :where(:not(.landing, .landing *)),
-  :where(:not(.landing, .landing *))::before,
-  :where(:not(.landing, .landing *))::after {
+  :where(:not(.landing, .landing *, .graph-book-stage, .graph-book-stage *)),
+  :where(:not(.landing, .landing *, .graph-book-stage, .graph-book-stage *))::before,
+  :where(:not(.landing, .landing *, .graph-book-stage, .graph-book-stage *))::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
