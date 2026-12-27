@@ -39,3 +39,6 @@ services:
       # Optional HMAC secret for group invite hashes. Leave unset to keep existing SHA-256 hashes.
       - key: GROUP_HASH_SECRET
         sync: false
+      # AES-256-GCM master key for encrypting per-session BYOK Sarvam API keys in memory/storage.
+      - key: ENCRYPTION_MASTER_KEY
+        generateValue: true

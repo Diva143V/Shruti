@@ -1,18 +1,20 @@
 import { randomUUID } from "node:crypto";
-import { cp, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PDFParse } from "pdf-parse";
-import { chunkText, RESEARCH_UPLOAD_SECTION } from "@book-tale/shared";
 import type { Book, BookPagesResponse, SourcePassage } from "@book-tale/shared";
-import { books as catalogBooks } from "./books.js";
+import { chunkText, RESEARCH_UPLOAD_SECTION } from "@book-tale/shared";
+import { PDFParse } from "pdf-parse";
 import { inferAudioProfileForUpload } from "./bookAudioProfiles.js";
+import { books as catalogBooks } from "./books.js";
 import { callChatModel, mode } from "./debate.js";
+import type { ParsedDocument } from "./ingestion/types.js";
 import { classifyPdfDocument } from "./pdfDocumentKind.js";
 import { analyzePdfStructure } from "./pdfStructure.js";
 import { extractPdfPagesAndOutline } from "./pdfTextExtractor.js";
-import { generateUploadTemplate } from "./uploadTemplate.js";
+import { detectFileFormat, validateMagicBytes } from "./security/fileValidation.js";
 import type { UploadMetadataPatch, UploadStore } from "./uploadStore.js";
+import { generateUploadTemplate } from "./uploadTemplate.js";
 
 let uploadStore: UploadStore | undefined;
 
@@ -55,15 +57,9 @@ async function commitDirectory(temporary: string, target: string): Promise<void>
 function detectImageFormat(
   bytes: Uint8Array
 ): { ext: "png" | "jpg"; mime: "image/png" | "image/jpeg" } | null {
-  if (bytes.length < 8) return null;
-  // PNG signature: 89 50 4E 47
-  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
-    return { ext: "png", mime: "image/png" };
-  }
-  // JPEG signature: FF D8 FF
-  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
-    return { ext: "jpg", mime: "image/jpeg" };
-  }
+  const detected = detectFileFormat(bytes);
+  if (detected?.kind === "png") return { ext: "png", mime: "image/png" };
+  if (detected?.kind === "jpeg") return { ext: "jpg", mime: "image/jpeg" };
   return null;
 }
 
@@ -203,7 +199,7 @@ export async function getUploadPdf(owner: string, id: string): Promise<Buffer | 
 async function updateUploadMetadata(
   owner: string,
   id: string,
-  patch: UploadMetadataPatch,
+  patch: UploadMetadataPatch
 ): Promise<Book | undefined> {
   if (!UUID_RE.test(id)) return undefined;
   if (uploadStore) return uploadStore.updateBookMeta?.(owner, id, patch);
@@ -297,7 +293,7 @@ export async function createUpload(
 ): Promise<Book> {
   if (
     !file.originalname.toLowerCase().endsWith(".pdf") ||
-    file.buffer.subarray(0, 1024).indexOf("%PDF-") < 0
+    !validateMagicBytes(file.buffer, "pdf")
   ) {
     throw new UploadError("Choose a valid PDF file.");
   }
@@ -310,7 +306,9 @@ export async function createUpload(
   try {
     const extracted = await extractPdfPagesAndOutline(new Uint8Array(file.buffer), 600);
     if (extracted.totalPages > 600) {
-      throw new UploadError("This PDF has more than 600 pages. Upload a shorter book or an excerpt.");
+      throw new UploadError(
+        "This PDF has more than 600 pages. Upload a shorter book or an excerpt."
+      );
     }
     const pages = extracted.pages;
     const length = pages.reduce((sum, page) => sum + page.text.length, 0);
@@ -429,16 +427,175 @@ export async function createUpload(
   return record.book;
 }
 
+const IMPORT_FORMAT_GENRE: Record<ParsedDocument["format"], string> = {
+  docx: "Document",
+  epub: "Book",
+  markdown: "Notes",
+  txt: "Notes",
+  web: "Web article",
+};
+
+function summarizeImportedThesis(pages: readonly SourcePassage[], title: string): string {
+  const firstText = pages.map((page) => page.text.replace(/\s+/g, " ").trim()).find(Boolean);
+  if (!firstText) {
+    return `Imported notes for "${title}".`;
+  }
+  return firstText.length <= 280 ? firstText : `${firstText.slice(0, 277).trimEnd()}…`;
+}
+
+export async function saveImportedDocument(
+  owner: string,
+  document: ParsedDocument,
+  metadata: { title?: string; author?: string; section?: string | null } = {}
+): Promise<Book> {
+  const pages: SourcePassage[] = document.pages
+    .map((page) => {
+      const body = page.text.replace(/\r\n/g, "\n").trim();
+      const heading = page.title?.trim();
+      const text = heading && !body.startsWith(heading) ? `${heading}\n\n${body}` : body;
+      return text;
+    })
+    .filter((text) => text.length > 0)
+    .map((text, index) => ({ page: index + 1, text }));
+
+  if (pages.length === 0) {
+    throw new UploadError("No readable content found to save.");
+  }
+
+  const title = (metadata.title?.trim() || document.title || "Imported Document").slice(0, 160);
+  const author = (metadata.author?.trim() || document.author || "Imported author").slice(0, 120);
+  const genre = IMPORT_FORMAT_GENRE[document.format] ?? "Document";
+  const id = randomUUID();
+  const reference = document.sourceUrl
+    ? `Imported web article from ${document.sourceUrl}. Debate responses cite retrieved sections.`
+    : `Imported ${document.format.toUpperCase()} document. Debate responses cite retrieved sections.`;
+
+  const record: UploadedBook = {
+    book: {
+      id,
+      title,
+      author,
+      source: "upload",
+      documentKind: classifyPdfDocument(pages, title, genre),
+      uploadSection: metadata.section ?? null,
+      genre,
+      thesis: summarizeImportedThesis(pages, title),
+      starterPrompts: [
+        `What is the central claim of "${title}"?`,
+        `Where is the argument in "${title}" most vulnerable to a counterexample?`,
+        `How does ${author}'s framing compare with another work in your library?`,
+      ],
+      templateSource: "default",
+      pageCount: pages.length,
+      createdAt: new Date().toISOString(),
+      hasPdfBinary: false,
+      audioProfile: inferAudioProfileForUpload(title, genre, pages),
+      structure: {
+        storyStartPage: 1,
+        storyEndPage: pages.length,
+        frontMatterPages: [],
+        backMatterPages: [],
+        confidence: "high",
+        reason: `Imported ${document.format.toUpperCase()} sections.`,
+        source: "heuristic",
+      },
+      reference,
+    },
+    pages,
+  };
+
+  if (uploadStore) {
+    await uploadStore.save(owner, record, null, null);
+    return record.book;
+  }
+
+  const directory = join(root, owner);
+  await mkdir(directory, { recursive: true });
+  const temporary = join(directory, `.pending-${record.book.id}`);
+  const targetDir = join(directory, record.book.id);
+  await mkdir(temporary);
+  try {
+    await writeFile(join(temporary, "book.json"), JSON.stringify(record));
+    await commitDirectory(temporary, targetDir);
+  } catch (error) {
+    await rm(temporary, { recursive: true, force: true });
+    await rm(targetDir, { recursive: true, force: true });
+    throw error;
+  }
+  return record.book;
+}
+
 const STOPWORDS = new Set([
-  "the", "and", "for", "that", "this", "with", "from", "are", "was", "were",
-  "have", "has", "had", "not", "but", "what", "which", "who", "when", "where",
-  "why", "how", "about", "into", "their", "there", "they", "them", "these",
-  "those", "your", "you", "our", "should", "would", "could", "does", "did",
-  "can", "will", "just", "more", "some", "any", "than", "then", "also", "been",
+  "the",
+  "and",
+  "for",
+  "that",
+  "this",
+  "with",
+  "from",
+  "are",
+  "was",
+  "were",
+  "have",
+  "has",
+  "had",
+  "not",
+  "but",
+  "what",
+  "which",
+  "who",
+  "when",
+  "where",
+  "why",
+  "how",
+  "about",
+  "into",
+  "their",
+  "there",
+  "they",
+  "them",
+  "these",
+  "those",
+  "your",
+  "you",
+  "our",
+  "should",
+  "would",
+  "could",
+  "does",
+  "did",
+  "can",
+  "will",
+  "just",
+  "more",
+  "some",
+  "any",
+  "than",
+  "then",
+  "also",
+  "been",
   // Debate-meta stopwords that otherwise match PDF headers/footers
-  "book", "author", "page", "pages", "pdf", "agree", "disagree", "says",
-  "say", "mean", "means", "think", "really", "chapter", "section", "passage",
-  "quote", "claim", "reader", "readers", "text",
+  "book",
+  "author",
+  "page",
+  "pages",
+  "pdf",
+  "agree",
+  "disagree",
+  "says",
+  "say",
+  "mean",
+  "means",
+  "think",
+  "really",
+  "chapter",
+  "section",
+  "passage",
+  "quote",
+  "claim",
+  "reader",
+  "readers",
+  "text",
 ]);
 
 function tokenizeWords(value: string): string[] {

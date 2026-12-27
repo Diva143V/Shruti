@@ -1,16 +1,23 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { QueryClientProvider } from "@tanstack/react-query";
+import "./brand.css";
+import "./style.css";
+import "./workspace-motion.css";
 import {
   ArrowRight,
   BookOpen,
   BookOpenText,
+  GitBranch,
   House,
   KeyRound,
+  Layers,
   LibraryBig,
   MessageSquare,
   MessagesSquare,
   NotebookPen,
   Radio,
+  Search,
   X,
 } from "lucide-react";
 import type { AuthUser, Book, HealthResponse, JournalCitationSummary, JournalEntry, Message } from "@book-tale/shared";
@@ -54,9 +61,19 @@ import {
   updateJournalNote,
 } from "./journal";
 import { ErrorBoundary } from "./components/ErrorBoundary";
-import "./brand.css";
-import "./style.css";
-import "./workspace-motion.css";
+import { CommandPalette } from "./components/CommandPalette";
+import { KeyboardShortcutsModal } from "./components/KeyboardShortcutsModal";
+import { ThemeSwitcher } from "./components/ThemeSwitcher";
+import { cacheBooksOffline } from "./offline/db";
+import { queryClient } from "./queryClient";
+import { setReaderPrefsStorageScope } from "./stores/useReaderPrefsStore";
+import { setVoicePrefsStorageScope } from "./stores/useVoiceSettingsStore";
+import { applyTheme, readStoredTheme } from "./theme";
+
+const FlashcardsView = lazy(() => import("./features/srs/FlashcardsView"));
+const KnowledgeGraphView = lazy(() => import("./features/graph/KnowledgeGraphView"));
+
+applyTheme(readStoredTheme());
 
 function App() {
   const [books, setBooks] = useState<Book[]>([]);
@@ -76,6 +93,8 @@ function App() {
     typeof navigator !== "undefined" ? !navigator.onLine : false
   );
   const [showKeyReminder, setShowKeyReminder] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const dbReadyRef = useRef(false);
   dbReadyRef.current = Boolean(health?.dbReady);
   const loadSeqRef = useRef(0);
@@ -187,6 +206,11 @@ function App() {
     audioEngine.setDucking(false);
     clearDebatePassageSeed();
     clearUserSessionPrefs();
+    // Switch storage scope to "anon" BEFORE clearing in-memory state so we don't
+    // overwrite the signed-out user's saved glossary/preferences in localStorage.
+    setVoicePrefsStorageScope("anon");
+    setReaderPrefsStorageScope("anon");
+    queryClient.clear();
     setActiveStorageUser(null);
     setJournalStorageUser(null);
     setUser(null);
@@ -214,12 +238,16 @@ function App() {
       setError("");
       setActiveStorageUser(activeUser?.id ?? null);
       setJournalStorageUser(activeUser?.id ?? null);
+      const scope = activeUser?.id ?? "anon";
+      setVoicePrefsStorageScope(scope);
+      setReaderPrefsStorageScope(scope);
       setJournalEntries(listJournal());
 
       try {
         const nextBooks = await request<Book[]>("/api/books");
         if (loadSeqRef.current !== seq) return;
         setBooks(nextBooks);
+        void cacheBooksOffline(nextBooks).catch(() => {});
         const nextHealth = knownHealth ?? (await request<HealthResponse>("/api/health"));
         if (loadSeqRef.current !== seq) return;
         setHealth(nextHealth);
@@ -325,12 +353,42 @@ function App() {
     prevIsProfileRef.current = isProfile;
   }, [isProfile, user, refreshSarvamKeyStatus]);
   const showAuthScreen = authChecked && authEnabled && !user;
+  useEffect(() => {
+    const onGlobalKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteOpen((prev) => !prev);
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      const inEditable =
+        target &&
+        (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable);
+      if (!inEditable && event.key === "?" && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        event.preventDefault();
+        setShortcutsOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onGlobalKey);
+    return () => window.removeEventListener("keydown", onGlobalKey);
+  }, []);
+
   const isStory = route.startsWith("#/story/");
   const isRead = route === "#/read" || route.startsWith("#/read/");
   const isDebate = route.startsWith("#/debate/");
   const isJournal = route === "#/journal";
+  const isFlashcards = route === "#/flashcards";
+  const isGraph = route === "#/graph";
   const isLibrary =
-    !isStory && !isRead && !isDebate && !isJournal && !isProfile && !isLogin && !isRegister;
+    !isStory &&
+    !isRead &&
+    !isDebate &&
+    !isJournal &&
+    !isFlashcards &&
+    !isGraph &&
+    !isProfile &&
+    !isLogin &&
+    !isRegister;
   const rawBookId = isStory || isRead || isDebate ? route.split("/")[2] ?? "" : "";
   let bookId = rawBookId;
   try {
@@ -462,10 +520,39 @@ function App() {
                   </span>
                 )}
               </a>
+              <a
+                className={isFlashcards ? "active" : ""}
+                aria-current={isFlashcards ? "page" : undefined}
+                href="#/flashcards"
+              >
+                <Layers size={15} aria-hidden="true" /> Cards
+              </a>
+              <a
+                className={isGraph ? "active" : ""}
+                aria-current={isGraph ? "page" : undefined}
+                href="#/graph"
+              >
+                <GitBranch size={15} aria-hidden="true" /> Graph
+              </a>
             </nav>
           )}
 
           <div className="header-status">
+            {!showAuthScreen && (
+              <>
+                <button
+                  type="button"
+                  className="header-theme-btn"
+                  aria-label="Open command palette (Ctrl+K)"
+                  title="Quick search & commands (Ctrl+K)"
+                  onClick={() => setPaletteOpen(true)}
+                >
+                  <Search size={15} strokeWidth={1.8} aria-hidden="true" />
+                  <span className="header-theme-label">⌘K</span>
+                </button>
+                <ThemeSwitcher compact />
+              </>
+            )}
             {health && !showAuthScreen && (
               <span
                 className={`mode-badge ${health.mode}`}
@@ -542,6 +629,26 @@ function App() {
             onLogout={() => void handleLogout()}
             signingOut={signingOut}
           />
+        ) : isFlashcards ? (
+          <Suspense
+            fallback={
+              <div className="loading-state" role="status">
+                <p>Loading flashcards…</p>
+              </div>
+            }
+          >
+            <FlashcardsView books={books} ownerScope={user?.id ?? "anon"} />
+          </Suspense>
+        ) : isGraph ? (
+          <Suspense
+            fallback={
+              <div className="loading-state" role="status">
+                <p>Loading knowledge graph…</p>
+              </div>
+            }
+          >
+            <KnowledgeGraphView books={books} journalEntries={journalEntries} onSelectBook={startStory} />
+          </Suspense>
         ) : isJournal ? (
           <Journal
             entries={journalEntries}
@@ -719,12 +826,26 @@ function App() {
           </button>
         </aside>
       )}
+      <CommandPalette
+        open={paletteOpen}
+        books={books}
+        onClose={() => setPaletteOpen(false)}
+        onNavigate={(hash) => {
+          location.hash = hash;
+        }}
+        onOpenBook={startStory}
+        onDebateBook={start}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
+      />
+      <KeyboardShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>
   );
 }
 
 createRoot(document.getElementById("root")!).render(
   <ErrorBoundary>
-    <App />
+    <QueryClientProvider client={queryClient}>
+      <App />
+    </QueryClientProvider>
   </ErrorBoundary>
 );

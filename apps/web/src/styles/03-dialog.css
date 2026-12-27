@@ -1,0 +1,101 @@
+/* ========================
+   BOOK PREVIEW DIALOG
+   ======================== */
+.book-dialog {
+  width: min(720px, calc(100% - 32px));
+  padding: 36px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--canvas);
+  color: var(--ink);
+  box-shadow: var(--shadow-lg);
+  position: fixed;
+  margin: auto;
+  animation: dialogPop 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.book-dialog::backdrop {
+  background: rgba(18, 28, 20, 0.55);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.dialog-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+}
+
+.book-detail {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+}
+
+.book-detail-cover .book-cover {
+  border-radius: 10px;
+  box-shadow: var(--shadow-md);
+}
+
+.meta-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.book-detail-body h2 {
+  font-size: 32px;
+  line-height: 1.12;
+  font-weight: 500;
+  margin-bottom: 4px;
+}
+
+.book-detail-author {
+  font-size: 14.5px;
+  color: var(--muted);
+  margin-bottom: 18px;
+}
+
+.dialog-thesis-box {
+  background: var(--surface-sage);
+  border-left: 3px solid var(--green);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+}
+
+.dialog-thesis-box .eyebrow {
+  margin-bottom: 6px;
+}
+
+.dialog-thesis-box p {
+  font-family: var(--font-serif);
+  font-size: 17.5px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.context-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+  margin-bottom: 22px;
+}
+
+.context-note svg {
+  margin-top: 2px;
+  color: var(--green);
+}
+
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+

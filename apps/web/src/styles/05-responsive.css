@@ -1,0 +1,152 @@
+/* ========================
+   RESPONSIVE BREAKPOINTS
+   ======================== */
+@media (max-width: 1200px) {
+  .book-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 26px 20px;
+  }
+
+  .debate-layout {
+    grid-template-columns: 256px minmax(0, 1fr);
+    border-left: 0;
+    border-right: 0;
+  }
+}
+
+@media (max-width: 900px) {
+  .starter-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .quick-pick-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .library-page {
+    padding: 24px 16px 40px;
+  }
+
+  .library-hero {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 14px;
+    padding-bottom: 18px;
+  }
+
+  .hero-actions { align-items: flex-start; }
+
+  .library-toolbar-top {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+  }
+
+  .library-tabs {
+    width: 100%;
+  }
+
+  .toolbar-controls {
+    max-width: none;
+    width: 100%;
+  }
+
+  .book-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px 14px;
+  }
+
+  .book-detail {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+
+  .book-detail-cover {
+    width: 148px;
+  }
+
+  .book-dialog {
+    padding: 24px;
+  }
+
+  .book-detail-body h2 {
+    font-size: 26px;
+  }
+
+  /* Debate stacks cleanly on mobile */
+  .debate-layout {
+    display: flex;
+    flex-direction: column;
+    height: calc(100dvh - var(--header-h));
+  }
+
+  .bookshelf {
+    display: none;
+  }
+
+  .debate-main {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .debate-topbar {
+    padding: 10px 14px;
+  }
+
+  .mobile-book-thumb,
+  .mobile-only-btn {
+    display: inline-flex;
+  }
+
+  .hide-xs {
+    display: none;
+  }
+
+  .debate-title-text h1 {
+    font-size: 17px;
+  }
+
+  .debate-scroll {
+    padding: 16px 14px 14px;
+  }
+
+  .thesis-quote {
+    font-size: 18px;
+  }
+
+  .message-bubble {
+    padding: 12px 14px;
+    font-size: 15px;
+  }
+
+  .composer-dock {
+    padding: 10px 12px 12px;
+  }
+
+  .kbd-hint {
+    display: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .book-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px 14px;
+  }
+
+  .toolbar-controls {
+    flex-wrap: wrap;
+  }
+
+  .toolbar-controls select {
+    width: 100%;
+  }
+
+  .library-footer {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+

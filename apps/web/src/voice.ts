@@ -1,6 +1,7 @@
 import type {
   BookReferenceLink,
   CitationCheck,
+  CustomGlossaryEntry,
   Message,
   SpokenSegment,
   TurnMode,
@@ -9,6 +10,7 @@ import type {
   VoiceSessionState,
   VoiceSettings,
 } from "@book-tale/shared";
+import { toWireGlossary, useVoiceSettingsStore } from "./stores/useVoiceSettingsStore";
 
 export interface VoiceTurnContext {
   mode?: TurnMode;
@@ -17,6 +19,7 @@ export interface VoiceTurnContext {
   messages?: Message[];
   interruptedSegment?: SpokenSegment;
   voice?: VoiceSettings;
+  glossary?: CustomGlossaryEntry[];
   customPrompt?: string;
 }
 
@@ -376,7 +379,9 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
   return {
     async startTurn(context) {
       if (!navigator.mediaDevices?.getUserMedia || typeof AudioWorkletNode === "undefined") {
-        throw new Error("Microphone capture is not supported in this browser. You can keep typing.");
+        throw new Error(
+          "Microphone capture is not supported in this browser. You can keep typing."
+        );
       }
       stopReplyInternal();
       ensurePlaybackCtx();
@@ -411,6 +416,8 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
         lastHeardSegment = null;
         stoppedReplyId = null;
 
+        const glossary =
+          context.glossary ?? toWireGlossary(useVoiceSettingsStore.getState().glossary);
         sendJson(socket, {
           type: "turn.start",
           turnId,
@@ -421,16 +428,12 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
           ...(context.messages ? { messages: context.messages } : {}),
           ...(context.interruptedSegment ? { interruptedSegment: context.interruptedSegment } : {}),
           ...(context.voice ? { voice: context.voice } : {}),
+          ...(glossary.length > 0 ? { glossary } : {}),
           ...(context.customPrompt?.trim() ? { customPrompt: context.customPrompt.trim() } : {}),
         });
 
         node.port.onmessage = (event) => {
-          if (
-            disposed ||
-            activeTurnId !== turnId ||
-            !ws ||
-            ws.readyState !== WebSocket.OPEN
-          ) {
+          if (disposed || activeTurnId !== turnId || !ws || ws.readyState !== WebSocket.OPEN) {
             return;
           }
           ws.send(event.data as ArrayBuffer);
@@ -471,6 +474,8 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
       const socket = await connect();
       stoppedReplyId = null;
       lastHeardSegment = null;
+      const glossary =
+        context.glossary ?? toWireGlossary(useVoiceSettingsStore.getState().glossary);
       sendJson(socket, {
         type: "turn.text",
         turnId: makeId(),
@@ -479,6 +484,7 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
         ...(context.groupCode ? { groupCode: context.groupCode } : {}),
         ...(context.useMemory !== undefined ? { useMemory: context.useMemory } : {}),
         ...(context.voice ? { voice: context.voice } : {}),
+        ...(glossary.length > 0 ? { glossary } : {}),
         ...(context.customPrompt?.trim() ? { customPrompt: context.customPrompt.trim() } : {}),
       });
     },

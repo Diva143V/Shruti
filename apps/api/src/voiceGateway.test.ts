@@ -9,6 +9,7 @@ import { loadConfig } from "./config.js";
 import { createInMemoryAdapter } from "./memory.js";
 import { createEphemeralMemoryStore } from "./memoryStore.js";
 import { createMemoryWorkflow } from "./memoryWorkflow.js";
+import { metrics } from "./observability/metrics.js";
 import { attachVoiceGateway, type VoiceProviders } from "./voiceGateway.js";
 
 const OWNER = "a".repeat(64);
@@ -619,4 +620,131 @@ test("voice gateway turn.text prechecks missing live API key before transcript.f
   const errEvt = c.events.find((e) => e.type === "error");
   assert.ok(errEvt && errEvt.type === "error");
   assert.equal(errEvt.code, "TTS_CONFIG_ERROR");
+});
+
+test("voice gateway updates active WS connection gauge and voice turn outcome counters", async (t) => {
+  const before = metrics.snapshot();
+  let mode: "ok" | "hang" | "fail" = "ok";
+  let releaseHang: (() => void) | undefined;
+
+  const providers: VoiceProviders = {
+    openStt(_params, handlers) {
+      return {
+        sendAudio() {},
+        endSpeech() {
+          handlers.onFinal("Unused.");
+        },
+        close() {},
+      };
+    },
+    async streamChat(params, onDelta) {
+      if (mode === "fail") {
+        throw new Error("Upstream LLM exploded");
+      }
+      if (mode === "hang") {
+        onDelta("Opening line before interruption. Second sentence starts ");
+        await new Promise<void>((resolve) => {
+          releaseHang = resolve;
+          params.signal.addEventListener("abort", () => resolve(), { once: true });
+        });
+        params.signal.throwIfAborted();
+        return;
+      }
+      onDelta("Short grounded reply. What assumption matters most?");
+    },
+    async synthesizeSegment(_text, _apiKey, options) {
+      options.onAudio(Buffer.alloc(1600));
+    },
+  };
+
+  const { baseUrl } = await setup(t, { providers });
+  const { ws, c } = await openSession(`${baseUrl}/api/voice?bookId=on-liberty`, { Cookie: COOKIE });
+  await c.waitFor(() => c.events.some((e) => e.type === "session.state" && e.state === "ready"));
+  assert.equal(metrics.snapshot().activeWs, before.activeWs + 1);
+
+  // Completed turn
+  ws.send(JSON.stringify({ type: "turn.text", turnId: "m-1", text: "Test completed." }));
+  await c.waitFor(() => c.events.some((e) => e.type === "reply.complete" && !e.interrupted));
+
+  // Interrupted turn
+  mode = "hang";
+  const eventsBeforeHang = c.events.length;
+  ws.send(JSON.stringify({ type: "turn.text", turnId: "m-2", text: "Test interrupted." }));
+  await c.waitFor(() => c.events.slice(eventsBeforeHang).some((e) => e.type === "reply.segment"));
+  const hangSeg = c.events.slice(eventsBeforeHang).find((e) => e.type === "reply.segment");
+  assert.ok(hangSeg && hangSeg.type === "reply.segment");
+  ws.send(JSON.stringify({ type: "reply.stop", replyId: hangSeg.replyId }));
+  await c.waitFor(() => c.events.slice(eventsBeforeHang).some((e) => e.type === "reply.complete" && e.interrupted));
+  releaseHang?.();
+
+  // Error turn
+  mode = "fail";
+  ws.send(JSON.stringify({ type: "turn.text", turnId: "m-3", text: "Test error." }));
+  await c.waitFor(() => c.events.some((e) => e.type === "error" && e.code === "REPLY_ERROR"));
+
+  const afterTurns = metrics.snapshot();
+  assert.equal(afterTurns.voiceTurns.completed, before.voiceTurns.completed + 1);
+  assert.equal(afterTurns.voiceTurns.interrupted, before.voiceTurns.interrupted + 1);
+  assert.equal(afterTurns.voiceTurns.error, before.voiceTurns.error + 1);
+
+  // Closing the socket decrements activeWs back to baseline.
+  await new Promise<void>((resolve) => {
+    ws.once("close", () => resolve());
+    ws.close();
+  });
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(metrics.snapshot().activeWs, before.activeWs);
+});
+
+test("voice gateway forwards custom pronunciation glossary to TTS without altering displayed segment text", async (t) => {
+  let receivedGlossary: unknown;
+  const providers: VoiceProviders = {
+    openStt: () => ({ sendAudio() {}, endSpeech() {}, close() {} }),
+    async streamChat(_params, onDelta) {
+      onDelta("Arjuna asks about Dharma on the battlefield.");
+    },
+    async synthesizeSegment() {},
+    openTtsStream(_apiKey, options) {
+      receivedGlossary = options.glossary;
+      return {
+        sendText() {
+          options.onAudio(Buffer.alloc(1200));
+        },
+        async finish() {},
+        abort() {},
+      };
+    },
+  };
+  const { baseUrl } = await setup(t, { providers });
+  const { ws, c } = await openSession(`${baseUrl}/api/voice?bookId=on-liberty`, { Cookie: COOKIE });
+  t.after(() => ws.close());
+  await c.waitFor(() => c.events.some((e) => e.type === "session.state" && e.state === "ready"));
+
+  // Oversized glossary rejected by protocol schema
+  ws.send(
+    JSON.stringify({
+      type: "turn.text",
+      turnId: "gl-bad",
+      text: "Test",
+      glossary: [{ term: "a".repeat(81), replacement: "b" }],
+    })
+  );
+  await c.waitFor(() => c.events.some((e) => e.type === "error" && e.code === "INVALID_EVENT"));
+
+  ws.send(
+    JSON.stringify({
+      type: "turn.text",
+      turnId: "gl-1",
+      text: "Explain Dharma.",
+      glossary: [{ term: "Arjuna", replacement: "Ur-joo-na", caseSensitive: true }],
+    })
+  );
+  await c.waitFor(() => c.events.some((e) => e.type === "reply.complete"));
+
+  assert.deepEqual(receivedGlossary, [
+    { term: "Arjuna", replacement: "Ur-joo-na", caseSensitive: true },
+  ]);
+  const seg = c.events.find((e) => e.type === "reply.segment");
+  assert.ok(seg && seg.type === "reply.segment");
+  assert.equal(seg.segment.text, "Arjuna asks about Dharma on the battlefield.");
 });

@@ -13,15 +13,32 @@
   "scripts": {
     "dev": "concurrently -k -n api,web \"npm run dev -w @book-tale/api\" \"npm run dev -w @book-tale/web\"",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test apps/api/src/grounding.test.ts apps/api/src/uploadTemplate.test.ts apps/api/src/debate.test.ts apps/api/src/uploads.test.ts apps/api/src/memory.test.ts apps/api/src/memory.regression.test.ts apps/api/src/memoryWorkflow.test.ts apps/api/src/memoryRoutes.test.ts apps/api/src/voiceGateway.test.ts apps/api/src/voiceCatalog.test.ts apps/api/src/visvarupa.test.ts apps/api/src/translate.test.ts apps/api/src/pdfStructure.test.ts apps/api/src/pdfTextExtractor.test.ts apps/api/src/bookAudioProfiles.test.ts apps/api/src/auth.test.ts apps/web/src/components/bookScrollMath.test.ts apps/web/src/components/recommendedVoices.test.ts apps/web/src/voicePcm.test.ts apps/web/src/journal.test.ts",
-    "eval": "tsx eval/eval-debate.ts",
-    "db:seed": "node --import tsx apps/api/src/seed.ts",
-    "build": "npm run typecheck && npm run build -w @book-tale/web",
+    "lint": "biome lint .",
+    "format": "biome format --write .",
+    "check": "biome check .",
+    "test": "node scripts/run-tests.mjs",
+    "test:vitest": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:e2e": "playwright test",
+    "load-test": "node scripts/load-test.mjs",
+    "eval": "tsx --conditions=development eval/eval-debate.ts",
+    "db:seed": "node --conditions=development --import tsx apps/api/src/seed.ts",
+    "build:shared": "npm run build -w @book-tale/shared",
+    "build:api": "npm run build -w @book-tale/api",
+    "build:web": "npm run build -w @book-tale/web",
+    "build": "npm run typecheck && npm run build:shared && npm run build:api && npm run build:web",
     "start": "npm run start -w @book-tale/api"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@biomejs/biome": "^2.6.12",
+    "@playwright/test": "^1.66.1",
     "@types/node": "^22.0.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "concurrently": "^9.0.0",
-    "typescript": "^5.9.0"
+    "husky": "^9.1.7",
+    "lint-staged": "^17.7.1",
+    "typescript": "^5.9.0",
+    "vitest": "^5.1.2"
   }
 }

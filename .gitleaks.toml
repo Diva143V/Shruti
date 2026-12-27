@@ -1,0 +1,30 @@
+title = "Shruti (Socratic-BookTale) secret scanning rules"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Ignore test fixtures, docs, and lockfiles"
+paths = [
+  '''package-lock\.json$''',
+  '''\.env\.example$''',
+  '''\.test\.ts$''',
+  '''^docs/''',
+]
+regexes = [
+  '''test-secret-.*''',
+  '''demo-key-.*''',
+  '''example-.*-key''',
+]
+
+[[rules]]
+id = "sarvam-api-key"
+description = "Possible Sarvam API subscription key"
+regex = '''(?i)api-subscription-key["']?\s*[:=]\s*["']?[A-Za-z0-9_\-]{20,}'''
+tags = ["key", "sarvam"]
+
+[[rules]]
+id = "supabase-service-role-key"
+description = "Possible Supabase secret / service role key"
+regex = '''sb_secret_[A-Za-z0-9_\-]{20,}'''
+tags = ["key", "supabase"]

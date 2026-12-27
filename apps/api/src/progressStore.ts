@@ -11,6 +11,7 @@ export interface ProgressStore {
     bookId: string,
     input: { currentPage: number; totalPages: number; completed: boolean }
   ): Promise<ReadingProgress>;
+  clearOwner?(owner: string): Promise<number>;
 }
 
 export function createNoopProgressStore(): ProgressStore {
@@ -30,6 +31,9 @@ export function createNoopProgressStore(): ProgressStore {
         completed: input.completed,
         updatedAt: new Date().toISOString(),
       };
+    },
+    async clearOwner() {
+      return 0;
     },
   };
 }
@@ -111,6 +115,14 @@ export async function createPostgresProgressStore(pool: pg.Pool): Promise<Progre
         completed: Boolean(row.completed),
         updatedAt: new Date(row.updated_at as string | Date).toISOString(),
       };
+    },
+    async clearOwner(owner) {
+      const ownerHash = hashOwner(owner);
+      const result = await pool.query(
+        `DELETE FROM public.book_tale_reading_progress WHERE owner_hash = $1`,
+        [ownerHash]
+      );
+      return result.rowCount ?? 0;
     },
   };
 }

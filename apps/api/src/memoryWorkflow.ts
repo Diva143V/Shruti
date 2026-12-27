@@ -68,14 +68,56 @@ export function createMemoryWorkflow(
 
   let running: Promise<void> | undefined;
   let timer: NodeJS.Timeout | undefined;
+  let stopped = false;
+  let wakePending = false;
+  let idleStreak = 0;
+  let errorStreak = 0;
+  const BASE_POLL_MS = 2_000;
+  const MAX_IDLE_POLL_MS = 30_000;
+  const MAX_ERROR_POLL_MS = 60_000;
+
+  function computeNextDelayMs(): number {
+    if (errorStreak > 0) {
+      const exp = Math.min(MAX_ERROR_POLL_MS, BASE_POLL_MS * 2 ** Math.min(errorStreak, 5));
+      return Math.round(exp * (0.85 + Math.random() * 0.3));
+    }
+    if (idleStreak === 0) return BASE_POLL_MS;
+    const exp = Math.min(MAX_IDLE_POLL_MS, BASE_POLL_MS * 2 ** Math.min(idleStreak, 4));
+    return Math.round(exp * (0.9 + Math.random() * 0.2));
+  }
+
+  function scheduleNext(immediate = false) {
+    if (stopped) return;
+    const runNow = immediate || wakePending;
+    wakePending = false;
+    if (timer) clearTimeout(timer);
+    const delay = runNow ? 0 : computeNextDelayMs();
+    timer = setTimeout(() => {
+      timer = undefined;
+      void tick().finally(() => scheduleNext(false));
+    }, delay);
+    timer.unref();
+  }
+
   async function processPending() {
-    for (const bank of await store.pending()) {
+    const banks = await store.pending();
+    if (banks.length === 0) {
+      idleStreak = Math.min(idleStreak + 1, 10);
+      errorStreak = 0;
+      return;
+    }
+    idleStreak = 0;
+    let sawError = false;
+    for (const bank of banks) {
       const state = await store.read(bank);
       if (state.clearing) {
         // Repeating DELETE after a crash is safe, and saves remain blocked until committed.
         try {
           await store.finishClear(bank, () => provider.clear(bank));
-        } catch (error) { logMemoryError("clear-recovery", error); }
+        } catch (error) {
+          sawError = true;
+          logMemoryError("clear-recovery", error);
+        }
         continue;
       }
       for (const item of state.items) {
@@ -115,6 +157,7 @@ export function createMemoryWorkflow(
             }
           }
         } catch (error) {
+          sawError = true;
           logMemoryError("reconcile", error);
           if (error instanceof MemoryOperationIdentityError) await store.change(bank, current => {
             const work = current.items.find(entry => entry.id === item.id);
@@ -123,13 +166,34 @@ export function createMemoryWorkflow(
         }
       }
     }
+    errorStreak = sawError ? Math.min(errorStreak + 1, 10) : 0;
   }
-  const tick = () => running ??= processPending().catch(error => logMemoryError("worker", error)).finally(() => { running = undefined; });
+  const tick = () => running ??= processPending().catch(error => {
+    errorStreak = Math.min(errorStreak + 1, 10);
+    logMemoryError("worker", error);
+  }).finally(() => { running = undefined; });
+  const wake = () => {
+    idleStreak = 0;
+    if (stopped) return;
+    if (timer) scheduleNext(true);
+    else wakePending = true;
+  };
   return {
     adapter,
     tick,
-    start() { if (!timer) { void tick(); timer = setInterval(() => { void tick(); }, 2000); timer.unref(); } },
-    async stop() { if (timer) clearInterval(timer); timer = undefined; await running; await store.close(); },
+    start() {
+      stopped = false;
+      wakePending = false;
+      if (!timer) scheduleNext(true);
+    },
+    async stop() {
+      stopped = true;
+      wakePending = false;
+      if (timer) clearTimeout(timer);
+      timer = undefined;
+      await running;
+      await store.close();
+    },
     async save(owner: string, input: MemoryRetainRequest, idempotencyKey?: string) {
       if (provider.mode === "off") return { saved: false, reason: "off" };
       if (!input.messages.some(message => message.role === "user" && message.content.trim()) && !input.recapNote?.trim()) return { saved: false };
@@ -137,7 +201,7 @@ export function createMemoryWorkflow(
       const bank = deriveBankId(owner);
       const id = idempotencyKey ? createHash("sha256").update(idempotencyKey).digest("hex") : randomUUID();
       const content = formatRetainedStance(input);
-      return store.change(bank, state => {
+      const result = await store.change(bank, state => {
         writable(state.clearing);
         const existing = state.items.find(item => item.id === id);
         if (existing) {
@@ -150,6 +214,8 @@ export function createMemoryWorkflow(
         start(item); state.items.push(item);
         return { accepted: true, saved: false, queued: true };
       });
+      if (result.queued) wake();
+      return result;
     },
     async nominate(input: GroupMemoryNominateRequest) {
       enabled();
@@ -194,7 +260,7 @@ export function createMemoryWorkflow(
     },
     async review(code: string, book: string, id: string, decision: "approved" | "rejected") {
       enabled();
-      return store.change(deriveGroupBankId(code, book), state => {
+      const updated = await store.change(deriveGroupBankId(code, book), state => {
         const item = state.items.find(item => item.id === id);
         if (!item?.group) throw new GroupMemoryError("Group nomination not found.", 404);
         if (item.state !== "nominated" && item.state !== "failed") throw new GroupMemoryError("This nomination is already decided or processing.", 409);
@@ -204,6 +270,8 @@ export function createMemoryWorkflow(
         else { item.state = "rejected"; item.group.status = "rejected"; }
         return item.group;
       });
+      if (decision === "approved") wake();
+      return updated;
     },
     async clear(owner: string) {
       if (provider.mode === "off") return;
@@ -216,6 +284,7 @@ export function createMemoryWorkflow(
       try {
         await store.finishClear(bank, () => provider.clear(bank));
       } catch (error) {
+        wake();
         logMemoryError("reader-clear", error);
         throw new GroupMemoryError("Unable to clear memory right now. Deletion will retry automatically.", 502);
       }
