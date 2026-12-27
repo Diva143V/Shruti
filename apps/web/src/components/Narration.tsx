@@ -330,7 +330,12 @@ export function Narration({
     return () => abort.abort();
   }, [book.id, isUpload, requestedPage, pageAttempt]);
 
-  // Clear stale translation & errors when switching page, section, or editing pasted excerpt.
+  // Keep targetLang in sync when the user changes Narration language in Voice settings.
+  useEffect(() => {
+    setTargetLang(voiceSettings.languageCode);
+  }, [voiceSettings.languageCode]);
+
+  // Clear stale translation & errors when switching page or section (not on every pasted-text keystroke).
   useEffect(() => {
     translateAbortRef.current?.abort();
     setTranslateBusy(false);
@@ -339,7 +344,7 @@ export function Narration({
     setTranslateError("");
     speech.stop();
     speech.clearError();
-  }, [book.id, requestedPage, sectionIndex, customExcerpt]);
+  }, [book.id, requestedPage, sectionIndex]);
 
   useEffect(() => {
     audioEngine.setPrefs(readSoundPrefs());

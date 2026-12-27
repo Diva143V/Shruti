@@ -1,16 +1,7 @@
-import { createHash } from "node:crypto";
 import type pg from "pg";
 import type { Book, BookPagesResponse, SourcePassage } from "@book-tale/shared";
 import { runWithTransaction } from "./db.js";
-
-function hashOwner(owner: string): string {
-  return createHash("sha256").update(owner.trim()).digest("hex");
-}
-
-function stripNullBytesJson(value: unknown): string {
-  // Postgres jsonb strictly rejects \u0000 escape sequences produced by some PDF extractors.
-  return JSON.stringify(value).replaceAll("\\u0000", "");
-}
+import { hashOwner, lockDownPublicTable, stripNullBytesJson } from "./dbUtils.js";
 
 export interface StoredUploadRecord {
   book: Book;
@@ -67,6 +58,8 @@ export async function createPostgresUploadStore(pool: pg.Pool): Promise<UploadSt
         ON DELETE CASCADE
     )
   `);
+  await lockDownPublicTable(pool, "public.book_tale_uploads");
+  await lockDownPublicTable(pool, "public.book_tale_upload_files");
 
   return {
     async list(owner) {

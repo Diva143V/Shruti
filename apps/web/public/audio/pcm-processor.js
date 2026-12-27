@@ -10,6 +10,13 @@ class Pcm16kProcessor extends AudioWorkletProcessor {
     this.outBuffer = new Int16Array(this.frameSamples);
     this.outIndex = 0;
     this.phase = 0;
+    this.port.onmessage = (event) => {
+      if (event.data === "flush" && this.outIndex > 0) {
+        const tail = this.outBuffer.slice(0, this.outIndex);
+        this.port.postMessage(tail.buffer, [tail.buffer]);
+        this.outIndex = 0;
+      }
+    };
   }
 
   process(inputs) {

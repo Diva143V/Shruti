@@ -200,6 +200,7 @@ export function Debate({
   const [voiceOptions, setVoiceOptions] = useState<VoiceOptionsResponse | null>(null);
   const [voiceSettings, setVoiceSettings] = useState<VoiceSettings>(() => readStoredVoiceSettings());
   const [responsePrompt, setResponsePrompt] = useState<string>(() => readStoredResponsePrompt());
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const stopPreviewRef = useRef<(() => void) | null>(null);
   const speech = useSpeechPlayer();
 
@@ -322,6 +323,8 @@ export function Debate({
       onError(code, message) {
         setError(message);
         setPartialCaption("");
+        setVoiceStreamText("");
+        voiceAssembledRef.current = "";
         setDigestSpeaking(false);
         if (code === "EMPTY_TRANSCRIPT") {
           pendingVoiceUserRef.current = null;
@@ -424,7 +427,17 @@ export function Debate({
     };
     window.addEventListener("keydown", onGlobalKey);
     return () => window.removeEventListener("keydown", onGlobalKey);
-  });
+  }, [busy, isVoiceBusy, digestSpeaking]);
+
+  useEffect(() => {
+    if (messages.length === 0 || isSavedCurrent) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [messages.length, isSavedCurrent]);
 
   function updateUseMemory(next: boolean) {
     setUseMemory(next);
@@ -790,7 +803,7 @@ export function Debate({
 
   return (
     <main className="debate-layout">
-      <aside className="bookshelf" aria-label="Bookshelf">
+      <aside className={`bookshelf${sidebarOpen ? " reader-sidebar-open" : ""}`} aria-label="Bookshelf">
         <div className="sidebar-current">
           <div className="sidebar-cover">
             <BookCover book={book} compact />
@@ -969,15 +982,16 @@ export function Debate({
           <div className="debate-topbar-actions">
             <button
               type="button"
-              className="ghost btn-sm mobile-only-btn"
-              onClick={() => setContext(true)}
-              aria-label="View book context"
+              className="ghost btn-sm mobile-only-btn reader-sidebar-toggle"
+              aria-expanded={sidebarOpen}
+              aria-label="Toggle debate controls and book shelf"
+              onClick={() => setSidebarOpen((prev) => !prev)}
             >
               <Info size={16} />
             </button>
             <a
               className="ghost btn-sm"
-              href={`#/read/${book.id}`}
+              href={`#/read/${encodeURIComponent(book.id)}`}
               title="Open this book in the Read & Narrate tab"
             >
               <BookOpen size={15} />
@@ -1557,7 +1571,7 @@ export function Debate({
                 rows={1}
                 maxLength={4000}
                 value={draft}
-                disabled={busy || isComplete}
+                disabled={isAnyBusy || isComplete}
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={handleKeyDown}
               />

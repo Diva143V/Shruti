@@ -70,21 +70,53 @@ if (config.trustProxy) {
 }
 app.use(express.json({ limit: "128kb" }));
 
+const MAX_RATE_BUCKETS = 5_000;
 const rateBuckets = new Map<string, number[]>();
+let lastRateSweep = 0;
+
+function pruneRateBuckets(now: number): void {
+  if (now - lastRateSweep < 60_000 && rateBuckets.size < MAX_RATE_BUCKETS) return;
+  lastRateSweep = now;
+  for (const [k, timestamps] of rateBuckets) {
+    const alive = timestamps.filter((ts) => now - ts < 60_000);
+    if (alive.length === 0) rateBuckets.delete(k);
+    else if (alive.length !== timestamps.length) rateBuckets.set(k, alive);
+  }
+  while (rateBuckets.size >= MAX_RATE_BUCKETS) {
+    const oldest = rateBuckets.keys().next().value;
+    if (oldest === undefined) break;
+    rateBuckets.delete(oldest);
+  }
+}
+
+function consumeRateLimit(key: string, maxPerMinute: number): boolean {
+  const now = Date.now();
+  pruneRateBuckets(now);
+  const recent = (rateBuckets.get(key) ?? []).filter((ts) => now - ts < 60_000);
+  if (recent.length >= maxPerMinute) return false;
+  recent.push(now);
+  rateBuckets.delete(key);
+  rateBuckets.set(key, recent);
+  return true;
+}
+
 function rateLimit(maxPerMinute: number, bucketName: string) {
   return (req: express.Request, res: express.Response, next: express.NextFunction) => {
-    const key = `${bucketName}:${res.locals.owner || req.ip || "anon"}`;
-    const now = Date.now();
-    const recent = (rateBuckets.get(key) ?? []).filter((ts) => now - ts < 60_000);
-    if (recent.length >= maxPerMinute) {
+    const ownerOrIp = authEnabled ? res.locals.owner || req.ip || "anon" : req.ip || res.locals.owner || "anon";
+    if (!consumeRateLimit(`${bucketName}:${ownerOrIp}`, maxPerMinute)) {
       res.status(429).json({ error: "Too many requests. Please wait a moment and try again." });
       return;
     }
-    recent.push(now);
-    rateBuckets.set(key, recent);
     next();
   };
 }
+
+app.use((_req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  next();
+});
 app.use("/api", (req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
   if (!authEnabled) {
@@ -99,6 +131,7 @@ app.use("/api", (req, res, next) => {
   // Public auth/health/catalog-option endpoints do not require an active session.
   const isPublic =
     req.path === "/health" ||
+    req.path === "/health/ready" ||
     req.path === "/catalog" ||
     req.path === "/voice/options" ||
     req.path === "/auth/me" ||
@@ -127,8 +160,28 @@ app.use("/api", (req, res, next) => {
     });
 });
 app.get("/api/health", (_req, res) =>
-  res.json({ status: "ok", mode, memoryMode: config.hindsightMode, voiceReady, dbReady, authEnabled })
+  res.json({
+    status: "ok",
+    mode: config.sarvamMode,
+    memoryMode: config.hindsightMode,
+    voiceReady,
+    dbReady,
+    authEnabled,
+  })
 );
+app.get("/api/health/ready", async (_req, res) => {
+  if (!dbReady) {
+    res.json({ status: "ok", db: "disabled", mode: config.sarvamMode });
+    return;
+  }
+  try {
+    await journalStore.list("__health_check__");
+    res.json({ status: "ok", db: "ok", mode: config.sarvamMode });
+  } catch (error) {
+    logMemoryError("health-ready", error);
+    res.status(503).json({ status: "degraded", db: "error" });
+  }
+});
 app.get("/api/auth/me", async (req, res) => {
   if (!authEnabled || !authService) {
     res.json({ authenticated: false, user: null, authEnabled: false });
@@ -207,12 +260,18 @@ app.post("/api/auth/logout", async (req, res) => {
   const accessToken = parseCookieValue(req.headers.cookie, ACCESS_COOKIE);
   if (authService) {
     try {
-      const user = await authService.resolveFromRequest(req);
+      // Pass res so any transparent refresh updates cookies before clearing,
+      // and always clear the session Sarvam key when a user resolves.
+      const user = await authService.resolveFromRequest(req, res);
       if (user) clearSarvamKey(user.id);
     } catch {
       // Proceed with logout even if lookup fails.
     }
-    await authService.logout(accessToken);
+    if (accessToken) {
+      await authService.logout(accessToken);
+    }
+  } else if (res.locals.owner) {
+    clearSarvamKey(res.locals.owner);
   }
   clearAuthCookies(res, config.isProduction || Boolean(req.secure));
   res.json({ ok: true });
@@ -324,15 +383,11 @@ app.get("/api/voice/options", (_req, res) => res.json(VOICE_OPTIONS));
 
 function rateLimitByIp(maxPerMinute: number, bucketName: string) {
   return (req: express.Request, res: express.Response, next: express.NextFunction) => {
-    const key = `${bucketName}:ip:${req.ip || "anon"}`;
-    const now = Date.now();
-    const recent = (rateBuckets.get(key) ?? []).filter((ts) => now - ts < 60_000);
-    if (recent.length >= maxPerMinute) {
+    const ownerOrIp = res.locals.owner ? `owner:${res.locals.owner}` : `ip:${req.ip || "anon"}`;
+    if (!consumeRateLimit(`${bucketName}:${ownerOrIp}`, maxPerMinute)) {
       res.status(429).json({ error: "Too many requests. Please wait a moment and try again." });
       return;
     }
-    recent.push(now);
-    rateBuckets.set(key, recent);
     next();
   };
 }
@@ -736,8 +791,27 @@ app.get("/api/books/:id/pdf", async (req, res) => {
   const range = req.headers.range;
   if (typeof range === "string" && /^bytes=\d*-\d*$/.test(range)) {
     const [rawStart, rawEnd] = range.slice(6).split("-");
-    const start = rawStart ? Number.parseInt(rawStart, 10) : 0;
-    const end = rawEnd ? Number.parseInt(rawEnd, 10) : pdf.length - 1;
+    if (!rawStart && !rawEnd) {
+      res.setHeader("Content-Range", `bytes */${pdf.length}`);
+      res.status(416).end();
+      return;
+    }
+    let start: number;
+    let end: number;
+    if (!rawStart && rawEnd) {
+      // RFC 9110 suffix-byte-range-spec: last N bytes.
+      const suffix = Number.parseInt(rawEnd, 10);
+      if (!Number.isInteger(suffix) || suffix <= 0 || pdf.length === 0) {
+        res.setHeader("Content-Range", `bytes */${pdf.length}`);
+        res.status(416).end();
+        return;
+      }
+      start = Math.max(0, pdf.length - suffix);
+      end = pdf.length - 1;
+    } else {
+      start = Number.parseInt(rawStart, 10);
+      end = rawEnd ? Number.parseInt(rawEnd, 10) : pdf.length - 1;
+    }
     if (
       !Number.isInteger(start) ||
       !Number.isInteger(end) ||
@@ -907,7 +981,8 @@ app.delete("/api/books/:id", async (req, res) => {
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024, files: 1, fields: 0 } });
 app.post("/api/books/upload", rateLimit(10, "upload"), upload.single("file"), async (req, res) => {
   if (!req.file) { res.status(400).json({ error: "Select a PDF to upload." }); return; }
-  res.status(201).json(await createUpload(res.locals.owner, req.file));
+  const apiKey = resolveSarvamKey(res.locals.owner, config.sarvamApiKey);
+  res.status(201).json(await createUpload(res.locals.owner, req.file, { apiKey, sarvamMode: config.sarvamMode }));
 });
 const requestSchema = z.object({
   bookId: z.string(),
@@ -1198,7 +1273,13 @@ app.use((error: Error, _req: express.Request, res: express.Response, _next: expr
   if (error instanceof multer.MulterError) res.status(400).json({ error: error.code === "LIMIT_FILE_SIZE" ? "This file is too large. Choose a PDF under 20 MB." : "Upload one PDF at a time." });
   else if (error instanceof UploadError) res.status(422).json({ error: error.message });
   else if (error instanceof GroupMemoryError) res.status(error.status).json({ error: error.message });
-  else if (error instanceof SyntaxError || "status" in error) res.status(400).json({ error: "Invalid request body." });
+  else if (error instanceof SyntaxError || "status" in error) {
+    const rawStatus = (error as { status?: unknown }).status;
+    const status = typeof rawStatus === "number" && rawStatus >= 400 && rawStatus < 500 ? rawStatus : 400;
+    res.status(status).json({
+      error: status === 413 ? "Request payload is too large." : "Invalid request body.",
+    });
+  }
   else { logMemoryError("request", error); res.status(500).json({ error: "We couldn't complete that request. Please try again." }); }
 });
 return app;

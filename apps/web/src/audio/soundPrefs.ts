@@ -5,7 +5,7 @@ import type {
   VoiceLanguageCode,
   VoiceSettings,
 } from "@book-tale/shared";
-import { FALLBACK_VOICE_SETTINGS, readStoredVoiceSettings } from "../api";
+import { FALLBACK_VOICE_SETTINGS, getActiveStorageUser, readStoredVoiceSettings } from "../api";
 
 export interface SoundPrefs {
   ambienceEnabled: boolean;
@@ -22,6 +22,11 @@ export const DEFAULT_SOUND_PREFS: SoundPrefs = {
 };
 
 const SOUND_PREFS_KEY = "book-tale.sound-prefs.v2";
+
+function currentSoundPrefsKey(): string {
+  const userId = getActiveStorageUser();
+  return userId ? `${SOUND_PREFS_KEY}.u.${userId}` : SOUND_PREFS_KEY;
+}
 
 export const AMBIENT_LABELS: Record<AmbientBedId, string> = {
   none: "Silence",
@@ -53,7 +58,7 @@ function clamp01(value: unknown, fallback: number): number {
 
 export function readSoundPrefs(): SoundPrefs {
   try {
-    const raw = window.localStorage.getItem(SOUND_PREFS_KEY);
+    const raw = window.localStorage.getItem(currentSoundPrefsKey());
     if (!raw) return { ...DEFAULT_SOUND_PREFS };
     const parsed = JSON.parse(raw) as Partial<SoundPrefs>;
     return {
@@ -75,7 +80,7 @@ export function readSoundPrefs(): SoundPrefs {
 
 export function writeSoundPrefs(prefs: SoundPrefs): void {
   try {
-    window.localStorage.setItem(SOUND_PREFS_KEY, JSON.stringify(prefs));
+    window.localStorage.setItem(currentSoundPrefsKey(), JSON.stringify(prefs));
   } catch {
     // ignore quota errors
   }

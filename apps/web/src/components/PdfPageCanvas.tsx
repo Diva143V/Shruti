@@ -21,8 +21,12 @@ function loadPdfDocument(pdfUrl: string): Promise<PDFDocumentProxy> {
     throw err;
   });
   if (docCache.size >= 4) {
-    const oldest = docCache.keys().next().value;
-    if (oldest !== undefined) docCache.delete(oldest);
+    const oldestKey = docCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      const oldestPromise = docCache.get(oldestKey);
+      docCache.delete(oldestKey);
+      void oldestPromise?.then((doc) => doc.destroy()).catch(() => {});
+    }
   }
   docCache.set(pdfUrl, promise);
   return promise;
@@ -60,6 +64,7 @@ export function PdfPageCanvas({
 
   useEffect(() => {
     let cancelled = false;
+    let activePage: { cleanup: () => void } | null = null;
     setRendering(true);
 
     const pdfUrl = `/api/books/${encodeURIComponent(bookId)}/pdf`;
@@ -70,7 +75,11 @@ export function PdfPageCanvas({
         onNumPages?.(pdfDoc.numPages);
         const safePage = Math.max(1, Math.min(pageNumber, pdfDoc.numPages));
         const pdfPage = await pdfDoc.getPage(safePage);
-        if (cancelled) return;
+        if (cancelled) {
+          pdfPage.cleanup();
+          return;
+        }
+        activePage = pdfPage;
 
         const canvas = canvasRef.current;
         if (!canvas) return;
@@ -122,6 +131,8 @@ export function PdfPageCanvas({
         }
         renderTaskRef.current = null;
       }
+      activePage?.cleanup();
+      activePage = null;
     };
   }, [bookId, pageNumber, containerWidth, onNumPages, onError]);
 

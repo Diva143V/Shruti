@@ -1,7 +1,36 @@
 import type { SarvamKeyStatus } from "@book-tale/shared";
 
 const MAX_SESSION_KEYS = 500;
-const sessionSarvamKeys = new Map<string, string>();
+const SESSION_KEY_TTL_MS = 24 * 60 * 60_000;
+
+interface StoredSessionKey {
+  key: string;
+  expiresAt: number;
+}
+
+const sessionSarvamKeys = new Map<string, StoredSessionKey>();
+
+function pruneExpiredKeys(now = Date.now()): void {
+  for (const [owner, entry] of sessionSarvamKeys) {
+    if (entry.expiresAt <= now) {
+      sessionSarvamKeys.delete(owner);
+    }
+  }
+}
+
+function readActiveEntry(owner: string, now = Date.now()): StoredSessionKey | null {
+  const entry = sessionSarvamKeys.get(owner);
+  if (!entry) return null;
+  if (entry.expiresAt <= now) {
+    sessionSarvamKeys.delete(owner);
+    return null;
+  }
+  // Refresh LRU order and extend sliding TTL for active users.
+  sessionSarvamKeys.delete(owner);
+  const refreshed: StoredSessionKey = { key: entry.key, expiresAt: now + SESSION_KEY_TTL_MS };
+  sessionSarvamKeys.set(owner, refreshed);
+  return refreshed;
+}
 
 function maskKey(key: string): string {
   const trimmed = key.trim();
@@ -10,10 +39,18 @@ function maskKey(key: string): string {
 }
 
 export function hasSessionSarvamKey(owner: string): boolean {
-  return sessionSarvamKeys.has(owner);
+  const entry = sessionSarvamKeys.get(owner);
+  if (!entry) return false;
+  if (entry.expiresAt <= Date.now()) {
+    sessionSarvamKeys.delete(owner);
+    return false;
+  }
+  return true;
 }
 
 export function setSarvamKey(owner: string, rawKey: string): SarvamKeyStatus {
+  const now = Date.now();
+  pruneExpiredKeys(now);
   const key = rawKey.trim();
   if (sessionSarvamKeys.has(owner)) {
     sessionSarvamKeys.delete(owner);
@@ -21,7 +58,7 @@ export function setSarvamKey(owner: string, rawKey: string): SarvamKeyStatus {
     const oldest = sessionSarvamKeys.keys().next().value;
     if (oldest !== undefined) sessionSarvamKeys.delete(oldest);
   }
-  sessionSarvamKeys.set(owner, key);
+  sessionSarvamKeys.set(owner, { key, expiresAt: now + SESSION_KEY_TTL_MS });
   return { configured: true, source: "session", masked: maskKey(key) };
 }
 
@@ -31,22 +68,15 @@ export function clearSarvamKey(owner: string, envKey?: string): SarvamKeyStatus 
 }
 
 export function resolveSarvamKey(owner: string, envKey?: string): string {
-  const sessionKey = sessionSarvamKeys.get(owner);
-  if (sessionKey) {
-    // Refresh LRU position so active users aren't evicted by idle entries.
-    sessionSarvamKeys.delete(owner);
-    sessionSarvamKeys.set(owner, sessionKey);
-    return sessionKey;
-  }
+  const entry = readActiveEntry(owner);
+  if (entry) return entry.key;
   return envKey?.trim() || "";
 }
 
 export function getSarvamKeyStatus(owner: string, envKey?: string): SarvamKeyStatus {
-  const sessionKey = sessionSarvamKeys.get(owner);
-  if (sessionKey) {
-    sessionSarvamKeys.delete(owner);
-    sessionSarvamKeys.set(owner, sessionKey);
-    return { configured: true, source: "session", masked: maskKey(sessionKey) };
+  const entry = readActiveEntry(owner);
+  if (entry) {
+    return { configured: true, source: "session", masked: maskKey(entry.key) };
   }
   const fallback = envKey?.trim();
   if (fallback) {

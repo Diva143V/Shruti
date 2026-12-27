@@ -401,7 +401,7 @@ function createSarvamProviders(): VoiceProviders {
         if (closed) return;
         opened = true;
         ws.send(JSON.stringify({ event: "speech_start" }));
-        while (pendingAudio.length > 0) {
+        while (pendingAudio.length > 0 && ws.readyState === WebSocket.OPEN) {
           const chunk = pendingAudio.shift();
           if (chunk) ws.send(chunk);
         }
@@ -697,7 +697,13 @@ function createSarvamProviders(): VoiceProviders {
       });
 
       ws.addEventListener("close", () => {
-        if (!settled) settle();
+        if (!settled) {
+          if (finished && sentAnyText && !options.signal.aborted) {
+            settle(new Error("Bulbul TTS WebSocket closed before synthesis completed."));
+          } else {
+            settle();
+          }
+        }
       });
 
       return {
@@ -843,7 +849,13 @@ function createSarvamProviders(): VoiceProviders {
         });
 
         ws.addEventListener("close", () => {
-          if (!settled) finish();
+          if (!settled) {
+            if (!options.signal.aborted) {
+              finish(new Error("Bulbul TTS WebSocket closed before synthesis completed."));
+            } else {
+              finish();
+            }
+          }
         });
       });
     },
@@ -1205,6 +1217,7 @@ export function attachVoiceGateway(
 
           const systemPrompt = buildSystemPrompt(book, sources, {
             interruptedSegment: ctx.interruptedSegment,
+            isFirstTurn: nextMessages.length === 1,
             readerMemories,
             groupMemories,
             verseRefs,
@@ -1419,12 +1432,32 @@ export function attachVoiceGateway(
         const resolvedVoice = event.voice
           ? resolveVoiceSettings(event.voice)
           : { ...DEFAULT_VOICE_SETTINGS };
+        const activeApiKey = resolveSarvamKey(owner, config.sarvamApiKey);
+        if (config.sarvamMode === "live" && !activeApiKey) {
+          sendEvent({
+            type: "error",
+            code: "TTS_CONFIG_ERROR",
+            message: "Add a Sarvam API key in Voice settings or .env to use live voice.",
+            turnId: event.turnId,
+          });
+          sendEvent({ type: "session.state", state: "ready" });
+          return;
+        }
+        const rawMessages = event.messages ?? [];
+        const sanitizedMessages: Message[] = [];
+        for (const msg of rawMessages) {
+          const expectedRole = sanitizedMessages.length % 2 === 0 ? "user" : "assistant";
+          if (msg.role === expectedRole) sanitizedMessages.push(msg);
+        }
+        if (sanitizedMessages.at(-1)?.role === "user") {
+          sanitizedMessages.pop();
+        }
         const ctx: TurnContext = {
           turnId: event.turnId,
           mode: event.mode ?? "debate",
           groupCode: event.groupCode,
           useMemory: event.useMemory,
-          messages: event.messages ?? [],
+          messages: sanitizedMessages,
           interruptedSegment: event.interruptedSegment,
           voice: resolvedVoice,
           customPrompt: event.customPrompt,
@@ -1437,7 +1470,7 @@ export function attachVoiceGateway(
           {
             languageCode: event.voice?.languageCode ?? event.language ?? resolvedVoice.languageCode,
             keyterms: defaultKeyterms(book),
-            apiKey: resolveSarvamKey(owner, config.sarvamApiKey),
+            apiKey: activeApiKey,
           },
           {
             onPartial(text) {

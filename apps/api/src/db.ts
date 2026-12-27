@@ -33,7 +33,10 @@ export function createPostgresPool(connectionString: string): pg.Pool {
     statement_timeout: 8000,
     idleTimeoutMillis: 30_000,
   });
-  pool.on("error", () => console.warn("Database connection error (DatabaseError)."));
+  pool.on("error", (err) => {
+    const code = (err as { code?: string })?.code ?? "DatabaseError";
+    console.warn(`Database connection error (${code}).`);
+  });
   return pool;
 }
 
@@ -41,16 +44,33 @@ export async function runWithTransaction<T>(
   pool: pg.Pool,
   callback: (client: pg.PoolClient) => Promise<T>
 ): Promise<T> {
+  // Support single-connection test shims (e.g., PGlite wrappers exposing only query()).
+  if (typeof (pool as { connect?: unknown }).connect !== "function") {
+    await pool.query("BEGIN");
+    try {
+      const result = await callback(pool as unknown as pg.PoolClient);
+      await pool.query("COMMIT");
+      return result;
+    } catch (error) {
+      await pool.query("ROLLBACK").catch(() => {});
+      throw error;
+    }
+  }
   const client = await pool.connect();
+  let broken: Error | undefined;
   try {
     await client.query("BEGIN");
     const result = await callback(client);
     await client.query("COMMIT");
     return result;
   } catch (error) {
-    await client.query("ROLLBACK");
+    try {
+      await client.query("ROLLBACK");
+    } catch (rollbackErr) {
+      broken = rollbackErr instanceof Error ? rollbackErr : new Error(String(rollbackErr));
+    }
     throw error;
   } finally {
-    client.release();
+    client.release(broken);
   }
 }

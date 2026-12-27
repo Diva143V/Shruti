@@ -662,10 +662,15 @@ class ImmersiveAudioEngine {
   private loadRecording(ctx: AudioContext, url: string): Promise<AudioBuffer> {
     const cached = this.audioBufferCache.get(url);
     if (cached) return cached;
-    const pending = fetch(url, { signal: AbortSignal.timeout(8_000) }).then(async response => {
-      if (!response.ok) throw new Error(`Audio asset unavailable: ${url}`);
-      return ctx.decodeAudioData(await response.arrayBuffer());
-    });
+    const pending = fetch(url, { signal: AbortSignal.timeout(8_000) })
+      .then(async response => {
+        if (!response.ok) throw new Error(`Audio asset unavailable: ${url}`);
+        return ctx.decodeAudioData(await response.arrayBuffer());
+      })
+      .catch(err => {
+        this.audioBufferCache.delete(url);
+        throw err;
+      });
     this.audioBufferCache.set(url, pending);
     return pending;
   }

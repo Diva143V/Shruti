@@ -290,7 +290,11 @@ export async function deleteUpload(owner: string, id: string): Promise<boolean> 
   return true;
 }
 
-export async function createUpload(owner: string, file: Express.Multer.File): Promise<Book> {
+export async function createUpload(
+  owner: string,
+  file: Express.Multer.File,
+  options: { apiKey?: string; sarvamMode?: "demo" | "live" } = {}
+): Promise<Book> {
   if (
     !file.originalname.toLowerCase().endsWith(".pdf") ||
     file.buffer.subarray(0, 1024).indexOf("%PDF-") < 0
@@ -327,18 +331,20 @@ export async function createUpload(owner: string, file: Express.Multer.File): Pr
       : "Your uploaded book";
 
     cover = await extractCoverImage(parser);
+    const activeMode = options.sarvamMode ?? mode;
     const [template, structure] = await Promise.all([
       generateUploadTemplate({
         title,
         author,
         pages,
         catalogBooks,
-        mode,
+        mode: activeMode,
         callModel: (prompt) =>
           callChatModel(prompt, [{ role: "user", content: "Generate the JSON debate card now." }], {
             maxTokens: 400,
             temperature: 0.3,
             timeoutMs: 20000,
+            apiKey: options.apiKey,
           }),
       }),
       analyzePdfStructure(pages, {
@@ -346,12 +352,13 @@ export async function createUpload(owner: string, file: Express.Multer.File): Pr
         author,
         totalPages: extracted.totalPages,
         outline: extracted.outline,
-        mode,
+        mode: activeMode,
         callModel: (systemPrompt, userContent) =>
           callChatModel(systemPrompt, [{ role: "user", content: userContent }], {
             maxTokens: 200,
             temperature: 0.1,
             timeoutMs: 12000,
+            apiKey: options.apiKey,
           }),
       }),
     ]);

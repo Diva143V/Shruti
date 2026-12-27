@@ -469,8 +469,10 @@ async function flattenOutline(
   items: { title?: string; dest?: unknown; items?: unknown[] }[] | null,
   out: PdfOutlineEntry[],
   maxEntries = 40,
+  depth = 0,
+  maxDepth = 16,
 ): Promise<void> {
-  if (!items || out.length >= maxEntries) return;
+  if (!items || out.length >= maxEntries || depth > maxDepth) return;
   for (const item of items) {
     if (out.length >= maxEntries) return;
     const title = typeof item.title === "string" ? item.title.trim() : "";
@@ -479,7 +481,14 @@ async function flattenOutline(
       if (page !== null) out.push({ title, page });
     }
     if (Array.isArray(item.items) && item.items.length > 0) {
-      await flattenOutline(doc, item.items as { title?: string; dest?: unknown; items?: unknown[] }[], out, maxEntries);
+      await flattenOutline(
+        doc,
+        item.items as { title?: string; dest?: unknown; items?: unknown[] }[],
+        out,
+        maxEntries,
+        depth + 1,
+        maxDepth,
+      );
     }
   }
 }
