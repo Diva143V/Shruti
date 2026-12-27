@@ -6,6 +6,7 @@ import { z } from "zod";
 import {
   RESPONSE_PROMPT_MAX_LENGTH,
   type Book,
+  type BookReferenceLink,
   type CitationCheck,
   type Message,
   type SourcePassage,
@@ -1131,6 +1132,7 @@ export function attachVoiceGateway(
       try {
         let assembledText = "";
         let grounding: CitationCheck | undefined;
+        let verseRefs: BookReferenceLink[] = [];
 
         const activeApiKey = resolveSarvamKey(owner, config.sarvamApiKey);
         if (config.sarvamMode === "live" && !activeApiKey) {
@@ -1242,7 +1244,7 @@ export function attachVoiceGateway(
           const sources = book.source === "upload" ? selectPassages(uploadPages, userQuery) : [];
 
           const recallEnabled = config.hindsightMode !== "off" && ctx.useMemory !== false;
-          const [readerMemories, groupMemories, verseRefs] = await Promise.all([
+          const [readerMemories, groupMemories, fetchedVerseRefs] = await Promise.all([
             recallEnabled
               ? recallReaderMemory(owner, book.id, userText, workflow.adapter, abort.signal)
               : Promise.resolve([] as Awaited<ReturnType<typeof recallReaderMemory>>),
@@ -1254,6 +1256,7 @@ export function attachVoiceGateway(
               : Promise.resolve([]),
           ]);
           if (!isCurrent()) return;
+          verseRefs = fetchedVerseRefs;
 
           const systemPrompt = buildSystemPrompt(book, sources, {
             interruptedSegment: ctx.interruptedSegment,
@@ -1391,6 +1394,7 @@ export function attachVoiceGateway(
           replyId,
           interrupted: false,
           ...(grounding ? { grounding } : {}),
+          ...(verseRefs.length > 0 ? { verseRefs } : {}),
         });
         sendEvent({ type: "session.state", state: "ready" });
       } catch (error) {
@@ -1475,7 +1479,7 @@ export function attachVoiceGateway(
       }
 
       if (event.type === "turn.start") {
-        if (!recordTurnId(event.turnId)) return;
+        if (seenTurnIds.has(event.turnId)) return;
         if (!checkRateLimit()) return;
         if (activeReplyId) stopActiveReply(true);
         clearTurn();
@@ -1485,6 +1489,7 @@ export function attachVoiceGateway(
           : { ...DEFAULT_VOICE_SETTINGS };
         const activeApiKey = ensureLiveApiKey(event.turnId);
         if (activeApiKey === null) return;
+        if (!recordTurnId(event.turnId)) return;
         const ctx: TurnContext = {
           turnId: event.turnId,
           mode: event.mode ?? "debate",
@@ -1560,11 +1565,12 @@ export function attachVoiceGateway(
       }
 
       if (event.type === "turn.text") {
-        if (!recordTurnId(event.turnId)) return;
+        if (seenTurnIds.has(event.turnId)) return;
         if (!checkRateLimit()) return;
         if (activeReplyId) stopActiveReply(true);
         clearTurn();
         if (ensureLiveApiKey(event.turnId) === null) return;
+        if (!recordTurnId(event.turnId)) return;
         const ctx: TurnContext = {
           turnId: event.turnId,
           mode: event.mode ?? "debate",

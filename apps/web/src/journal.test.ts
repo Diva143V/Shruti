@@ -63,6 +63,30 @@ test("mergeRemoteAndLocalJournal preserves dirty local edits and never resurrect
   assert.deepEqual(merged.pendingDeletes, ["deleted-locally"]);
 });
 
+test("mergeRemoteAndLocalJournal does not upsert entries dropped by the local cap", () => {
+  const remote = Array.from({ length: 50 }, (_, index) =>
+    makeEntry({
+      id: `remote-${index}`,
+      savedAt: `2026-12-27T12:${String(index).padStart(2, "0")}:00.000Z`,
+      updatedAt: `2026-12-27T12:${String(index).padStart(2, "0")}:00.000Z`,
+    })
+  );
+  const droppedLocal = makeEntry({
+    id: "too-old-local",
+    savedAt: "2026-12-26T00:00:00.000Z",
+    updatedAt: "2026-12-26T00:00:00.000Z",
+  });
+
+  const merged = mergeRemoteAndLocalJournal(remote, [droppedLocal], {
+    dirtyIds: [],
+    deletedIds: [],
+  });
+
+  assert.equal(merged.entries.length, 50);
+  assert.equal(merged.entries.some((entry) => entry.id === "too-old-local"), false);
+  assert.deepEqual(merged.pendingUpserts.map((entry) => entry.id), []);
+});
+
 test("formatEntryMarkdown includes compact citation provenance when present", () => {
   const entry = makeEntry({
     citations: [
@@ -77,4 +101,13 @@ test("formatEntryMarkdown includes compact citation provenance when present", ()
   const md = formatEntryMarkdown(entry);
   assert.match(md, /Verified pages: 12, 14/);
   assert.match(md, /References: BG 2\.47/);
+  assert.match(md, /Status: grounded/);
+});
+
+test("formatEntryMarkdown includes citation status even without pages or loci", () => {
+  const entry = makeEntry({
+    citations: [{ messageIndex: 1, status: "insufficient_evidence" }],
+  });
+  const md = formatEntryMarkdown(entry);
+  assert.match(md, /Status: insufficient_evidence/);
 });

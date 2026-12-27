@@ -36,6 +36,6 @@ services:
         sync: false
       - key: SUPABASE_SECRET_KEY
         sync: false
-      # Secret used to HMAC-hash book-club group invite codes before storing/querying.
+      # Optional HMAC secret for group invite hashes. Leave unset to keep existing SHA-256 hashes.
       - key: GROUP_HASH_SECRET
-        generateValue: true
+        sync: false

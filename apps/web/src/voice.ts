@@ -1,4 +1,5 @@
 import type {
+  BookReferenceLink,
   CitationCheck,
   Message,
   SpokenSegment,
@@ -24,7 +25,12 @@ export interface VoiceClientCallbacks {
   onPartial(turnId: string, text: string): void;
   onFinal(turnId: string, text: string): void;
   onSegment(replyId: string, segment: SpokenSegment): void;
-  onComplete(replyId: string, interrupted: boolean, grounding?: CitationCheck): void;
+  onComplete(
+    replyId: string,
+    interrupted: boolean,
+    grounding?: CitationCheck,
+    verseRefs?: BookReferenceLink[]
+  ): void;
   onError(code: string, message: string): void;
 }
 
@@ -88,6 +94,7 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
   let pendingPcmByte: number | null = null;
   const activeSources = new Set<AudioBufferSourceNode>();
   let activeReplyId: string | null = null;
+  let ackReplyId: string | null = null;
   let currentSegment: SpokenSegment | null = null;
   let endedSegmentIds = new Set<string>();
   let pendingChunksBySegment = new Map<string, number>();
@@ -96,7 +103,7 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
   let stoppedReplyId: string | null = null;
 
   const maybeAckSegment = (replyId: string, segmentId: string) => {
-    if (!ws || replyId !== activeReplyId) return;
+    if (!ws || replyId !== ackReplyId) return;
     if (ackedSegmentIds.has(segmentId) || !endedSegmentIds.has(segmentId)) return;
     const remaining = pendingChunksBySegment.get(segmentId) ?? 0;
     if (remaining > 0) return;
@@ -272,6 +279,7 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
             if (parsed.replyId === stoppedReplyId) return;
             if (activeReplyId !== parsed.replyId) {
               activeReplyId = parsed.replyId;
+              ackReplyId = parsed.replyId;
               stoppedReplyId = null;
               lastHeardSegment = null;
               pendingPcmByte = null;
@@ -283,7 +291,7 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
             callbacks.onSegment(parsed.replyId, parsed.segment);
             break;
           case "reply.segment_end":
-            if (parsed.replyId === activeReplyId) {
+            if (parsed.replyId === ackReplyId) {
               endedSegmentIds.add(parsed.segmentId);
               // Audio can finish before segment_end arrives; ack immediately if drained.
               maybeAckSegment(parsed.replyId, parsed.segmentId);
@@ -294,15 +302,13 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
               activeReplyId = null;
               currentSegment = null;
               pendingPcmByte = null;
-              pendingChunksBySegment.clear();
-              ackedSegmentIds.clear();
-              endedSegmentIds.clear();
             }
-            callbacks.onComplete(parsed.replyId, parsed.interrupted, parsed.grounding);
+            callbacks.onComplete(parsed.replyId, parsed.interrupted, parsed.grounding, parsed.verseRefs);
             break;
           case "error":
             if (parsed.replyId && parsed.replyId === activeReplyId) {
               activeReplyId = null;
+              ackReplyId = null;
               currentSegment = null;
               pendingPcmByte = null;
               pendingChunksBySegment.clear();
@@ -358,6 +364,7 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
       stoppedReplyId = replyToStop;
     }
     activeReplyId = null;
+    ackReplyId = null;
     currentSegment = null;
     clearAudioQueue();
     if (ws && replyToStop) {

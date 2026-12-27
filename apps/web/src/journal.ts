@@ -166,12 +166,24 @@ export function mergeRemoteAndLocalJournal(
   const entries = [...merged.values()]
     .sort((a, b) => b.savedAt.localeCompare(a.savedAt))
     .slice(0, MAX_ENTRIES);
+  const keptIds = new Set(entries.map((entry) => entry.id));
 
   return {
     entries,
-    pendingUpserts,
+    pendingUpserts: pendingUpserts.filter((entry) => keptIds.has(entry.id)),
     pendingDeletes: [...deletedSet],
   };
+}
+
+export function hasPendingJournalSync(): boolean {
+  const state = readJournalSyncState();
+  return state.dirtyIds.length > 0 || state.deletedIds.length > 0;
+}
+
+export function clearJournalDirtyIfCurrent(id: string, updatedAt: string | undefined): void {
+  const current = readRaw().find((entry) => entry.id === id);
+  if (current && updatedAt && current.updatedAt && current.updatedAt !== updatedAt) return;
+  clearJournalDirty(id);
 }
 
 export function listJournal(): JournalEntry[] {
@@ -244,6 +256,7 @@ export function formatEntryMarkdown(entry: JournalEntry): string {
     const cite = citationsByIndex.get(i);
     if (cite) {
       const details: string[] = [];
+      if (cite.status) details.push(`Status: ${cite.status}`);
       if (cite.verifiedPages?.length) details.push(`Verified pages: ${cite.verifiedPages.join(", ")}`);
       if (cite.verseLoci?.length) details.push(`References: ${cite.verseLoci.join(", ")}`);
       if (details.length > 0) lines.push(`_${details.join(" · ")}_`);

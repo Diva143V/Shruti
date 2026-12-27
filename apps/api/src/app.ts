@@ -127,7 +127,7 @@ app.use((req, res, next) => {
       "img-src 'self' data: blob:",
       "media-src 'self' data: blob:",
       "worker-src 'self' blob:",
-      "connect-src 'self' wss: ws: https://api.sarvam.ai",
+      "connect-src 'self' https://api.sarvam.ai",
       "frame-ancestors 'self'",
       "base-uri 'self'",
       "object-src 'none'",

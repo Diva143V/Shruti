@@ -12,7 +12,7 @@ The agent takes the author's position as presented in the selected book. The int
 | --- | --- |
 | Books | Three curated nonfiction titles, each with a reviewed thesis, 3–5 debatable claims and supporting references. The reader selects a book and a claim instead of writing a prompt from scratch. |
 | Interaction | Browser-based push-to-talk with live captions, a text input fallback, a stop control, and up to a 12-turn debate (`MAX_MESSAGES = 24`; originally targeted 4–6 turns for MVP). Pressing to speak can interrupt the agent. |
-| Languages | English default (`en-IN`) with 11 supported Indic languages across voice and translation (`hi-IN`, `bn-IN`, `gu-IN`, `kn-IN`, `ml-IN`, `mr-IN`, `od-IN`, `pa-IN`, `ta-IN`, `te-IN`). |
+| Languages | English default (`en-IN`) with 10 supported Indic languages across voice and translation (`hi-IN`, `bn-IN`, `gu-IN`, `kn-IN`, `ml-IN`, `mr-IN`, `od-IN`, `pa-IN`, `ta-IN`, `te-IN`). |
 | Output | A spoken reply of roughly 2–4 sentences per turn, with a transcript and supporting references. End with a short text recap of the reader's position, the strongest counterargument, and an open question. |
 | Storage | Versioned book cards in the repository. Keep active sessions in server memory for the initial demo. Recaps can be read or copied within the session. |
 

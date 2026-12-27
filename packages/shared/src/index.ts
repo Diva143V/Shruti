@@ -380,6 +380,7 @@ export type VoiceServerEvent =
       interrupted: boolean;
       incomplete?: boolean;
       grounding?: CitationCheck;
+      verseRefs?: BookReferenceLink[];
     }
   | { type: "error"; code: string; message: string; turnId?: string; replyId?: string };
 

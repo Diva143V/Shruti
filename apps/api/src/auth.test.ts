@@ -702,7 +702,11 @@ test("rateLimitByIp keys cookieless requests by IP when auth is disabled, health
   const readyRes = await fetch(`${baseUrl}/api/health/ready`);
   assert.equal(readyRes.status, 200);
   assert.equal(pings, 1);
-  assert.match(readyRes.headers.get("content-security-policy") ?? "", /default-src 'self'/);
+  const csp = readyRes.headers.get("content-security-policy") ?? "";
+  assert.match(csp, /default-src 'self'/);
+  assert.match(csp, /connect-src 'self' https:\/\/api\.sarvam\.ai/);
+  assert.doesNotMatch(csp, /(?:^|[\s;])wss:(?:[\s;]|$)/);
+  assert.doesNotMatch(csp, /(?:^|[\s;])ws:(?:[\s;]|$)/);
 
   // Cookieless calls to /api/settings/sarvam-key (rateLimitByIp 15/min) must hit 429 instead of bypassing per random cookie.
   let saw429 = false;

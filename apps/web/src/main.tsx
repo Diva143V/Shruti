@@ -40,7 +40,9 @@ import { BookCover } from "./components/BookCover";
 import {
   clearJournalDeleted,
   clearJournalDirty,
+  clearJournalDirtyIfCurrent,
   deleteJournalEntry,
+  hasPendingJournalSync,
   listJournal,
   markJournalDeleted,
   markJournalDirty,
@@ -76,55 +78,64 @@ function App() {
   const [showKeyReminder, setShowKeyReminder] = useState(false);
   const dbReadyRef = useRef(false);
   dbReadyRef.current = Boolean(health?.dbReady);
+  const loadSeqRef = useRef(0);
 
-  const flushPendingJournalSync = useCallback(async () => {
+  const syncJournalFromRemote = useCallback(async (seq?: number) => {
     if (!dbReadyRef.current) return;
-    const syncState = readJournalSyncState();
-    if (syncState.dirtyIds.length === 0 && syncState.deletedIds.length === 0) {
-      setJournalSyncError("");
-      return;
-    }
-    const localById = new Map(listJournal().map((entry) => [entry.id, entry]));
-    let failed = false;
+    try {
+      const remote = await getJournalRemote();
+      if (seq !== undefined && loadSeqRef.current !== seq) return;
+      if (!remote.persistent) return;
 
-    for (const id of syncState.deletedIds) {
-      try {
-        await deleteJournalRemote(id);
-        clearJournalDeleted(id);
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 404) {
+      const local = listJournal();
+      const syncState = readJournalSyncState();
+      const { entries: mergedEntries, pendingUpserts, pendingDeletes } =
+        mergeRemoteAndLocalJournal(remote.entries, local, syncState);
+      const sorted = replaceJournalCache(mergedEntries);
+      setJournalEntries(sorted);
+
+      let failed = false;
+      for (const id of pendingDeletes) {
+        try {
+          await deleteJournalRemote(id);
           clearJournalDeleted(id);
-        } else {
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 404) {
+            clearJournalDeleted(id);
+          } else {
+            failed = true;
+          }
+        }
+      }
+      for (const entry of pendingUpserts) {
+        try {
+          await saveJournalRemote(entry);
+          clearJournalDirtyIfCurrent(entry.id, entry.updatedAt);
+        } catch {
+          markJournalDirty(entry.id);
           failed = true;
         }
       }
-    }
-
-    for (const id of syncState.dirtyIds) {
-      const entry = localById.get(id);
-      if (!entry) {
-        clearJournalDirty(id);
-        continue;
+      if (seq === undefined || loadSeqRef.current === seq) {
+        setJournalSyncError(
+          failed || hasPendingJournalSync()
+            ? "Some journal changes are saved on this device only and couldn't sync to the cloud yet."
+            : ""
+        );
       }
-      try {
-        await saveJournalRemote(entry);
-        clearJournalDirty(id);
-      } catch {
-        failed = true;
+    } catch {
+      if (seq === undefined || loadSeqRef.current === seq) {
+        setJournalSyncError(
+          "Could not reach cloud journal sync. Showing entries saved on this device."
+        );
       }
     }
-
-    setJournalSyncError(
-      failed
-        ? "Some journal changes are saved on this device only and couldn't sync to the cloud yet."
-        : ""
-    );
   }, []);
 
   useEffect(() => {
     const onOnline = () => {
       setIsOffline(false);
-      void flushPendingJournalSync();
+      void syncJournalFromRemote();
     };
     const onOffline = () => setIsOffline(true);
     window.addEventListener("online", onOnline);
@@ -133,7 +144,7 @@ function App() {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
-  }, [flushPendingJournalSync]);
+  }, [syncJournalFromRemote]);
   const [reminderDismissed, setReminderDismissed] = useState(() => {
     try {
       return window.sessionStorage.getItem("shruti.sarvam-key-reminder-dismissed") === "1";
@@ -141,7 +152,6 @@ function App() {
       return false;
     }
   });
-  const loadSeqRef = useRef(0);
   const pendingRouteRef = useRef<string | null>(null);
 
   const maybeShowKeyReminder = useCallback(() => {
@@ -213,6 +223,7 @@ function App() {
         const nextHealth = knownHealth ?? (await request<HealthResponse>("/api/health"));
         if (loadSeqRef.current !== seq) return;
         setHealth(nextHealth);
+        dbReadyRef.current = Boolean(nextHealth.dbReady);
         if (nextHealth.mode === "live") {
           void getSarvamKeyStatus()
             .then((status) => {
@@ -224,55 +235,7 @@ function App() {
             .catch(() => {});
         }
         if (nextHealth.dbReady) {
-          try {
-            const remote = await getJournalRemote();
-            if (loadSeqRef.current !== seq) return;
-            if (remote.persistent) {
-              const local = listJournal();
-              const syncState = readJournalSyncState();
-              const { entries: mergedEntries, pendingUpserts, pendingDeletes } =
-                mergeRemoteAndLocalJournal(remote.entries, local, syncState);
-              const sorted = replaceJournalCache(mergedEntries);
-              setJournalEntries(sorted);
-
-              let failed = false;
-              for (const id of pendingDeletes) {
-                try {
-                  await deleteJournalRemote(id);
-                  clearJournalDeleted(id);
-                } catch (err) {
-                  if (err instanceof ApiError && err.status === 404) {
-                    clearJournalDeleted(id);
-                  } else {
-                    failed = true;
-                  }
-                }
-              }
-              for (const entry of pendingUpserts) {
-                try {
-                  await saveJournalRemote(entry);
-                  clearJournalDirty(entry.id);
-                } catch {
-                  markJournalDirty(entry.id);
-                  failed = true;
-                }
-              }
-              if (loadSeqRef.current === seq) {
-                setJournalSyncError(
-                  failed
-                    ? "Some journal changes are saved on this device only and couldn't sync to the cloud yet."
-                    : ""
-                );
-              }
-            }
-          } catch {
-            // Keep local journal entries visible if remote sync fails temporarily.
-            if (loadSeqRef.current === seq) {
-              setJournalSyncError(
-                "Could not reach cloud journal sync. Showing entries saved on this device."
-              );
-            }
-          }
+          await syncJournalFromRemote(seq);
         }
       } catch (err) {
         if (loadSeqRef.current !== seq) return;
@@ -286,7 +249,7 @@ function App() {
         if (loadSeqRef.current === seq) setLoading(false);
       }
     },
-    [clearClientSessionState]
+    [clearClientSessionState, syncJournalFromRemote]
   );
 
   useEffect(() => {
@@ -433,8 +396,8 @@ function App() {
       markJournalDirty(entry.id);
       void saveJournalRemote(entry)
         .then(() => {
-          clearJournalDirty(entry.id);
-          setJournalSyncError("");
+          clearJournalDirtyIfCurrent(entry.id, entry.updatedAt);
+          if (!hasPendingJournalSync()) setJournalSyncError("");
         })
         .catch(() => {
           setJournalSyncError(
@@ -585,16 +548,17 @@ function App() {
             books={books}
             health={health}
             syncError={journalSyncError}
-            onRetrySync={() => void flushPendingJournalSync()}
+            onRetrySync={() => void syncJournalFromRemote()}
             onUpdateNote={(id, note) => {
               const updated = updateJournalNote(id, note);
               setJournalEntries(updated);
               if (health?.dbReady) {
                 markJournalDirty(id);
+                const saved = updated.find((entry) => entry.id === id);
                 void updateJournalNoteRemote(id, note)
                   .then(() => {
-                    clearJournalDirty(id);
-                    setJournalSyncError("");
+                    clearJournalDirtyIfCurrent(id, saved?.updatedAt);
+                    if (!hasPendingJournalSync()) setJournalSyncError("");
                   })
                   .catch(() => {
                     setJournalSyncError(
@@ -611,7 +575,7 @@ function App() {
                 void deleteJournalRemote(id)
                   .then(() => {
                     clearJournalDeleted(id);
-                    setJournalSyncError("");
+                    if (!hasPendingJournalSync()) setJournalSyncError("");
                   })
                   .catch((err) => {
                     if (err instanceof ApiError && err.status === 404) {

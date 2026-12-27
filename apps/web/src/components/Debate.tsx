@@ -310,7 +310,7 @@ export function Debate({
           : segment.text;
         setVoiceStreamText(voiceAssembledRef.current);
       },
-      onComplete(replyId, interrupted, grounding) {
+      onComplete(replyId, interrupted, grounding, verseRefs) {
         setDigestSpeaking(false);
         if (digestReplyIdsRef.current.delete(replyId)) {
           awaitingDigestReplyRef.current = false;
@@ -318,6 +318,8 @@ export function Debate({
           return;
         }
         if (awaitingDigestReplyRef.current) {
+          // Starting a digest stops the previous reply, which still emits complete.
+          if (interrupted) return;
           awaitingDigestReplyRef.current = false;
           pendingVoiceModeRef.current = "debate";
           return;
@@ -331,7 +333,12 @@ export function Debate({
           setMessages((prev) => [
             ...prev,
             { role: "user", content: userText },
-            { role: "assistant", content: replyText, grounding },
+            {
+              role: "assistant",
+              content: replyText,
+              grounding,
+              ...(verseRefs?.length ? { verseRefs } : {}),
+            },
           ]);
           if (!interrupted) setInterruptedSegment(undefined);
         }

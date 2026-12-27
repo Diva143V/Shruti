@@ -728,8 +728,13 @@ export function Journal({
                         <div key={index} className={`journal-msg ${message.role}`}>
                           <strong>{message.role === "user" ? "You" : "AI debate partner"}</strong>
                           <p>{message.content}</p>
-                          {citation && (citation.verifiedPages?.length || citation.verseLoci?.length) ? (
+                          {citation && (citation.status || citation.verifiedPages?.length || citation.verseLoci?.length) ? (
                             <div className="meta-pills" style={{ marginTop: "6px" }}>
+                              {citation.status && (
+                                <span className="pill pill-muted pill-sm">
+                                  {citation.status.replaceAll("_", " ")}
+                                </span>
+                              )}
                               {citation.verifiedPages && citation.verifiedPages.length > 0 && (
                                 <span className="pill pill-genre pill-sm">
                                   Verified p. {citation.verifiedPages.join(", ")}

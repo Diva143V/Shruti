@@ -22,7 +22,7 @@ Shruti already has strong core features (curated library, PDF extraction, Sarvam
 
 1. **Debate mobile sidebar toggle (`apps/web/src/components/Debate.tsx`, `apps/web/src/style.css`)** — Added `.reader-sidebar-toggle` + `.reader-sidebar-open` drawer support matching `Narration.tsx`.
 2. **React `ErrorBoundary` (`apps/web/src/components/ErrorBoundary.tsx`, `main.tsx`, `landing.tsx`)** — Wraps `<App />` and `<Home />` with a clean recovery UI (reload + return home).
-3. **`prefers-reduced-motion` support (`style.css`, `Home.css`, `Home.tsx`)** — Respects `prefers-reduced-motion: reduce` globally and disables continuous scroll-driven 3D animations when enabled.
+3. **`prefers-reduced-motion` support (`style.css`, `Home.css`, `Home.tsx`)** — Respects `prefers-reduced-motion: reduce` in the workspace. Homepage paper-turn motion stays enabled.
 4. **Dialog accessibility (`Debate.tsx`, `SoundMixer.tsx`)** — Added Escape + outside-click close to `SoundMixer`. *(Recap/Share focus traps & focus restoration deferred to Wave 4b.)*
 5. **BYOK session `apiKey` in `createUpload` (`apps/api/src/uploads.ts`, `apps/api/src/app.ts`)** — Threaded `resolveSarvamKey(owner, config.sarvamApiKey)` and `config.sarvamMode` into `createUpload` so AI PDF metadata & structure detection work in BYOK production mode.
 6. **Voice client fixes (`apps/web/src/voice.ts`, `apps/web/public/audio/pcm-processor.js`, `apps/api/src/voiceGateway.ts`)**:
