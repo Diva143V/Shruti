@@ -39,7 +39,87 @@
 .story-source {
   margin: .5rem 0 0;
   color: var(--muted);
-  font-size: .8rem;
+  font-size: .82rem;
+}
+
+.story-header-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem 1.25rem;
+  margin-top: .35rem;
+}
+
+.story-sheet .story-citation {
+  margin: 0 auto .65rem;
+  max-width: fit-content;
+  padding: .22rem .75rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-warm);
+  color: var(--ink-secondary);
+  font: 600 .74rem / 1.3 var(--font-sans, system-ui, sans-serif);
+  letter-spacing: .01em;
+  text-align: center;
+}
+
+.story-reference-box {
+  max-width: 65ch;
+  margin: 1.4rem auto 0;
+  padding-top: 1rem;
+  border-top: 1px dashed var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: .65rem;
+}
+
+.story-visvarupa-link {
+  display: inline-flex;
+  align-items: center;
+  gap: .38rem;
+  padding: .36rem .85rem;
+  border-radius: 999px;
+  background: var(--gold-soft);
+  border: 1px solid #dfc99f;
+  color: #6c4712;
+  font: 600 .8rem / 1.2 var(--font-sans, system-ui, sans-serif);
+  text-decoration: none;
+  transition: background .14s ease, border-color .14s ease;
+}
+
+.story-visvarupa-link:hover {
+  background: #ebd8b4;
+  border-color: var(--gold);
+}
+
+.story-live-status {
+  color: var(--muted);
+  font: 500 .78rem / 1.3 var(--font-sans, system-ui, sans-serif);
+}
+
+.story-live-excerpt {
+  width: 100%;
+  margin: 0;
+  padding: .75rem 1rem;
+  border-left: 3px solid var(--gold);
+  border-radius: 0 8px 8px 0;
+  background: var(--surface-warm);
+}
+
+.story-live-label {
+  display: block;
+  margin-bottom: .3rem;
+  color: #6c4712;
+  font: 700 .72rem / 1.2 var(--font-sans, system-ui, sans-serif);
+  letter-spacing: .02em;
+  text-transform: uppercase;
+}
+
+.story-sheet .story-live-excerpt p {
+  margin: 0;
+  max-width: none;
+  font: italic 400 .98rem / 1.55 var(--font-serif);
+  color: var(--ink-secondary);
 }
 
 .story-book {
@@ -512,5 +592,315 @@
     right: auto;
     left: 0;
   }
+}
+
+/* Sacred Book Reader (Live Introduction, Syllabus & Full Verse Display) */
+.sacred-reader {
+  max-width: 960px;
+}
+
+.sacred-guide-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+}
+
+.sacred-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1.25rem;
+}
+
+.sacred-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.sacred-scope-note {
+  font-size: 0.9rem;
+  color: var(--ink-secondary);
+}
+
+.sacred-concepts h3,
+.sacred-claims h3 {
+  margin: 1.1rem 0 0.5rem;
+  font-size: 0.95rem;
+}
+
+.sacred-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.sacred-chip,
+.sacred-entity-chip,
+.sacred-parallel-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  color: var(--ink);
+  font-size: 0.8rem;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.sacred-chip:hover,
+.sacred-entity-chip:hover,
+.sacred-parallel-chip:hover {
+  border-color: var(--green);
+}
+
+.sacred-claims ul {
+  padding-left: 1.15rem;
+  display: grid;
+  gap: 0.7rem;
+}
+
+.sacred-claims li p {
+  margin: 0.2rem 0 0;
+  color: var(--ink-secondary);
+  font-size: 0.9rem;
+}
+
+.sacred-intro-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 1.25rem;
+}
+
+.sacred-syllabus-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 0.75rem;
+}
+
+.sacred-syllabus-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  padding: 0.9rem 1rem;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--story-sheet-bg, var(--surface));
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.sacred-syllabus-card.is-active,
+.sacred-syllabus-card:hover {
+  border-color: var(--green);
+}
+
+.sacred-syllabus-num,
+.sacred-syllabus-count {
+  font-size: 0.75rem;
+  color: var(--ink-secondary);
+}
+
+.sacred-syllabus-sub {
+  font-size: 0.84rem;
+  color: var(--ink-secondary);
+}
+
+.sacred-nav-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+  margin-bottom: 0.75rem;
+}
+
+.sacred-chapter-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: 1 1 260px;
+}
+
+.sacred-chapter-picker select {
+  flex: 1;
+  min-width: 180px;
+}
+
+.sacred-jump-form,
+.sacred-search-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.sacred-jump-form input {
+  width: 180px;
+}
+
+.sacred-search-form input {
+  width: 210px;
+}
+
+.sacred-display-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 1rem;
+  font-size: 0.85rem;
+  color: var(--ink-secondary);
+}
+
+.sacred-chapter-banner,
+.sacred-search-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.9rem;
+}
+
+.sacred-chapter-banner h2,
+.sacred-search-head h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.sacred-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 1rem 0;
+  color: var(--ink-secondary);
+}
+
+.sacred-verse-list,
+.sacred-hit-list {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.sacred-verse-card,
+.sacred-hit-card {
+  padding: 1.05rem 1.2rem;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--story-sheet-bg, var(--surface));
+  color: var(--ink);
+}
+
+.sacred-verse-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.65rem;
+}
+
+.sacred-verse-locus {
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+
+.sacred-speaker-pill,
+.sacred-kind-pill {
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: var(--surface-sage);
+  color: var(--ink);
+  font-size: 0.76rem;
+}
+
+.sacred-ext-link {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+  color: var(--green);
+}
+
+.sacred-devanagari {
+  margin: 0.4rem 0;
+  padding: 0.55rem 0.8rem;
+  border-left: 3px solid var(--callout-border, var(--gold));
+  background: var(--surface-muted);
+  font-size: 1.08rem;
+  line-height: 1.7;
+}
+
+.sacred-iast {
+  margin: 0.35rem 0 0.6rem;
+  font-style: italic;
+  color: var(--ink-secondary);
+  line-height: 1.6;
+}
+
+.sacred-english p {
+  margin: 0.3rem 0;
+  line-height: 1.68;
+}
+
+.sacred-attribution {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--ink-secondary);
+  margin-top: 0.25rem;
+}
+
+.sacred-verse-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.7rem;
+}
+
+.sacred-verse-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.85rem;
+}
+
+.sacred-verse-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.83rem;
+}
+
+.sacred-hit-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.sacred-hit-card > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.sacred-hit-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.sacred-pager {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
 }
 }

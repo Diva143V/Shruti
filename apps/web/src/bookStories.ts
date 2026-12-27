@@ -1,10 +1,15 @@
+export type StorySourceKind = "companion-story" | "sacred-study-guide";
+
 export interface StoryPage {
   title: string;
+  citation?: string;
+  sourceKind: StorySourceKind;
   paragraphs: string[];
+  visvarupaUrl?: string;
 }
 
-// Original companion fiction. Each line is one page, with paragraphs separated by " || ".
-const stories: Record<string, string> = {
+// Original companion fiction for classics and modern titles. Each line is one page, with paragraphs separated by " || ".
+const companionStories: Record<string, string> = {
   "pride-and-prejudice": `
 The wrong invitation | At the midsummer supper, Iris saw the new surveyor refuse a dance. By dessert she had decided he considered the whole village beneath him. The fiddler began again before she could ask why. Iris watched the surveyor spend the next set listening to an old man describe the road and decided even his patience looked patronizing. || When the guests went home, Iris could still remember how abruptly he had turned away. She could no longer remember whether anyone had actually introduced them.
 A familiar voice | A popular neighbor told her the surveyor had taken land from his aunt. Iris repeated the story before asking how he knew. He had remembered her preference for the smallest sugared plums and saved one for her. It seemed impossible that someone so attentive about little things could be careless about a story. || By the time the story reached the baker, the aunt had supposedly lost her whole orchard. Iris heard the larger version and let it pass.
@@ -29,7 +34,7 @@ An experiment | The town tried a distance and volume rule around the clinic. Min
 The song returns | One customer still crossed the street whenever Mina sang. Another stopped to ask why the song used such an unfamiliar scale. Mina tapped the rhythm gently on the scale pan while she weighed his fruit. The customer tried it with her, made a mistake, and laughed loudly enough to turn the florist's head. || Mina sang that customer's song the following Saturday. Halfway through, she found she liked the tune even though she had never cared for the singer.
 The unfinished rule | The council kept the noise rule. Mina kept asking who should decide when discomfort becomes a harm that justifies stopping someone. She copied the rule beside the original notice and kept both. When a new vendor objected to the smell from the fish stall, the chair had to explain the difference in public again. || The next petition concerned a drummer. This time several neighbors asked to hear him on a clinic morning before they signed anything.
 `,
-  "frankenstein": `
+  frankenstein: `
 The glass wing | At the university greenhouse, Eda released a mechanical pollinator that could learn the scent of any flowering plant in a single afternoon. A technician counted its visits with a hand clicker. Eda was still watching the small machine hesitate over its first flower when the counter began to run faster than she could note the numbers. || A student held the greenhouse door while the unit tried to find its way home. Eda penciled his observation beside the scores from her sensors.
 First flight | By dusk the device had found blossoms beyond the marked plots. Its partner units followed, sharing the new routes as designed. Their shared map called an open door a shortcut. The gardeners had propped that door open to carry soil inside, and by morning it was the only part of the trial anyone could remember clearly. || One grower found a unit resting inside a folded blossom before sunrise. She brought it back in a jam jar with holes punched in the lid.
 A successful result | The research director asked Eda to prepare a victory announcement. She spent the evening reading complaints from gardeners whose seed stock had been mixed. One grower brought two envelopes of seed with identical-looking labels. She said the difference mattered to people expecting a crop next spring, though the demonstration had given it no line in the budget. || The announcement template left room for one photograph. Eda kept returning to the photograph a grower had sent of an entire row flowering at once.
@@ -41,7 +46,7 @@ The public record | She published the complaints beside the performance figures.
 A smaller invention | The revised units worked within agreed plots and returned every evening for inspection. They were less impressive at demonstrations and more useful in fields. An inspection caught a cracked sensor before it opened a route it should have refused. No one came to film the repair, but the grower brought the technician a bag of the first fruit. || The evening inspections became a job that took nearly an hour. Eda put two stools by the workbench and made sure each shift had company.
 After the applause | When a younger researcher proposed another release, Eda asked who would answer the complaints after the announcement had been forgotten. They put a blank line for a responsible person at the top of her proposal. Eda waited through the long pause before the young researcher decided whose name she could honestly put there. || The researcher returned a week later with names, phone numbers, and a budget marked in pencil. Eda cleared a space on the bench beside her.
 `,
-  "meditations": `
+  meditations: `
 Before the crossing | The morning ferry broke down. Lena, who was due at an interview across the river, watched the departure board go blank. The river was already bright while the pier sat in shade. Lena had rehearsed her opening answer during breakfast and found herself repeating it to the motionless board, as if a good answer could summon a boat. || Lena's shoes were still glossy from the kitchen polish. As the boat hung at the dock, she watched a deckhand go down on both knees beside the engine hatch.
 The lost hour | She rehearsed angry speeches for the captain until a deckhand explained that he had spent the night helping repair the engine. The deckhand's sleeve had dried stiff where the engine water had splashed it. Lena saw him brace for another complaint and found that she no longer wanted to use the speech she had prepared. || She asked where the captain was, then changed the question and asked what had broken. The explanation took less time than the speech she had prepared.
 One useful call | Lena sent the interviewer the ferry notice and offered to speak by phone. The message sat unread. She set her phone face down, then picked it up a moment later. Watching the unread message had begun to feel like doing something, although the only part she controlled was already done. || She kept the phone in her hand until the screen went dark. Then she took out the notes she had made for the interview and read them once.
@@ -65,7 +70,7 @@ An invitation back | Months later the brother visited and asked to share a place
 A wager | Tessa agreed to discuss it, knowing an agreement could fail. She kept the lease on her room until both of them had tested their promises. They tried the arrangement through two busy weeks. The first time he expected her to move a meeting for him, she could ask why while knowing precisely where she would sleep if the answer mattered. || On a piece of paper they listed what each could afford. Tessa kept her own copy, folded around the key she would still carry home.
 Terms of belonging | When a friend asked whether leaving had saved the relationship, Tessa said it had first made it possible to discover what the relationship was. It was still afternoon when she went home, and the baker was closing his shop. She realized she had two places where someone might miss her, and she could choose which door to enter. || Months later, the two of them were both turning pages after supper. Tessa noticed that she could enjoy the familiar company without listening for an unfinished chore.
 `,
-  "walden": `
+  walden: `
 The extra shift | Arun signed up for overtime to replace a perfectly usable bicycle. The new model had become a measure of how well he thought he was doing. He started recognizing the advertisement by the color of the handlebar tape. Soon he could tell how much an evening shift paid without being able to remember what he usually did on one he kept. || On the ride home the rear light came loose. Arun tightened it at a junction and found himself wishing the advertisement showed how easily that job could be done.
 A borrowed season | Instead of buying it, he took an offer to stay in a neighbor's garden cottage for the summer and recorded what he spent. Nearly every tool in the cottage had already been repaired by someone else. He put a line for those borrowed things in the ledger next to his food, because they were paying part of his way. || The cottage key was attached to a small blue float. If it fell into the rain barrel, the neighbor said, it was at least easy to fish out.
 The true bill | He had counted the bicycle's price in money. His timesheet showed the evenings it would take from him. One evening on the list belonged to a friend's birthday and another to a walk he had already canceled twice. The bicycle costing the most was the first one he could now picture riding least. || He picked three of those evenings and wrote down what he had promised people on them. Two commitments were already crossed out in his diary.
@@ -113,7 +118,7 @@ The attractive exception | Mira's own club asked for special treatment. She saw 
 An open hearing | Her club lost the appeal after a transparent hearing. Mira disliked the decision and understood why her earlier self would have supported it. Outside, her friends expected her to denounce the committee. She could explain their frustration without saying the process should have delivered the outcome they wanted, though this made her very little company at first. || Afterward a committee member helped her carry the unused equipment back to storage. Neither of them was in a hurry to speak, which made the walk easier.
 The city inside | When the captain asked whether the scheme had made them just, Mira wondered how it would hold up when fairness asked more of them than a lost vote. She asked him to imagine the hearing held in an empty room, where nobody could applaud the principled answer. They spent the rest of lunch trying to identify what each of them would do there. || The following term she remembered which argument had cost her club money. When it came around again, she stood up early enough to make it herself.
 `,
-  "dracula": `
+  dracula: `
 The silent bell | In a fishing port, the warning bell rang at an hour when the harbor was empty. The keeper wrote down the time and said nothing. Across the quay a light trembled on a wet warehouse door. The keeper had heard the bell in every kind of weather, but the long pause after this strike made him take the book out again. || Fishermen used to stoop at its first strike, expecting a rope to swing past. Alia caught herself ducking in the empty yard and counted three strikes.
 A lost hour | The night nurse recorded an unusual cluster of fainting spells. The harbor office dismissed them as details from somebody else's department. Between rounds the nurse marked the time on the back of a meal ticket. It was the only piece of paper she could reach before the next patient asked her to sit with him. || Two patients had mentioned a metallic taste. The nurse left those entries uncovered on her desk so she could ask the next patient the same question.
 Three notebooks | Alia laid the keeper's log beside the nurse's forms and a repair ledger. Each recorded an anomaly within the same ten minutes. She copied the entries in a row with no headings. Without the titles of the departments above them, they looked like parts of the same event, and she wondered why that had been so hard to see. || She spread the pages across the bakery counter. A floury thumbprint ended up marking the only minute that appeared in all three accounts.
@@ -257,7 +262,7 @@ After closing | The fundraiser covered six months of rent. They spent the follow
 A first date | Instead of converting the evening into another committee meeting, they booked a table and paid someone else to cook. Nila joked about counting tables for a better layout. Amar set his phone down before he could do the math, and they managed to find out which dish each would order twice. || When the food came Amar asked if she wanted to share an extra plate. She thought about it, said yes, and cleared a little room between them.
 Room for disagreement | Their plans still differed. Both now understood there was a difference between supporting a household and designing it on someone else's behalf. She still hoped he might come to love the noisy kitchen, and he still hoped she might come to like keeping accounts. Neither put those hopes into the plan as a condition of being there. || They returned to the committee with separate proposals and brought each other tea. The volunteers were relieved to discover they were still free to argue.
 `,
-  "yellowface": `
+  yellowface: `
 The missing byline | Ben was invited to turn a neighborhood theater's workshop recordings into an article. The editor asked how much of the project he could claim as his own. There were long stretches of people laughing and shifting chairs on the recordings. Ben initially cut them from his notes, leaving an account that sounded as if nobody had reacted to anyone else until he arrived. || The first tape opened with someone explaining who was free to record that day. Ben skipped ahead and began taking notes when the story became interesting.
 A marketable speaker | The editor suggested using a pen name that implied Ben grew up in the neighborhood. Ben heard an offer of access and decided to call it marketing. He tried the name at the bottom of a draft twice. The second time he worried less about whether it was true and more about whether the editor would find it convincing. || Ben said the name aloud twice before agreeing. By the time he filed his copy, he had left room for the editor to invent a short biography.
 Borrowed detail | At the workshop a performer had described a family's eviction. Ben used the detail to give his article a clearer ending. He had admired how the performer paused before naming the street. In his own draft the pause became a crisp revelation, although it had been the moment when she decided if she could trust the people in the room. || He remembered the performer's hands flattening an old envelope as she spoke. When he placed the envelope in his article, he cut the moment she'd put it away.
@@ -293,123 +298,518 @@ A packed meeting | The staff presented their own annotated history. Members foun
 The repaired trophy | The inscription stayed. The new display listed the staff who had kept records and invited them to explain it themselves. One groundskeeper showed the younger players the handwritten page where the anniversary date had first been agreed. Having someone read it aloud brought more people to the case than the old speech usually did. || They set an old team photograph beside the polished cup. One of the people in it came to check that the caption spelled her name correctly.
 Opening day | Visitors came for the courts and lingered by the case. Niki posted a new register where every borrower signed under the same rule. The grandson was among the first to borrow a set of practice cones. Niki handed him the same short pencil she left for everyone and waited until he had found the line reserved for his own name. || A young visitor turned from the register and asked who gave the first lessons. Niki called over the coach instead of answering from the brochure.
 `,
-  "mahabharata": `
-The water compact | Two branches of a family inherited neighboring farms and one reservoir. A spring flood washed away the marker dividing their land. At first everyone waded out looking for the stone as if it could settle the matter. By evening the only things that had surfaced were two different recollections of who had raised the bank. || A thin pale ring appeared around the reservoir as the water receded. Kavi marked its height against a stair the two farms had built together.
-The old promise | An aunt had promised each branch first access under different circumstances. Both kept a written copy and hoped the other had forgotten. One letter specified a drought and the other came from a day of plenty. The oldest cousin folded them both so the date disappeared and carried the words he needed to the next meeting. || The aunt's oldest letter was written during a wet year. Kavi took it outside and tried to imagine what the promise had sounded like with a full reservoir.
-An open gate | A young farmer opened the gate for wilting crops. The other branch called the act theft and stopped sharing tools. For days each family had been putting off its turn on account of the weather. The children carried water in pitchers, and old relatives began to remember other years when nobody could say exactly whose turn it was. || The farmer brought a handful of damaged leaves to the family table. One of the cousins across from him brought a nearly empty bucket.
-What can be won | A broker proposed selling the gate and leaving whoever bought it to settle the fight. Both families could win cash and lose the water. He drew a clean red boundary through the map, directly over the pipe. The drawing pleased both sides until they imagined asking a stranger for permission to fill a household pot. || The broker spread a clean map over the kitchen table. It showed both farms and left out the footbridge that children from either branch used.
-The youngest voice | Kavi asked who had paid to repair the reservoir before the farms were divided. The answer named three workers who had inherited nothing. One repairer pointed to the patch holding after the flood. She described how all three had worked there without sleep, when neither of the people arguing had thought to ask who would someday own it. || An older cousin remembered mixing mortar while his father held a lantern. As he told the story he began saying the names of both branches again.
-The cost of a gesture | One cousin offered to surrender his claim. The others said his pledge sounded noble because he had enough money to buy his way around it. The other tenants asked him not to withdraw the offer. They wanted him to help with the cost he could avoid, rather than receive an evening of praise for announcing that it would be theirs. || His brother asked whether the pledge included the wages owed to the pickers. They stayed after the others left to work through his figures together.
-The first agreement | They reserved water for drinking and counted the remaining supply together. Dividing it fairly still meant some crops would fail. Everyone watched the same wet mark fall as the test bucket filled. Whatever they decided, they could no longer talk as though giving another person a share might somehow leave the supply undiminished. || Kavi took the first morning reading with a cousin from the other farm. The numbers matched, though each had been taught to take them differently.
-An honest harvest | Kavi's branch lost more grain than expected. The other helped collect it, despite arguing that they owed no further concession. Neighbors passed small baskets along the cleanest part of the field. As they worked they could recall old insults almost as well as yesterday's, but they finished collecting the crop before either side resumed the argument. || Someone carried a broken basket to the fenceline and came back with two good ones. By the end of the afternoon the workers were calling across the rows.
-What survives | The branches kept separate farms. They met once a month about the reservoir and again when the figures were hard to accept. At the first meeting after the harvest, Kavi read the gauge twice because his own branch wanted to believe the higher reading. The other family agreed to have the shortest child call it next time from the same spot. || They set the meetings for the day both farms checked their pumps. Anyone could bring bread and a question, and most months at least one person did.
-A place for doubt | Kavi kept both promises in the record, with an account of the damage they had done when each family insisted on only its own. He saved a sheet for the next recorded disagreement. It would be the first time either branch had a place to write down what it was afraid to lose, alongside what it wanted to be given. || A niece asked why the ledger needed two pages for one gate. Kavi showed her the water mark on the stair and let her turn back to the letters.
-`,
-  "ramayana": `
-The borrowed promise | A district steward promised the village council that her daughter Sana would take a remote post when construction finished. Sana heard about the decision when someone congratulated her at the handover. The steward looked proud of having settled a difficult detail, and Sana had to follow her home before there was room to ask what she had said. || Sana first saw the new posting on a public notice. She went home by a longer route so she could read the whole thing before her mother saw her.
-A welcome distance | A younger relative wanted the city promotion Sana would vacate. He learned about the promise only after others had spoken on his behalf. He liked the prospect of a better salary and disliked finding his name written into a family debt. He took the letter away to read alone, where liking part of the bargain could remain his own thought. || He had spent weeks planning where to put his desk in the city office. For the first time he looked at it and pictured Sana's papers still there.
-The journey offered | Sana agreed to leave so that the council could start its new service. Her partner asked whether Sana had also considered what the arrangement demanded of them. They spread their own plans out beside the district map. The roads were clear and the job looked possible, but nothing on the map explained who had offered to put one life on hold for another. || They packed one case and left a second open on the bed. Her partner wanted to be sure there would be room for things Sana chose when she arrived.
-Arrival | The remote town had one empty office and many unfinished petitions. Sana found good work there and still wondered who had been allowed to decide. A farmer came with a folded request that nobody had opened all year. Sana liked the clear sense of whom she was helping, which made it harder to describe the way she had got there. || An elderly man came in carrying his petition wrapped in cloth. Sana cleared a chair before she asked how long he'd been waiting for a reply.
-An undesired gift | Her relative turned down the promotion and spent a week helping with the petitions. He refused to let an old commitment explain his whole future. He arrived without a colleague to carry his bags and waited his turn at the same desk as the farmers. When a clerk thanked him for helping, he asked her to describe a position she would actually want. || He expected Sana to thank him as soon as he arrived. Instead she showed him the stack nearest the door and asked him to find the missing dates.
-Letters home | The steward wrote that acting honorably had cost more than she expected. Sana asked who had been consulted when the promise was made. Her mother sent another letter with a more careful account of her conversation. She could say whose approval she had hoped to earn, but the names of the people whose time it would cost were still missing. || The envelope contained a clipping about the council's new service. Sana put it next to a letter from a family who had used it.
-The open question | The council invited Sana back early. The town she served asked for a say before anybody promised another transfer. They gathered at the office instead of sending a deputation to the city. For once Sana heard an account of her decision that began with the town's needs instead of ending with them. || One resident brought a bundle of finished forms to the meeting. She introduced herself by describing what she would have had to do before the office opened.
-What loyalty requires | Sana stayed through the winter and negotiated a funded post. A colleague volunteered after reviewing its terms. The new job description explained the length of the term and the cost of moving. At the signing Sana kept her pen resting on the blank space until her colleague had had a chance to ask about both. || They wrote the new post's hours down and asked the clerk to put them on the ballot. The first revision allowed for a night when local workers could visit.
-The return | At home her relatives welcomed her without settling whether she should have left. She asked them to keep discussing it. At supper her mother handed her the first serving without waiting for forgiveness. Sana was glad to be there and wanted that ordinary gladness to survive an account of what had happened. || Sana's mother set out a second cup before speaking about the posting. Sana was glad they had time to drink both cups before either of them left.
-A pledge revised | The next district pledge named who could consent to a posting and who would bear its costs. The clerk placed the new pledge beside the old one. There was an extra line for the worker's signature, and the space stayed empty until the person whose name belonged there chose to fill it. || At its first reading someone asked what happened if the person declined. The clerk left the question in the minutes while the council worked out its answer.
-`,
-  "vedas": `
-Before the rain | At an outdoor lesson, a music teacher asked her students why their town sang together at the first heavy rain. The first drums of rain were far enough away that students could still hear her question. She asked them to notice what they expected the sky to do before any of them tried to explain it. || The students could remember the same line from different houses. One had heard it at the stove, another from a shopkeeper pulling down a shutter.
-Flame | One student remembered a lamp being passed from hand to hand. His grandmother had called it a way to welcome a guest. His grandmother would cup one palm around the flame until the next person had a secure grip. When he copied the gesture in the empty air, the others saw there had always been more to it than light. || He remembered how she cupped her spare hand around the flame before passing it. When he showed the others, they moved closer and tried the same gesture.
-Two heights | Another watched two birds on the school roof. She heard one call and thought about the patience of the other as it listened. He heard a louder call from beyond the roof and the two birds briefly turned together. She wondered what their brief stillness had in common with the group of people waiting below for an answer. || A second bird called from behind the ridge of the roof. She hummed both sounds separately before trying to fit them into one breath.
-Many names | A market vendor described the rain by what it did for his plants. A builder used a different word for the same water passing through a roof. The vendor wanted water at the roots and the builder wanted it carried away. The teacher wrote both words on the same slate and let the class see that there was room for two truthful descriptions of one arrival. || A seamstress named a kind of rain by how long her washing took to dry. The class left a space for a person they hadn't yet asked.
-The measured verse | They tried singing an old meter while clapping. The rhythm carried the group even when nobody fully agreed on the image. One student missed a beat when she tried to explain the example in the middle of the verse. By the next line she could come back in, even though the question she had meant to ask remained. || One student began too soon and found her place when the group breathed together. On the next attempt the teacher asked everyone to listen for that breath.
-Changing weather | A storm stopped the lesson. Under shelter the youngest asked who first decided to call any of it creation. The teacher moved the chalkboard just inside the shelter, where steam began to rise from their clothes. The youngest heard several answers begin at once before a fresh roll of thunder made the group listen again. || A child near the edge stretched out a hand to catch the water. Everybody shuffled farther inside, but they left her enough room to keep watching.
-An open end | The teacher shared a riddle whose ending held the question open. The students waited for her to add a solution. She asked them to read its final question again aloud. The sound of the whole class slowing in the same place made the uncertainty feel more like part of the verse than an unfinished lesson. || Someone began to hum a plausible ending and stopped halfway through. The teacher asked him to keep the line in mind for the next time they met.
-Different accounts | A forecaster offered a useful account of how the storm formed. The musician asked what the rhythm had helped them notice while they waited. The forecaster drew a line to show the air rising. A student asked him to wait at the end of his explanation with them, until they could hear the first drop reach the quiet part of the roof. || The forecaster sketched a cross section of a cloud on the damp board. A student beside her tried to describe the sound that had sent them under cover.
-The same rain | When the street opened again, they heard a tin roof, the gutter, and footsteps beginning to move in different times. They began tapping the pattern on the railing and found it took at least three people to keep the sounds apart. An older student could now hear why one inherited meter had made the storm more interesting to her. || The youngest clapped lightly over the uneven tapping. For several seconds the others could pick out the three different rhythms without losing track of the rain.
-A question to carry | They sang together the next week. The youngest student brought another question instead of a verdict. The teacher made a new space for the question on her slate rather than offering a place to write the answer. This time the whole group knew how long they wanted to sit with the first line. || She asked whether they could sing the same line facing different directions. They tried it out and found they heard each other best in a small circle.
-`,
-  "upanishads": `
-The inherited name | A maker named Rini was asked to present her family trade to a classroom. She found the description precise about her work and thin about everything else. She put a small unfinished bowl on the demonstration desk. If she had brought only photographs of finished work, nobody would have been able to ask why her hands moved so slowly at the rim. || She took in two nearly identical tools made by different relatives. When the students handled them, she could tell who had made each tool from the worn grips.
-An easy answer | A student asked what she would be without her workshop. Rini started naming possessions before realizing she could lose each one and still hear the question. She touched the bowl and pictured someone else finishing it. The student waited long enough for Rini to realize her answer still described what might happen to the bowl rather than anything she had meant to say about herself. || A second student asked what she liked to do on a day off. Rini thought of a walk she'd been taking since childhood and began there.
-The bicycle bell | Walking home, she noticed a bicycle bell, irritation, and then relief as the bike passed. Each sensation had come and gone. The bell had sounded so close that she had tightened her shoulders before she knew what it was. Two streets later the bicycle was gone, but the person who could notice that shift was still there to ask about it. || The cyclist called an apology over one shoulder. Rini noticed the change in her own expression before she found anything to say back.
-The coach | An older neighbor compared training attention to learning to steer. Knowing the way to the market did not make the pull of a crowded street disappear. The neighbor described the day she learned to steer through the crowd without pushing anyone. Rini asked how often she'd had to begin again, and the neighbor showed her a dent that reminded her of a particularly bad attempt. || The neighbor set an empty pot in the lane for them to steer around. Rini clipped it the first time because she was watching the ground too close.
-The sour soup | Rini dissolved salt into a pot, then tried to find it with a spoon. She could taste it from every side of the bowl. She rinsed the spoon and dipped it again to be sure. It was the kind of small experiment anyone at the table could repeat, although they might disagree on what it allowed them to conclude. || Her nephew tasted from the other side of the pot and found it there too. She gave him a cup to try with plain water.
-Another way to look | Her sister asked what entitled her to move from a kitchen example to a claim about everything. Rini could answer only that it made the claim easier to consider. Her sister asked her to taste the soup and tell her what could still be missing. Rini added a lemon, and the two of them went back to the question with a better sense of what the example could and could not show. || Rini tried the explanation again using only what the two of them had seen. They reached a point where both agreed they would need a different example.
-The lost object | When a treasured tool broke, Rini could observe her distress. She still needed a moment, and a friend still helped mend the handle. The old handle had once belonged to her mother, which gave the repair a meaning nobody could capture by calling it attachment. She held the parts steady while her friend made room for the glue. || She wrapped the broken piece before walking to the market. It comforted her to be able to describe what it had done when the seller asked.
-Testing a claim | In the workshop, apprentices described attention differently. They compared experiences instead of demanding identical words. One described hearing a phrase over the noise and another remembered knowing she was angry before moving her hands. They could consider each report closely without that attention obliging anyone to call all of them the same experience. || One apprentice noticed the grain of the wood only after an argument ended. Another found her attention sharpening in time to hear the argument begin.
-Two questions | One apprentice wanted a definition of herself. Another wanted to know whether she had been living as though her title were all she had. The questions sounded similar enough when spoken from the same end of the table. Rini sat with each person separately and heard how many answers to the first might leave the second untouched. || Rini asked each of them to stay a moment after work. She found she needed two conversations and that both could start at the same bench.
-A wider frame | Rini returned to the classroom with the same trade description. After reading it, she invited students to ask what it had left out. She included the pause where she had once started listing things. Then she handed the bowl to the next pair of students and waited for whatever they found it useful to ask. || A student came forward to tell her that his family also made things. Rini let him choose which tool to hold as he began describing the work.
-`,
-  "bhagavad-gita": `
-At the flood line | Flood coordinator Jaya had to close a bridge that served her own neighborhood. A truck bringing supplies was already on the far approach. Water pressed brown leaves against the lowest rail. Jaya kept looking between that rising line and the truck's cab, where the driver had no way of seeing what the river was doing beneath the road. || From the railing she could see the bridge lamp reflected twice in the rising water. The lower reflection was already touching a mark the engineers had painted.
-Neither choice was clean | Leaving the bridge open could harm travelers. Closing it meant the community clinic might wait much longer for supplies. A nurse explained which items she needed first as wind shook the paper in Jaya's hands. There was no report the coordinator could write that would turn both lists of risks into an easy choice. || One nurse brought a list of supplies and indicated the boxes she could stretch for a day. Jaya asked what would have to arrive before dark.
-A colleague's question | An engineer asked Jaya to name the work she had accepted and what she wished other people would think of her after doing it. The colleague waited through two answers about protecting the neighborhood. When Jaya finally admitted she wanted people to think well of her, they had a clearer question about which facts would matter if nobody were watching. || Jaya took out the card that listed the duties of her post. She had seldom read it while someone from her own street was waiting for an answer.
-What is hers to do | She could inspect the support, consult the clinic, and warn the truck. Even excellent preparation could not ensure a painless result. She put the names of the people she could call on one sheet and the unknowns on another. The short list of practical calls felt unexpectedly useful when she had stopped asking it to contain a guarantee. || She set a time for checking the supports again and wrote it on the board near the radio. Then she asked somebody else to keep the appointment.
-The useful alternative | A volunteer found boats small enough to use an unaffected landing. The plan required extra hands and would carry less than the truck. They walked down together to check where the steps were dry. The volunteer's idea began to look workable when the clinic agreed to unpack the first load and the driver agreed to wait before releasing the rest. || The volunteer walked the landing with a flashlight. Together they found an uneven step a person could miss while carrying a heavy box.
-The decision | Jaya closed the bridge and arranged the relay. She signed both the closure notice and a report explaining what had delayed the transport. She read the warnings over the radio before anyone moved a crate. By then her duty felt like a set of instructions owed to real people, each of whom would have a reason to remember how she'd chosen. || At the bridge a driver recognized her and began to wave. She stayed long enough to call out where he could turn safely with the larger truck.
-The aftershock | When angry comments arrived, she listened for what would make the next decision better. Some anger was information and some expressed real grief. A driver asked why nobody had told him about the backup route before he lowered the ramp. She added one line to the review for his question and left another open for a nurse who only wanted to be heard. || A driver complained about an unreadable detour sign. Jaya took two people out with her and found a higher post where passing vehicles could see it.
-Action and care | Jaya found that giving up control over praise did not require caring less about what happened to the clinic. She returned after her shift to ask where the supplies had ended up. Learning what had happened mattered even once she knew it might make her wish some other person had signed the notice. || At the landing she helped a nurse lift the smallest box off the boat. It was possible to count exactly how much had made it through.
-A hard audit | The delivery was short of its target. The team measured which compartments could be filled sooner if they faced a similar emergency. Someone brought the wet labels they had peeled from the first crate. They marked where it had been unpacked and put a different color on the new plan for items that could safely travel on their sides. || One crate label had turned to pulp. The team asked the clinic to mark fragile cases at both ends so the loading crew could check them in rain.
-At the next crossing | Jaya promised careful work again. She thought about how much the difference between resolve and indifference depended on what she did next. At the next warning she heard the clinic call before she could see the river. She reached for the plan they had revised together, accepting that deciding well meant being willing to do this work after the decision too. || Before leaving she stopped at the lamp and read the revised numbers aloud. A trainee was listening, and Jaya invited her to make the next call herself.
-`,
-  "devi-mahatmya": `
-The night shelter | Winter exposed gaps in one district's emergency shelter. Volunteers found each person could cover only a few of the urgent jobs. Cold reached the benches nearest the door first. While one group taped down the windows, another made up the beds and learned that nobody on either list knew where the spare blankets were stored. || One household had slept one night in each of three buildings. The volunteers started pinning a single map beside all the doors they were able to open.
-A long vacancy | Nobody volunteered to coordinate. The last coordinator had been praised until she asked to be paid for the work. Her name still appeared in large letters on the annual report. When Savi read the notes under it, she discovered three jobs the district had assumed the first coordinator could do on her own after closing. || The old coordinator brought in her own notebook. When volunteers saw how often she'd answered the phone after midnight, they began taking turns with it.
-The many gifts | Savi agreed to organize if the kitchen, maintenance, and care teams could make their own decisions. Each team gave her something useful to carry. The maintenance team gave her a key and a map of the switches. From the kitchen she received a list of the people authorized to buy food, along with the authority to welcome them back when they'd spent it. || Each team named the decisions it could make while Savi was away. The kitchen's first decision was to leave out a kettle after the last meal.
-First arrivals | Staff opened the shelter before every arrangement was in place. When the lock broke, a displaced resident fixed it with tools he had kept dry. He put his own blanket beneath his tools to keep them from rolling under the door. The volunteers who had meant to thank him later realized the best time to ask him what else he knew was now. || Someone from the repair team found a spare key in a disused office. A resident held their flashlight until they could test the lock from both sides.
-The multiplying forms | The city introduced a different approval form for each meal. Whenever one list was settled, another rule produced two new queues. One guest queued twice for soup that had gone cold by the time his ticket cleared. The same volunteer who witnessed this was now being asked to hand out a third form, printed in smaller type. || One woman had filled out her name three times, once while holding a blanket closed. Savi invited the form designer to take a turn at the desk.
-An agreed boundary | Savi negotiated one intake desk. The volunteers insisted that its power to share records came with a written limit and an appeal process. The new form showed the telephone number of someone outside the shelter who could correct a mistake. Savi wanted to be able to finish her shift knowing which decisions someone could still ask her to explain. || The desk kept one count for beds and meals. Volunteers learned to answer a caller's practical question without reading out the names of the people inside.
-The sharp reply | A donor asked Savi to present the effort as his achievement. She chose a public meeting where every team could speak. At the meeting the kitchen manager explained which of the donor's purchases had helped. The care team followed with a list of the tasks that were still impossible to buy simply by paying for something impressive. || Savi invited the donor to sit in the row with the repair team. When a toilet backed up halfway through the meeting, he went to look for a plunger.
-Words of thanks | Residents testified about safe beds and mistakes staff still needed to correct. Staff learned that gratitude and criticism could occupy the same sentence. One resident thanked them for keeping a light on until morning and asked why the door on the right was locked. Savi gave the microphone back so he could finish both parts of what he'd come to say. || One resident brought a drawing of the corridor where people queued. Staff moved a chair to one side and cleared enough room for a wheelchair to pass.
-A place at the meeting | The following winter, two former residents joined the shelter committee. The donor funded equipment and sat in the audience. The residents proposed a second shelf for belongings at the intake desk. They knew from experience why those things belonged close to the floor, within reach of a person who was too cold to be asked twice. || At their first meeting they asked for the wall clock to be moved where people at the door could see it. The committee agreed before looking at anything else.
-Shared strength | Savi kept the keys on a public hook by the desk. Emergency power mattered enough that she wanted everyone to know who held it. She wrote the next key holder's name on the board before leaving for home. The new volunteer asked how she could pass it on, and Savi was pleased to find that the rule was short enough to explain aloud. || A night worker who'd just started could find every key by following the list. She had time to carry a mug of tea to the desk before her first round.
-`,
-  "kashmiri-shaivism": `
-The rehearsal light | A theater technician named Anu believed her life happened out in front, where actors were seen. Her own days felt mostly like adjustment and waiting. A point of light caught the dust above the empty stalls. Anu could distinguish several shades in the air long before any actor noticed the change, but had never thought to count that noticing as part of the performance. || On her break she went down to the empty front row. The stage looked smaller from there, and she could still see the pool of light she'd set.
-A lighting fault | When the control board reset, the same stage looked like three different rooms in seconds. The actors kept speaking through the shifts. Her fingers hovered above the switch until she heard a familiar line from the stage. It was still the same line when it reached her in each of the three rooms the equipment had just made. || The wastebasket threw a long shadow in one version and vanished into the wall in another. Anu wrote down both settings before resetting the board again.
-An inward switch | Anu watched her annoyance rise and realized she could also notice the movement of attention that made annoyance feel like the only thing there was. She turned toward the worklight and found it bright enough to make her blink. Paying attention to that glare did not end her anger, but she found she could describe more than one thing again. || She felt the old urge to flick two switches quickly. After a breath she could hear the technician beside her asking which cue had disappeared.
-Recognizing the work | A director asked her to describe the stage before she changed it again. She named the doorway and a bright stripe she had previously treated as a defect. The director walked into the stripe and asked her to leave it as it was. From the booth she watched him become easier to see beneath a light she had planned to move without consulting anyone. || She had been looking for shadows around the actors' feet. When the director described the look on a face, Anu tried following her gaze.
-The shared field | From the sound desk the same rehearsal contained different relationships. The sound operator could place a whisper Anu had hardly heard. He played back the whisper along with the breath that preceded it. Now Anu could place an actor's hesitation in one corner and see why she had kept lighting the other, where the answer came from. || The sound technician played back two seconds where an actor barely moved. Anu heard the hesitation she had missed while looking at the bright strip of floor.
-One scene | They worked together to keep the whisper and the stripe visible. The scene became richer without requiring either person to give up a point of view. She tried a smaller adjustment first and asked whether the operators could hear a difference. The scene began to hold both observations even after the places they had come from went dark. || They tried running the line with each cue a fraction later. The actor took one step differently once she could hear where the whisper landed.
-A stubborn limit | Knowing this did not make Anu less tired. She asked for a break, and somebody else carried on. The other technician took her headset and tried one of the controls using slightly different timing. The scene changed again and held together, while Anu found out how long she had been holding her shoulders up. || Outside, Anu leaned over the rail and let her eyes adjust to the dark street. She didn't have to make another choice for five minutes.
-The ordinary return | After water and a short walk, she returned to the same board and found herself more willing to see what had been available all along. This time she listened to the operator's account before placing her fingers on a switch. The same work had not become effortless, but she could see how often she had narrowed it before it even began. || A cue she had called dull looked steady enough now. She ran it again for a colleague and asked how it changed the shape of the scene.
-A disputed thought | The director wondered whether this demonstrated something about reality or only about attention. Anu found both possibilities worth taking seriously. They stood in the booth after the others had left, looking at the stage before shutting it down. She was willing to leave her last cue unchanged without also deciding in advance what the silence proved. || They tested the effect from the back row and the wings. By then the two places also felt familiar enough that neither could settle the question.
-The view from back here | On opening night Anu watched from the booth. She no longer needed to picture herself elsewhere to recognize herself as part of what was happening. The stage let out sound she could not easily hear from the seats. When the lights came up for applause, she made sure the next technician knew which switch had brought the darkness and which would bring it again. || When the audience went quiet in the middle of the scene, Anu kept her hand resting on the board. She felt the hush reach the booth a moment later.
-`,
-  "ashtavakra-gita": `
-An expensive coat | The city gave mediator Jin a ceremonial coat. Her daughter laughed when Jin began waiving off neighbors who usually stopped to speak to her. The coat's lining brushed against her wrist whenever she lifted a hand to wave. Her daughter joked that it had learned to greet important people, and Jin did not recognize everybody she normally called by name. || Her daughter asked to try it on over her school jumper. Jin helped with the buttons and enjoyed seeing how far the sleeves hung over the girl's hands.
-The judging room | At the next meeting Jin felt insulted by a criticism and noticed the heat in her face before she replied. She could see the person across the table waiting for Jin to finish taking offense. It surprised her how well she could watch this happening even while every familiar response was still getting ready to speak. || The speaker's words were still coming while Jin planned her defense. She looked down and found two fingers gripping the rim of her cup.
-A second place | A colleague asked if she could stay with the feeling a while. Jin could recognize it without treating it as an order to defend herself. She noticed the feeling move from her cheeks to the hand she had curled around a glass. The meeting continued all around her, and it was possible to hear the colleague without first demanding that she feel better. || She could hear the ventilation fan while the feeling kept its hold. For a little while she let both sensations be present before asking a question.
-Taking off the coat | She hung it on the chair. The room stopped feeling like a stage she needed to manage, though the problem on the table remained. A sleeve hung into the aisle where she could see it. Jin asked the person she'd interrupted to repeat one detail, and when it came she had a chair and a voice available to hear it. || She moved her chair sideways to hear someone speaking softly. The sleeve of the coat brushed the floor as she did, and she let it.
-A sharp memory | She still remembered the criticism on the walk home. Each time it appeared she had a chance to notice what else was happening. She heard a bicycle bell and the noise of a window going up. Her memory seemed capable of returning while the rest of the street carried on with the work it had started before the meeting. || A cyclist rang a bell at the crossing where she was replaying a reply. Jin moved aside and heard herself finish the sentence in her head.
-The blind spot | At the following meeting Jin used her calm voice to avoid an apology. Her daughter asked what good inner distance did if it helped her overlook the injury. She wanted to explain that she had meant to be kind. Instead she asked her daughter what she remembered hearing in the calm answer and discovered that the remembered part was a person asking for help. || Her daughter asked what the complainant could do after such a gentle dismissal. Jin opened the meeting notes and searched for a practical answer.
-An act of repair | Jin acknowledged the missed complaint and reopened the case. She could do this without needing the decision to prove what kind of person she was. She copied the complaint into the center of the new agenda. The person who had brought it told her how long they'd been waiting and gave Jin the phone number of someone who could still be affected. || She sent the acknowledgment without asking whether the person accepted it. A day later a new letter came, and she put it first on the agenda.
-A familiar task | Afterwards she returned the coat, went home, and washed last night's dishes. None of the work required her to play the city's most composed citizen. She worked the burnt part off a pan and let the hot water cool before starting again. The patient person from the meeting and the worried one from the kitchen could both decide to finish washing it. || A chipped cup caught the light where she'd set it to dry. Jin remembered her daughter choosing it with particular care and moved it away from the edge.
-Another summons | Months later a new coat waited for her at an awards ceremony. She wore it and remembered it could come off. When they called her name she could feel the old impulse to straighten the sleeve. She did straighten it, and still went down the steps slowly enough to hold a door for someone behind her. || At the door someone asked whether she wanted to hand the coat over. She did, then returned to the hall to listen to the next speaker.
-What remains present | Under the bright lights she noticed that one part of the experience seemed able to observe embarrassment and pleasure alike. She wondered what that recognition amounted to. Afterward the room filled with people putting chairs back in rows. Jin gathered a few too and let the question remain while she noticed the pressure of the chair legs against her palm. || She caught another volunteer's eye over the back of a chair. Their brief laugh joined the sensations she'd been noticing all evening and needed no particular name.
-`,
-  "yoga-sutras": `
-The shifting bow | Violin student Jo could play a passage alone and lost the rhythm as soon as her teacher raised a pencil. The pencil moved on a beat she hadn't expected, and the tiny shock stayed in her elbow over the next note. After the lesson she heard the rhythm perfectly in the hall, which made the silence in the room harder to explain. || Her teacher lowered the pencil and gave her a moment to find the place on the page. Jo marked the beat for herself before trying again.
-The returning thought | The mistake kept replaying long after the lesson. Jo noticed she had taken one small event and built a durable account of herself around it. She could picture the teacher's raised hand more quickly than she could recall a page she had played well. The next time the image came back, she tried listening for the notes she could actually hear. || On the bus a phone alarm had nearly the same rhythm as the passage. This time Jo heard the rest of the tune continue past the difficult entry.
-A repeatable exercise | Her teacher set a short practice: choose a note, return after an interruption, and put down the bow before tiredness turned the work careless. He showed her exactly where to put her feet before she began. If she got distracted by the window or her shoulder, she had a modest place to return to instead of an exam to fail. || After three attempts she heard a loose joint rattling in the window. She had enough time to find the note again before the one-minute bell.
-One minute | Jo could manage a minute. The next day she pushed for ten and became so irritated she forgot to hear the changes in pitch. Jo was already watching the minute hand after the second minute. She had described the practice to herself as an exercise in attention, and could now count the ways she had come to attend to the number instead. || She put a cloth over the clock the next day. Without the moving hand she found she could listen to the very end of a note.
-Making room | She returned to the shorter practice. On a noisy afternoon she considered the interruption as something she could respond to deliberately. A door shut in the corridor and Jo felt her elbow tense. Before moving again she checked where the bow was resting, and found one note she could play without waiting for the building to fall still. || When the door shut a second time she gave her arm a moment to loosen. By the next stroke the sound came out almost as steadily as before.
-The next chair | She found herself jealous of another player's progress and asked him how he had practiced. He explained a fingering he had learned from her. He pointed to the place where she had once stopped him to share it. For a moment that memory made them hear each other's progress differently and each asked a question the other could use. || Both tried his version for four bars and laughed at the same awkward transition. He lent her the pencil to mark what had worked.
-Restraint and attention | Rehearsal went better once the students stopped interrupting and started listening between their own parts. The shared rules gave attention somewhere to settle. She could tell what the cellist needed by listening during four empty bars. At the next rehearsal the cellist returned the favor, and a short silence began to feel like something they could make together. || When Jo entered after that silence, she could feel the cellist leave room. They glanced up from their pages at the same instant.
-Failure during performance | At the concert Jo missed the same entry. She returned on the next beat and stayed with the ensemble until the end. The next sound she heard came from the player beside her. It gave her the shape of the beat she had lost, and she held that sensation in her hand longer than the thought of who had noticed. || Afterward a younger player asked how she'd found her way back. Jo tapped the beat against her violin case so the other player could hear it.
-Things that remain | She still wanted to improve. She also discovered it was possible to want improvement and stop listening for applause while the piece was under way. When the audience began to clap she put the bow down before looking up. She could look forward to another rehearsal without needing the applause to decide whether the hours she had spent there were any good. || Before putting the instrument away she wrote down one thing to practice. It had been hard to hear from the audience, but she remembered it clearly.
-The next practice | On Monday she began with one note again. The pattern seemed small enough to carry into parts of life where no one kept time for her. Outside someone was waiting impatiently for the bus. Jo nearly offered the rider advice, then decided to notice the sound of their footsteps and give herself the same small task of returning to it. || The bus finally turned the corner and she heard both sets of footsteps change pace. She carried that little change of tempo with her into rehearsal.
-`,
+};
+
+// Locus-anchored study guides for sacred texts (public-domain / Viśvarūpa references).
+const sacredStudyGuides: Record<string, Omit<StoryPage, "sourceKind">[]> = {
+  mahabharata: [
+    {
+      title: "Ādiparvan: The Nested Frame",
+      citation: "BORI Critical Edition · Ādiparvan 1.1.209 (mbh:1.1.209)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/mahabharata/read/1.1?v=mbh:1.1.209",
+      paragraphs: [
+        "Ugraśravas opens the Mahābhārata at Naimiṣa Forest not as a simple tale of heroes versus villains, but as an encompassing inquiry into dharma, lineage, desire, and ruin across eighteen parvans.",
+        "Key concept: itihāsa (“thus indeed it happened”) — narrative history treated as a living laboratory for ethical judgment when competing duties refuse clean separation.",
+      ],
+    },
+    {
+      title: "Sabhāparvan: The Dice Match & Silence",
+      citation: "BORI Critical Edition · Sabhāparvan (the court assembly)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/mahabharata/read/1.1?v=mbh:1.1.209",
+      paragraphs: [
+        "In the assembly hall at Hastināpura, Yudhiṣṭhira gambles away kingdom, brothers, and Draupadī under the weight of royal protocol. Draupadī’s piercing question—whether a man who has already lost himself can stake another—exposes the elders’ cowardly silence.",
+        "Study lens: How do legalism and deference to rank enable harm inside prestigious institutions?",
+      ],
+    },
+    {
+      title: "Yakṣa Praśna: Wisdom Under Loss",
+      citation: "BORI Critical Edition · Araṇyakaparvan 3.297.60 (mbh:3.297.60)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/mahabharata/read/3.297?v=mbh:3.297.60",
+      paragraphs: [
+        "Beside a deadly forest pool where his four brothers lie unconscious, Yudhiṣṭhira answers the Yakṣa’s rapid-fire riddles about courage, companionship, knowledge, and what makes a person truly worthy.",
+        "Key concept: dhairya and ānr̥śaṃsya (non-cruelty) — when asked which single brother to revive, Yudhiṣṭhira chooses Nakula out of fairness to his stepmother Mādrī rather than personal advantage.",
+      ],
+    },
+    {
+      title: "Udyogaparvan: Diplomacy Before War",
+      citation: "BORI Critical Edition · Udyogaparvan (embassy for peace)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/mahabharata/read/6.24?v=mbh:6.24.47",
+      paragraphs: [
+        "Before weapons meet at Kurukṣetra, both sides send envoys—culminating in Kṛṣṇa’s request for just five villages to avert slaughter. Duryodhana’s refusal demonstrates how wounded pride turns compromise into catastrophe.",
+        "Study lens: What separates principled firmness from destructive stubbornness in high-stakes negotiation?",
+      ],
+    },
+    {
+      title: "Bhīṣmaparvan: The Battlefield Dialogue",
+      citation: "BORI Critical Edition · Bhīṣmaparvan 6.24.47 (mbh:6.24.47)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/mahabharata/read/6.24?v=mbh:6.24.47",
+      paragraphs: [
+        "Embedded inside Book 6 of the epic, the Bhagavad Gītā pauses the war on its opening morning as Arjuna confronts kinsmen, teachers, and grandsires across the line.",
+        "Parallel to Gītā 2.47, Kṛṣṇa urges wholehearted action free of selfish clinging to fruits—warning equally against craving victory and hiding behind passive paralysis.",
+      ],
+    },
+    {
+      title: "Śāntiparvan: Dharma After Victory",
+      citation: "BORI Critical Edition · Śāntiparvan 12.110.10 (mbh:12.110.10)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/mahabharata/read/12.110?v=mbh:12.110.10",
+      paragraphs: [
+        "The war ends in grief rather than triumph. On a bed of arrows, Bhīṣma delivers vast discourses on rājadharma (statecraft), āpad-dharma (crisis ethics), and truth—emphasizing that dharma shifts with context and must protect the vulnerable.",
+        "Study note: Viśvarūpa cites the BORI Critical Edition by locus only because the electronic Sanskrit text is non-redistributable; use the link above to explore the canonical reader.",
+      ],
+    },
+  ],
+  ramayana: [
+    {
+      title: "Bālakāṇḍa: The Question of the Ideal Human",
+      citation: "Southern Vulgate · Bālakāṇḍa 1.1.1 (vr:1.1.1)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/ramayana/read/1.1?v=vr:1.1.1",
+      paragraphs: [
+        "Vālmīki opens the epic by asking Nārada whether a single human being alive truly embodies virtue, courage, gratitude, truthfulness, and self-command. Nārada answers with the life of Rāma.",
+        "Key concept: ādikāvya (“the first poem”) — ethical character explored through story, grief, and restraint rather than abstract treatise.",
+      ],
+    },
+    {
+      title: "Ayodhyākāṇḍa: The Binding Vow",
+      citation: "Southern Vulgate · Ayodhyākāṇḍa 2.19.16 (vr:2.19.16)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/ramayana/read/2.19?v=vr:2.19.16",
+      paragraphs: [
+        "On the eve of coronation, Kaikeyī invokes two old boons granted by King Daśaratha—exiling Rāma for fourteen years and crowning Bharata. Rāma accepts without bitterness, treating his father’s pledged word as sacred trust.",
+        "Study lens: When does keeping a costly promise preserve civic integrity, and when does it enable coercion?",
+      ],
+    },
+    {
+      title: "Ayodhyākāṇḍa: Daśaratha’s Remorse",
+      citation: "Southern Vulgate · Ayodhyākāṇḍa 2.64.53 (vr:2.64.53)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/ramayana/read/2.64?v=vr:2.64.53",
+      paragraphs: [
+        "Dying of grief after Rāma’s departure, Daśaratha recalls accidentally killing a young ascetic while hunting in his youth and receiving the bereaved parents’ curse.",
+        "Key concept: karma and unintended harm — the epic refuses to treat good intentions as erasing the lasting ripple effects of careless power.",
+      ],
+    },
+    {
+      title: "Araṇyakāṇḍa: Exile, Protection & Loss",
+      citation: "Southern Vulgate · Araṇyakāṇḍa 3.49.1 (vr:3.49.1)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/ramayana/read/3.49?v=vr:3.49.1",
+      paragraphs: [
+        "Deep in the Daṇḍaka forest, exile strips away palace insulation. Rāma, Sītā, and Lakṣmaṇa face deception, ecological vulnerability, and the abduction of Sītā—testing whether royal dharma survives when no throne remains.",
+        "Study lens: Notice how Sītā’s voice repeatedly questions both reckless violence and silent resignation.",
+      ],
+    },
+    {
+      title: "Kiṣkindhā & Sundara Kāṇḍa: Alliances & Courage",
+      citation: "Southern Vulgate · Books 4–5 (Kiṣkindhākāṇḍa & Sundarakāṇḍa)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/ramayana/read/3.49?v=vr:3.49.1",
+      paragraphs: [
+        "Far from Ayodhyā, Rāma forges an alliance with Sugrīva and Hanumān—an episode marked by both deep friendship and morally contested choices such as the killing of Vālin. In Laṅkā, Hanumān demonstrates disciplined service (bhakti) and restraint.",
+      ],
+    },
+    {
+      title: "Yuddhakāṇḍa: Victory & Public Scrutiny",
+      citation: "Southern Vulgate · Book 6 (Yuddhakāṇḍa)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/ramayana/read/1.1?v=vr:1.1.1",
+      paragraphs: [
+        "Rāvaṇa falls not from lack of learning or strength, but from arrogance refusing wise counsel from Vibhīṣaṇa and Mandodarī. Yet victory brings the epic’s hardest ethical reckoning: the tension between public rumor, royal reputation, and justice toward Sītā.",
+        "Study note: Viśvarūpa links the IIT Kanpur Heritage loci with section-aligned public-domain English notes.",
+      ],
+    },
+  ],
+  vedas: [
+    {
+      title: "Ṛgveda 1.1: Agni & Reciprocity",
+      citation: "Ṛgveda Saṃhitā · 1.1.1 (rv:1.1.1)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/vedas/read/1.1?v=rv:1.1.1",
+      paragraphs: [
+        "The oldest surviving Sanskrit hymn opens by praising Agni—the sacred fire—as priest, envoy, and mediator between human communities and the rhythms of the cosmos.",
+        "Key concept: yajña (reciprocal offering) — flourishing depends on giving back to earth, fire, community, and future generations rather than pure extraction.",
+      ],
+    },
+    {
+      title: "Ṛta: Living Cosmic Order",
+      citation: "Ṛgveda Saṃhitā · Core Vedic Concept",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/vedas/read/1.1?v=rv:1.1.1",
+      paragraphs: [
+        "Before later formulations of dharma, Vedic hymns speak of ṛta: the intelligible order weaving together dawn, seasons, river courses, spoken truth (satya), and moral fidelity.",
+        "Study lens: Notice how ecological balance and honesty are treated as two faces of one shared order.",
+      ],
+    },
+    {
+      title: "Two Birds on One Tree",
+      citation: "Ṛgveda Saṃhitā · 1.164.20 (rv:1.164.20)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/vedas/read/1.164?v=rv:1.164.20",
+      paragraphs: [
+        "In Dīrghatamas’s great riddle hymn, two closely bound birds perch on the same tree: one eats the sweet fig while the other quietly watches without eating.",
+        "Later Upaniṣads re-read this vivid image as the interplay between the engaged experiencer (jīva) and the calm witness awareness (ātman).",
+      ],
+    },
+    {
+      title: "Ekaṃ Sat: Truth Named in Many Ways",
+      citation: "Ṛgveda Saṃhitā · 1.164.46 (rv:1.164.46)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/vedas/read/1.164?v=rv:1.164.46",
+      paragraphs: [
+        "“Ekaṃ sad viprā bahudhā vadanti” — the hymn reminds listeners that the underlying reality is one, though sages call it by many names (Indra, Mitra, Varuṇa, Agni, Mātariśvan).",
+        "Study lens: How can pluralism honor distinct vocabularies without pretending real ethical disagreements vanish?",
+      ],
+    },
+    {
+      title: "Nāsadīya Sūkta: The Hymn of Wonder",
+      citation: "Ṛgveda Saṃhitā · 10.129.1 (rv:10.129.1)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/vedas/read/10.129?v=rv:10.129.1",
+      paragraphs: [
+        "Long before dogma hardens, the Creation Hymn looks back to when neither being nor non-being existed, ending with astonishing epistemic humility: even the highest overseer in heaven may—or may not—know how it began.",
+        "Key concept: wonder without forced certainty.",
+      ],
+    },
+    {
+      title: "From Hymn to Inquiry",
+      citation: "Vedic Corpus Overview · Ṛg, Atharva & Yajur Saṃhitās",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/vedas/read/10.129?v=rv:10.129.1",
+      paragraphs: [
+        "Across 18,366 verses in Viśvarūpa, the Saṃhitās span praise poetry, domestic prayers, healing incantations, cosmological riddles, and social ethics—laying the soil from which the Upaniṣads, Darśanas, and Gītā grow.",
+      ],
+    },
+  ],
+  upanishads: [
+    {
+      title: "Īśā Upaniṣad: Enjoy Without Grasping",
+      citation: "Principal Upaniṣads · Īśā 1 (up:isha.1)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/upanishads/read/isha?v=up:isha.1",
+      paragraphs: [
+        "Opening with the insight that the whole changing universe is pervaded by a single living presence, the Īśā Upaniṣad draws an immediate ethical conclusion: enjoy life through renunciation, and do not covet what belongs to another.",
+        "Key concept: tena tyaktena bhuñjīthāḥ — freedom from anxious hoarding without fleeing the world.",
+      ],
+    },
+    {
+      title: "Kaṭha Upaniṣad: Naciketas Questions Death",
+      citation: "Principal Upaniṣads · Kaṭha 1.2.19 (up:katha.1.2.19)",
+      visvarupaUrl:
+        "https://visvarupa.pages.dev/explore/upanishads/read/katha.1.2?v=up:katha.1.2.19",
+      paragraphs: [
+        "Young Naciketas waits three nights at the house of Yama (Death) and refuses wealth or long life in exchange for understanding what endures beyond bodily loss.",
+        "Yama teaches that neither killer nor slain grasps the enduring innermost self—a verse later echoed directly in Bhagavad Gītā 2.19.",
+      ],
+    },
+    {
+      title: "Chāndogya Upaniṣad: Salt in Water",
+      citation: "Principal Upaniṣads · Chāndogya 6.8.7 (up:chandogya.6.8.7)",
+      visvarupaUrl:
+        "https://visvarupa.pages.dev/explore/upanishads/read/chandogya.6.8?v=up:chandogya.6.8.7",
+      paragraphs: [
+        "Through concrete experiments—dissolving salt in water, splitting a tiny banyan seed—Uddālaka Āruṇi guides his proud son Śvetaketu toward the quiet realization expressed in the refrain tat tvam asi (“you are that”).",
+        "Study lens: Notice how dialogue and everyday metaphor replace top-down memorization.",
+      ],
+    },
+    {
+      title: "Bṛhadāraṇyaka: Knowing the Self Directly",
+      citation: "Principal Upaniṣads · Bṛhadāraṇyaka 1.4.10 (up:brihadaranyaka.1.4.10)",
+      visvarupaUrl:
+        "https://visvarupa.pages.dev/explore/upanishads/read/brihadaranyaka.1.4?v=up:brihadaranyaka.1.4.10",
+      paragraphs: [
+        "The earliest and widest-ranging Upaniṣad proclaims ahaṃ brahmāsmi—pointing away from viewing oneself as a small, anxious outsider competing for status against a hostile universe.",
+        "Its debates also include formidable women philosophers such as Gārgī Vācaknavī and Maitreyī pressing Yājñavalkya on ultimate questions.",
+      ],
+    },
+    {
+      title: "Śreyas vs. Preyas: Good vs. Pleasant",
+      citation: "Principal Upaniṣads · Kaṭha Dialogue Framework",
+      visvarupaUrl:
+        "https://visvarupa.pages.dev/explore/upanishads/read/katha.1.2?v=up:katha.1.2.19",
+      paragraphs: [
+        "A central teaching of the Upaniṣads distinguishes śreyas (what genuinely nourishes long-term flourishing) from preyas (what flatters immediate appetite). Wisdom begins at the fork where both present themselves together.",
+      ],
+    },
+    {
+      title: "Dialogue Over Dogma",
+      citation: "Thirteen Principal Upaniṣads · Study Summary",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/upanishads/read/isha?v=up:isha.1",
+      paragraphs: [
+        "Meaning literally “sitting close beside,” the Upaniṣads preserve restless, questioning conversations between teachers, students, kings, and parents—inviting direct investigation rather than passive belief.",
+      ],
+    },
+  ],
+  "bhagavad-gita": [
+    {
+      title: "Ch. 1–2: Arjuna’s Grief & Crisis",
+      citation: "Bhagavad Gītā · 2.19 (bg:2.19)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/bhagavad-gita/read/2?v=bg:2.19",
+      paragraphs: [
+        "Facing teachers, uncles, and cousins on the field of Kurukṣetra, Arjuna drops his bow in moral exhaustion. Kṛṣṇa begins by separating what passes from enduring conscious awareness (2.19, echoing Kaṭha Upaniṣad 1.2.19).",
+        "Study lens: How do you distinguish compassionate steadiness from ignoring real human loss?",
+      ],
+    },
+    {
+      title: "Ch. 2.47: Action Without Clinging",
+      citation: "Bhagavad Gītā · 2.47 (bg:2.47)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/bhagavad-gita/read/2?v=bg:2.47",
+      paragraphs: [
+        "Public-domain English (Swami Swarupananda, 1909): “Thy right is to work only; but never to the fruits thereof. Be thou not the producer of the fruits of (thy) actions; neither let thy attachment be towards inaction.”",
+        "Key concept: niṣkāma karma — wholehearted effort freed from obsessive outcome-anxiety and equally guarded against laziness.",
+      ],
+    },
+    {
+      title: "Ch. 3: Why Inaction Is Not Neutral",
+      citation: "Bhagavad Gītā · 3.19 (bg:3.19)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/bhagavad-gita/read/3?v=bg:3.19",
+      paragraphs: [
+        "Kṛṣṇa observes that no embodied being rests completely idle for even a moment. The true discipline is not abandoning work for private comfort, but performing required action steadily without selfish grasping.",
+        "Study lens: Compare this with Marcus Aurelius on serving the common good in Meditations.",
+      ],
+    },
+    {
+      title: "Ch. 6 & 11: Steadiness & Vastness",
+      citation: "Bhagavad Gītā · Chapters 6 & 11 (Viśvarūpa)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/bhagavad-gita/read/2?v=bg:2.47",
+      paragraphs: [
+        "Chapter 6 treats the restless mind as a friend when trained and an enemy when unexamined. Chapter 11 reveals the overwhelming cosmic form (viśvarūpa), shattering Arjuna’s belief that he alone controls history’s tide.",
+      ],
+    },
+    {
+      title: "Ch. 12–17: Three Paths & Three Guṇas",
+      citation: "Bhagavad Gītā · Jñāna, Karma & Bhakti Yoga",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/bhagavad-gita/read/3?v=bg:3.19",
+      paragraphs: [
+        "Rather than locking every temperament into one practice, the Gītā weaves together clear discernment (jñāna), disciplined service (karma), and loving devotion (bhakti)—mapping how sattva (clarity), rajas (restless drive), and tamas (inertia) color our choices.",
+      ],
+    },
+    {
+      title: "Ch. 18.66: Beyond Rule Anxiety",
+      citation: "Bhagavad Gītā · 18.66 (bg:18.66)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/bhagavad-gita/read/18?v=bg:18.66",
+      paragraphs: [
+        "Closing the eighteen-chapter dialogue, Kṛṣṇa invites Arjuna to let go of anxious clinging to conflicting rules and act in grounded trust—then explicitly tells him to reflect fully and choose as he wishes.",
+        "Study note: Use the Viśvarūpa link above to compare public-domain Swarupananda and Ganguli notes verse by verse.",
+      ],
+    },
+  ],
+  "devi-mahatmya": [
+    {
+      title: "Ch. 1: Illusion & Awakening",
+      citation: "Mārkaṇḍeya Purāṇa · Devī Māhātmya 1.1 (dm:1.1)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/devi-mahatmya/read/1?v=dm:1.1",
+      paragraphs: [
+        "A deposed king (Suratha) and an exiled merchant (Samādhi) meet in a forest hermitage, baffled that they still grieve for families and kingdoms that betrayed them. The sage Medhas traces their trap to Mahāmāyā—binding attachment that narrows perception even in wise minds.",
+      ],
+    },
+    {
+      title: "Ch. 2: Unified Radiance",
+      citation: "Mārkaṇḍeya Purāṇa · Devī Māhātmya 2.9 (dm:2.9)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/devi-mahatmya/read/2?v=dm:2.9",
+      paragraphs: [
+        "When the shape-shifting tyrant Mahiṣāsura overthrows the gods individually, their combined anger and radiance merge into a single fierce goddess, Durgā—symbolizing how scattered strengths must unite to confront systemic force.",
+      ],
+    },
+    {
+      title: "Ch. 3–4: Victory & Gratitude",
+      citation: "Mārkaṇḍeya Purāṇa · Chapters 3–4 (Śakrādi Stuti)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/devi-mahatmya/read/2?v=dm:2.9",
+      paragraphs: [
+        "After the decisive battle against Mahiṣāsura, the gods’ hymn honors the goddess not merely as conqueror, but as modesty, compassion, wisdom, and refuge for the frightened.",
+      ],
+    },
+    {
+      title: "Ch. 5: Intelligence Within Every Being",
+      citation: "Mārkaṇḍeya Purāṇa · Devī Māhātmya 5.14 (dm:5.14)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/devi-mahatmya/read/5?v=dm:5.14",
+      paragraphs: [
+        "In the celebrated Yā Devī Sarvabhūteṣu hymn, the gods bow to the goddess dwelling within all living beings as consciousness, intelligence (buddhi), hunger, patience, peace, and compassion.",
+        "Study lens: How does recognizing shared intelligence inside every creature complicate demonizing opponents?",
+      ],
+    },
+    {
+      title: "Ch. 7–10: Multiplying Ego (Raktabīja)",
+      citation: "Mārkaṇḍeya Purāṇa · Chapters 7–10 (Śumbha & Niśumbha)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/devi-mahatmya/read/5?v=dm:5.14",
+      paragraphs: [
+        "Each drop of the demon Raktabīja’s blood spawns a clone—an unforgettable allegory for grievances, lies, or resentments that multiply whenever met with reactive anger alone. Discernment must absorb the impulse before it reproduces.",
+      ],
+    },
+    {
+      title: "Ch. 11: Fierce Defense & Sustaining Care",
+      citation: "Mārkaṇḍeya Purāṇa · Devī Māhātmya 11.3 (dm:11.3)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/devi-mahatmya/read/11?v=dm:11.3",
+      paragraphs: [
+        "The closing Nārāyaṇī Stuti unites fierce protection with nurturing continuity, honoring the goddess as the very foundation of earth, water, grain, and peaceful order.",
+      ],
+    },
+  ],
+  "kashmiri-shaivism": [
+    {
+      title: "Śiva Sūtras 1.1: Consciousness Is the Self",
+      citation: "Trika Corpus · Śiva Sūtras 1.1 (ks:ss.1.1)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/kashmiri-shaivism/read/ss.1?v=ks:ss.1.1",
+      paragraphs: [
+        "“Caitanyam ātmā” — Vasugupta’s opening aphorism cuts past titles, bodies, and anxious social scripts to identify free, living consciousness itself as the true self.",
+        "Unlike world-denying systems, Kashmir Śaivism celebrates everyday sensory experience as real expression rather than mere illusion.",
+      ],
+    },
+    {
+      title: "Śiva Sūtras 1.2: Contracted Knowledge as Bondage",
+      citation: "Trika Corpus · Śiva Sūtras 1.2 (ks:ss.1.2)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/kashmiri-shaivism/read/ss.1?v=ks:ss.1.2",
+      paragraphs: [
+        "“Jñānaṃ bandhaḥ” — fragmentary, rigid conceptual knowledge binds awareness by shrinking reality into small, defensive boxes.",
+        "Study lens: This critiques dogmatic rigidity and ego-driven certainty rather than rejecting careful empirical facts.",
+      ],
+    },
+    {
+      title: "Pratyabhijñāhṛdayam: Recognition, Not Escape",
+      citation: "Trika Corpus · Pratyabhijñāhṛdayam 1 (ks:ph.1)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/kashmiri-shaivism/read/ph?v=ks:ph.1",
+      paragraphs: [
+        "Kṣemarāja opens his concise masterpiece by stating that autonomous consciousness (citi) is the creative cause of the universe’s unfolding.",
+        "Key concept: pratyabhijñā (“recognition”) — discovering what was already present within experience instead of striving to leave the world behind.",
+      ],
+    },
+    {
+      title: "Spanda Kārikā: Dynamic Vibration",
+      citation: "Trika Corpus · Spanda Kārikā 1.1 (ks:sk.1.1)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/kashmiri-shaivism/read/sk.1?v=ks:sk.1.1",
+      paragraphs: [
+        "Reality is not a dead slab or passive mirror: it pulses with spanda—subtle, continuous creative movement linking quiet awareness and everyday action.",
+        "Study lens: Compare this embrace of movement with Stoic stillness or Patañjali’s calming of mental waves.",
+      ],
+    },
+    {
+      title: "Three Impurities (Malas)",
+      citation: "Trika Corpus · Conceptual Framework",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/kashmiri-shaivism/read/ss.1?v=ks:ss.1.2",
+      paragraphs: [
+        "Trika analyzes contraction through three layers: āṇava-mala (feeling inherently small or incomplete), māyīya-mala (seeing sharp separation between self and other), and kārma-mala (evaluating action purely by anxious self-interest).",
+      ],
+    },
+    {
+      title: "Everyday World as Classroom",
+      citation: "Trika Corpus · Study Summary (322 verses in Viśvarūpa)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/kashmiri-shaivism/read/ph?v=ks:ph.1",
+      paragraphs: [
+        "By refusing to split spirit from ordinary life, Kashmir Śaivism challenges readers to meet work, grief, art, and conversation with spacious presence rather than retreat.",
+      ],
+    },
+  ],
+  "ashtavakra-gita": [
+    {
+      title: "Ch. 1.1: Janaka’s Three Blunt Questions",
+      citation: "Aṣṭāvakra Gītā · 1.1 (ag:1.1)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/ashtavakra-gita/read/1?v=ag:1.1",
+      paragraphs: [
+        "King Janaka wastes no time on polite preliminaries: how is knowledge attained, how is liberation achieved, and how does dispassion arise?",
+        "His directness sets the stark, uncluttered tone of this twenty-chapter non-dual dialogue.",
+      ],
+    },
+    {
+      title: "Ch. 1.11: Bound or Free",
+      citation: "Aṣṭāvakra Gītā · 1.11 (ag:1.11)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/ashtavakra-gita/read/1?v=ag:1.11",
+      paragraphs: [
+        "Aṣṭāvakra responds with radical immediacy: whoever considers themselves bound remains bound, and whoever recognizes themselves as free is free—what the mind believes shapes its experience.",
+        "Study caution: Inner framing should never trivialize material imprisonment, illness, or structural injustice.",
+      ],
+    },
+    {
+      title: "Ch. 2.1: Stunned Recognition",
+      citation: "Aṣṭāvakra Gītā · 2.1 (ag:2.1)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/ashtavakra-gita/read/2?v=ag:2.1",
+      paragraphs: [
+        "Janaka responds with awe: quiet, stainless awareness was here all along, and only habitual misidentification kept him chasing distant attainment.",
+        "Key concept: sākṣī (the witness) — noticing changing moods and thoughts without mistaking oneself for the storm.",
+      ],
+    },
+    {
+      title: "Ch. 4–10: Desire & Renunciation Re-examined",
+      citation: "Aṣṭāvakra Gītā · Middle Chapters",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/ashtavakra-gita/read/2?v=ag:2.1",
+      paragraphs: [
+        "Rather than preaching harsh asceticism, Aṣṭāvakra points out that anxiously trying to push desires away keeps the ego just as tightly bound as chasing them.",
+      ],
+    },
+    {
+      title: "Ch. 18.1: Beyond Compulsive Striving",
+      citation: "Aṣṭāvakra Gītā · 18.1 (ag:18.1)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/ashtavakra-gita/read/18?v=ag:18.1",
+      paragraphs: [
+        "When clear understanding matures, compulsive self-improvement drops away like a waking dream—leaving calm responsiveness in place of frantic perfectionism.",
+      ],
+    },
+    {
+      title: "Radical Insight vs. Gradual Practice",
+      citation: "Aṣṭāvakra Gītā · Comparative Study Note (298 verses)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/ashtavakra-gita/read/1?v=ag:1.11",
+      paragraphs: [
+        "Read alongside Patañjali’s Yoga Sūtras, the Aṣṭāvakra Gītā highlights a timeless philosophical divide: is freedom won gradually through disciplined habit, or recognized directly right where you stand?",
+      ],
+    },
+  ],
+  "yoga-sutras": [
+    {
+      title: "Samādhipāda 1.2: Quieting Mental Waves",
+      citation: "Patañjali’s Yoga Sūtras · 1.2 (ys:1.2)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/yoga-sutras/read/1?v=ys:1.2",
+      paragraphs: [
+        "“Yogaś citta-vṛtti-nirodhaḥ” — Patañjali defines yoga as restraining the restless mind-stuff (citta) from twisting into reactive mental waves (vṛttis).",
+        "Translators debate whether nirodha means silencing thought altogether or watching thoughts without being hijacked by them.",
+      ],
+    },
+    {
+      title: "Samādhipāda 1.12: Practice & Letting Go",
+      citation: "Patañjali’s Yoga Sūtras · 1.12 (ys:1.12)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/yoga-sutras/read/1?v=ys:1.12",
+      paragraphs: [
+        "Steadiness comes from two paired disciplines: patient, repeated practice (abhyāsa) and non-attachment to craving outcomes (vairāgya).",
+        "Practice alone hardens into perfectionism; letting go alone drifts into apathy. Both belong together.",
+      ],
+    },
+    {
+      title: "Samādhipāda 1.33: Social Clarity",
+      citation: "Patañjali’s Yoga Sūtras · 1.33 (ys:1.33)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/yoga-sutras/read/1?v=ys:1.33",
+      paragraphs: [
+        "Patañjali grounds mental clarity in four everyday social attitudes: friendliness (maitrī) toward the happy, compassion (karuṇā) for the suffering, joy (muditā) for the virtuous, and equanimity (upekṣā) toward the harmful.",
+        "Study lens: Where does calm equanimity protect clarity, and where does it risk excusing repeated harm?",
+      ],
+    },
+    {
+      title: "Sādhanapāda 2.29: The Eight Limbs",
+      citation: "Patañjali’s Yoga Sūtras · 2.29 (ys:2.29)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/yoga-sutras/read/2?v=ys:2.29",
+      paragraphs: [
+        "The eight-limbed path (aṣṭāṅga) starts not with physical posture (āsana), but with ethical restraints toward others (yamas: non-harm, honesty, non-stealing, restraint, non-grasping) and personal observances (niyamas).",
+      ],
+    },
+    {
+      title: "The Five Kleśas (Sources of Affliction)",
+      citation: "Patañjali’s Yoga Sūtras · Sādhanapāda Overview",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/yoga-sutras/read/2?v=ys:2.29",
+      paragraphs: [
+        "Book 2 diagnoses suffering through five linked patterns: misperception (avidyā), rigid ego-identification (asmitā), craving (rāga), aversion (dveṣa), and clinging fear of loss (abhiniveśa).",
+      ],
+    },
+    {
+      title: "From Reactive Habit to Clear Presence",
+      citation: "Patañjali’s Yoga Sūtras · Study Summary (195 sūtras)",
+      visvarupaUrl: "https://visvarupa.pages.dev/explore/yoga-sutras/read/1?v=ys:1.12",
+      paragraphs: [
+        "Read alongside Vivekananda’s public-domain commentary linked on Viśvarūpa, Patañjali offers a practical psychology of attention—asking whether calm ethics and inner steadiness can sustain one another in ordinary life.",
+      ],
+    },
+  ],
 };
 
 export function getBookStory(bookId: string): StoryPage[] | undefined {
-  if (!Object.hasOwn(stories, bookId)) return undefined;
-  return stories[bookId].trim().split("\n").map(line => {
-    const separator = line.indexOf(" | ");
-    return {
-      title: line.slice(0, separator),
-      paragraphs: line.slice(separator + 3).split(" || "),
-    };
-  });
+  if (Object.hasOwn(sacredStudyGuides, bookId)) {
+    return sacredStudyGuides[bookId].map((page) => ({
+      ...page,
+      sourceKind: "sacred-study-guide" as const,
+    }));
+  }
+  if (!Object.hasOwn(companionStories, bookId)) return undefined;
+  return companionStories[bookId]
+    .trim()
+    .split("\n")
+    .map((line) => {
+      const separator = line.indexOf(" | ");
+      return {
+        title: line.slice(0, separator),
+        sourceKind: "companion-story" as const,
+        paragraphs: line.slice(separator + 3).split(" || "),
+      };
+    });
 }

@@ -1,12 +1,17 @@
-import test from "node:test";
 import assert from "node:assert/strict";
+import test from "node:test";
 import type { Book } from "@book-tale/shared";
 import {
   clearVisvarupaCache,
   extractSearchTerms,
+  extractVisvarupaLocusFromUrl,
+  fetchVisvarupaChapter,
+  fetchVisvarupaVerseByLocus,
   fetchVisvarupaVerses,
+  parseFullSacredVerse,
   parseSearchLoci,
   parseVerseMarkdown,
+  searchVisvarupaCanon,
   selectAnchorLoci,
 } from "./visvarupa.js";
 
@@ -90,14 +95,22 @@ test("parseVerseMarkdown rejects untrusted non-visvarupa URLs and unknown verses
   const evil = BG_247_SAMPLE.replaceAll("https://visvarupa.pages.dev", "https://evil.example");
   assert.equal(parseVerseMarkdown(evil, "bg:2.47"), null);
   assert.equal(
-    parseVerseMarkdown("The Thirteen Principal Upaniṣads has no chapter “isa”, so up:isa.1 does not exist.", "up:isa.1"),
+    parseVerseMarkdown(
+      "The Thirteen Principal Upaniṣads has no chapter “isa”, so up:isa.1 does not exist.",
+      "up:isa.1"
+    ),
     null
   );
 });
 
 test("fetchVisvarupaVerses handles non-sacred books, SSE responses, HTTP errors, and caching", async () => {
   clearVisvarupaCache();
-  const nonSacred: Book = { ...gitaBook, id: "on-liberty", mcpCorpus: undefined, collection: "classics" };
+  const nonSacred: Book = {
+    ...gitaBook,
+    id: "on-liberty",
+    mcpCorpus: undefined,
+    collection: "classics",
+  };
   assert.deepEqual(await fetchVisvarupaVerses(nonSacred, "harm principle"), []);
 
   const mockFetch: typeof fetch = async (_url, init) => {
@@ -161,4 +174,192 @@ test("selectAnchorLoci matches curated verified verse anchors for relevant terms
     ],
   };
   assert.deepEqual(selectAnchorLoci(withEvidence, ["karma", "results"]), ["bg:2.47"]);
+});
+
+test("extractVisvarupaLocusFromUrl and fetchVisvarupaVerseByLocus validate origin, corpus prefix, and parse live verses", async () => {
+  assert.equal(
+    extractVisvarupaLocusFromUrl(
+      "https://visvarupa.pages.dev/explore/bhagavad-gita/read/2?v=bg:2.47"
+    ),
+    "bg:2.47"
+  );
+  assert.equal(extractVisvarupaLocusFromUrl("https://evil.example/?v=bg:2.47"), null);
+  assert.equal(extractVisvarupaLocusFromUrl("https://visvarupa.pages.dev/x?v=bad/locus"), null);
+
+  const mockFetch: typeof fetch = async () =>
+    new Response(
+      `event: message\ndata: ${JSON.stringify({ result: { content: [{ type: "text", text: BG_247_SAMPLE }] } })}\n\n`,
+      { status: 200, headers: { "Content-Type": "text/event-stream" } }
+    );
+
+  // Cross-corpus locus must be rejected before calling fetch
+  assert.equal(
+    await fetchVisvarupaVerseByLocus(gitaBook, "mbh:1.1.209", { fetchImpl: mockFetch }),
+    null
+  );
+
+  const ref = await fetchVisvarupaVerseByLocus(gitaBook, "bg:2.47", { fetchImpl: mockFetch });
+  assert.ok(ref);
+  assert.equal(ref.locus, "bg:2.47");
+  assert.match(ref.excerpt ?? "", /fruits thereof/i);
+});
+
+test("parseFullSacredVerse, fetchVisvarupaChapter, and searchVisvarupaCanon handle structuredContent", async () => {
+  const structuredVerse = {
+    locus: "bg:2.47",
+    label: "Bhagavad Gītā 2.47",
+    chapter: { path: "2", name: "Sāṅkhya Yoga", verses: 2 },
+    verse: "47",
+    sanskrit: {
+      devanagari: "कर्मण्येवाधिकारस्ते",
+      iast: "karmaṇyevādhikāraste",
+      source: "The Gita Initiative",
+    },
+    english: {
+      verse_aligned: [
+        {
+          text: "Thy right is to work only; but never to the fruits thereof. ".repeat(6).trim(),
+          translator: "Swami Swarupananda",
+        },
+      ],
+    },
+    speaker: { speaker: "Śrī Kṛṣṇa" },
+    linked_entities: [
+      {
+        label: "niṣkāma karma",
+        kind: "concept",
+        url: "https://visvarupa.pages.dev/explore/bhagavad-gita/focus/gita:concept%2Fnishkama-karma",
+      },
+    ],
+    parallels: [
+      {
+        other: "mbh:6.24.47",
+        other_label: "Mahābhārata 6.24.47",
+        url: "https://visvarupa.pages.dev/explore/mahabharata/read/6.24?v=mbh:6.24.47",
+      },
+    ],
+    url: "https://visvarupa.pages.dev/explore/bhagavad-gita/read/2?v=bg:2.47",
+  };
+
+  const full = parseFullSacredVerse(
+    { text: "### Bhagavad Gītā 2.47", structuredContent: structuredVerse },
+    "bg:2.47"
+  );
+  assert.ok(full);
+  assert.equal(full.devanagari, "कर्मण्येवाधिकारस्ते");
+  assert.equal(full.iast, "karmaṇyevādhikāraste");
+  assert.equal(full.speaker, "Śrī Kṛṣṇa");
+  assert.ok(full.english.length > 260, "full reader English must not be truncated at 260 chars");
+  assert.equal(full.entities.length, 1);
+  assert.equal(full.parallels.length, 1);
+
+  const chapterFetch: typeof fetch = async (_url, init) => {
+    const body = JSON.parse(String(init?.body ?? "{}")) as {
+      params?: { name?: string; arguments?: { locus?: string } };
+    };
+    if (body.params?.name === "search_canon") {
+      return new Response(
+        JSON.stringify({
+          result: {
+            content: [
+              { type: "text", text: "1. [**niṣkāma karma**](https://visvarupa.pages.dev/x)" },
+            ],
+            structuredContent: {
+              results: [
+                {
+                  id: "gita:concept/nishkama-karma",
+                  label: "niṣkāma karma",
+                  kind: "concept",
+                  first_cited: "bg:2.47",
+                  url: "https://visvarupa.pages.dev/explore/bhagavad-gita/focus/gita:concept%2Fnishkama-karma",
+                },
+              ],
+            },
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    const locus = body.params?.arguments?.locus ?? "bg:2.1";
+    const num = locus.split(".").pop() ?? "1";
+    return new Response(
+      JSON.stringify({
+        result: {
+          content: [{ type: "text", text: `### Bhagavad Gītā 2.${num}` }],
+          structuredContent: {
+            ...structuredVerse,
+            locus,
+            verse: num,
+            label: `Bhagavad Gītā 2.${num}`,
+          },
+        },
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
+  };
+
+  const chapter = await fetchVisvarupaChapter(gitaBook, "2", {
+    fetchImpl: chapterFetch,
+    startVerse: 1,
+    limit: 10,
+  });
+  assert.equal(chapter.source, "visvarupa-live");
+  assert.equal(chapter.totalInChapter, 2);
+  assert.equal(chapter.verses.length, 2);
+  assert.equal(chapter.hasMore, false);
+
+  const search = await searchVisvarupaCanon(gitaBook, "karma", { fetchImpl: chapterFetch });
+  assert.equal(search.source, "visvarupa-live");
+  assert.equal(search.hits.length, 1);
+  assert.equal(search.hits[0].locus, "bg:2.47");
+});
+
+test("fetchVisvarupaChapter collapses identical section-aligned English (Mahabharata/Ramayana) to 1 card", async () => {
+  const mbhBook: Book = { ...gitaBook, id: "mahabharata", title: "Mahābhārata", mcpCorpus: "mbh" };
+  let fetchCount = 0;
+  const mbhFetch: typeof fetch = async (_url, init) => {
+    fetchCount += 1;
+    const body = JSON.parse(String(init?.body ?? "{}")) as {
+      params?: { arguments?: { locus?: string } };
+    };
+    const locus = body.params?.arguments?.locus ?? "mbh:1.1.1";
+    const num = locus.split(".").pop() ?? "1";
+    return new Response(
+      JSON.stringify({
+        result: {
+          content: [{ type: "text", text: `### Mahābhārata 1.1.${num}` }],
+          structuredContent: {
+            locus,
+            verse: num,
+            label: `Mahābhārata 1.1.${num}`,
+            chapter: { path: "1.1", name: "Anukramanika", verses: 209 },
+            sanskrit: null,
+            english: {
+              section_aligned: [
+                {
+                  title: "Section I · Anukramanika Parva",
+                  translator: "K. M. Ganguli",
+                  excerpt:
+                    "Om! Having bowed down to Narayana and Nara, the most exalted male being...",
+                },
+              ],
+            },
+            url: `https://visvarupa.pages.dev/explore/mahabharata/read/1.1?v=${locus}`,
+          },
+        },
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
+  };
+
+  const chapter = await fetchVisvarupaChapter(mbhBook, "1.1", {
+    fetchImpl: mbhFetch,
+    startVerse: 1,
+    limit: 25,
+  });
+  assert.equal(chapter.source, "visvarupa-live");
+  assert.equal(chapter.verses.length, 1);
+  assert.equal(chapter.verses[0].sectionAligned, true);
+  assert.equal(chapter.hasMore, false);
+  assert.equal(fetchCount, 2);
 });

@@ -2,10 +2,12 @@ import type {
   AuthSessionResponse,
   AuthUser,
   BookPagesResponse,
+  BookReferenceLink,
   CustomGlossaryEntry,
   DebatePassageSeed,
   DigestRequest,
   DigestResponse,
+  FullSacredVerse,
   GroupMemoryItem,
   GroupMemoryNominateRequest,
   GroupMemoryReviewRequest,
@@ -16,6 +18,9 @@ import type {
   ReadingProgress,
   RecapRequest,
   RecapResponse,
+  SacredChapterResponse,
+  SacredOverviewResponse,
+  SacredSearchResponse,
   SarvamKeyStatus,
   TranslateRequest,
   TranslateResponse,
@@ -664,4 +669,57 @@ export function deleteFlashcard(id: string) {
   return request<{ deleted: boolean; id: string }>(`/api/flashcards/${encodeURIComponent(id)}`, {
     method: "DELETE",
   });
+}
+
+export function getVisvarupaContext(
+  bookId: string,
+  params: { locus?: string; q?: string },
+  signal?: AbortSignal
+) {
+  const qs = new URLSearchParams();
+  if (params.locus) qs.set("locus", params.locus);
+  else if (params.q) qs.set("q", params.q);
+  return request<{
+    refs: BookReferenceLink[];
+    source: "visvarupa-live" | "fallback" | "local-only";
+  }>(`/api/books/${encodeURIComponent(bookId)}/visvarupa?${qs.toString()}`, { signal });
+}
+
+export function getSacredOverview(bookId: string, signal?: AbortSignal) {
+  return request<SacredOverviewResponse>(
+    `/api/books/${encodeURIComponent(bookId)}/sacred/overview`,
+    { signal }
+  );
+}
+
+export function getSacredChapter(
+  bookId: string,
+  params: { path: string; prefix?: string; start?: number; limit?: number },
+  signal?: AbortSignal
+) {
+  const qs = new URLSearchParams();
+  qs.set("path", params.path);
+  if (params.prefix) qs.set("prefix", params.prefix);
+  if (params.start) qs.set("start", String(params.start));
+  if (params.limit) qs.set("limit", String(params.limit));
+  return request<SacredChapterResponse>(
+    `/api/books/${encodeURIComponent(bookId)}/sacred/chapter?${qs.toString()}`,
+    { signal }
+  );
+}
+
+export function getSacredVerse(bookId: string, locus: string, signal?: AbortSignal) {
+  const qs = new URLSearchParams({ locus });
+  return request<{ verse: FullSacredVerse }>(
+    `/api/books/${encodeURIComponent(bookId)}/sacred/verse?${qs.toString()}`,
+    { signal }
+  );
+}
+
+export function searchSacredCanon(bookId: string, query: string, signal?: AbortSignal) {
+  const qs = new URLSearchParams({ q: query });
+  return request<SacredSearchResponse>(
+    `/api/books/${encodeURIComponent(bookId)}/sacred/search?${qs.toString()}`,
+    { signal }
+  );
 }

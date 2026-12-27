@@ -1,9 +1,15 @@
+import type {
+  Book,
+  BookReferenceLink,
+  VoiceOptionsResponse,
+  VoiceSettings,
+} from "@book-tale/shared";
+import { ArrowLeft, ArrowRight, ExternalLink, LoaderCircle, Square, Volume2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, LoaderCircle, Square, Volume2 } from "lucide-react";
-import type { Book, VoiceOptionsResponse, VoiceSettings } from "@book-tale/shared";
 import {
   clearStoredBookVoiceSettings,
   getReadingProgress,
+  getVisvarupaContext,
   getVoiceOptions,
   readLocalProgress,
   saveReadingProgress,
@@ -18,10 +24,25 @@ import {
   readBookVoice,
   readSoundPrefs,
 } from "../../audio/soundPrefs";
-import { getBookStory, type StoryPage } from "../../bookStories";
+import { getBookStory, type StoryPage, type StorySourceKind } from "../../bookStories";
 import { SoundMixer } from "../../components/SoundMixer";
 import { VoiceSettingsPanel } from "../../components/VoiceSettingsPanel";
 import { playChunk, speakInBrowser, startPageSound } from "./audioPlayback";
+
+const SOURCE_LABELS: Record<StorySourceKind, string> = {
+  "companion-story": "An original companion story inspired by the book’s themes",
+  "sacred-study-guide": "Viśvarūpa locus-anchored study guide · Live verse context when online",
+};
+
+function extractLocus(url?: string): string | undefined {
+  if (!url) return undefined;
+  try {
+    const locus = new URL(url).searchParams.get("v")?.trim();
+    return locus && /^[a-z]{2,4}:[a-z0-9.]+$/i.test(locus) ? locus : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export function CuratedStoryReader({
   book,
@@ -49,8 +70,11 @@ export function CuratedStoryReader({
   const [fallbackNotice, setFallbackNotice] = useState("");
   const [savedVoice, setSavedVoice] = useState(() => readBookVoice(book));
   const [voiceOptions, setVoiceOptions] = useState<VoiceOptionsResponse | null>(null);
+  const [liveVerse, setLiveVerse] = useState<BookReferenceLink | null>(null);
+  const [liveVerseLoading, setLiveVerseLoading] = useState(false);
   const stopPreviewRef = useRef<(() => void) | null>(null);
-  // The original companion text is English. Translations use their own language settings.
+  const visvarupaCacheRef = useRef(new Map<string, BookReferenceLink | null>());
+  // The curated reader text is English; translations use their own language settings.
   const voice: VoiceSettings = { ...savedVoice, languageCode: "en-IN" };
   const usingBookVoice =
     voice.ttsModel === "bulbul:v4-flash" && isUsingBookSignatureVoice(book, voice);
@@ -119,6 +143,49 @@ export function CuratedStoryReader({
 
   const page = story?.[index];
   const last = Boolean(story?.length && index === story.length - 1);
+  const activeSourceKind = page?.sourceKind;
+  const activeLocus = useMemo(
+    () => (page?.sourceKind === "sacred-study-guide" ? extractLocus(page.visvarupaUrl) : undefined),
+    [page?.sourceKind, page?.visvarupaUrl]
+  );
+
+  useEffect(() => {
+    if (!activeLocus || !book.mcpCorpus || activeSourceKind !== "sacred-study-guide") {
+      setLiveVerse(null);
+      setLiveVerseLoading(false);
+      return;
+    }
+    const cacheKey = `${book.id}::${activeLocus}`;
+    if (visvarupaCacheRef.current.has(cacheKey)) {
+      setLiveVerse(visvarupaCacheRef.current.get(cacheKey) ?? null);
+      setLiveVerseLoading(false);
+      return;
+    }
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setLiveVerse(null);
+      setLiveVerseLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    setLiveVerse(null);
+    setLiveVerseLoading(true);
+    void getVisvarupaContext(book.id, { locus: activeLocus }, controller.signal)
+      .then(({ refs }) => {
+        if (controller.signal.aborted) return;
+        const first = refs[0] ?? null;
+        visvarupaCacheRef.current.set(cacheKey, first);
+        setLiveVerse(first);
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        visvarupaCacheRef.current.set(cacheKey, null);
+        setLiveVerse(null);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLiveVerseLoading(false);
+      });
+    return () => controller.abort();
+  }, [activeLocus, activeSourceKind, book.id, book.mcpCorpus]);
 
   function stopNarration() {
     narration.current?.abort();
@@ -255,7 +322,9 @@ export function CuratedStoryReader({
           {book.title}
         </h1>
         <p className="story-author">{book.author}</p>
-        <p className="story-source">An original companion story inspired by the book’s themes</p>
+        <p className="story-source">
+          {page ? SOURCE_LABELS[page.sourceKind] : "Curated reading guide"}
+        </p>
         <a className="story-back" href={`#/read/${encodeURIComponent(book.id)}`}>
           Open reading and translation tools <ArrowRight size={15} />
         </a>
@@ -292,12 +361,36 @@ export function CuratedStoryReader({
           </div>
           <div className="story-book">
             <article className="story-sheet" aria-live="polite" aria-atomic="true">
+              {page.citation && <p className="story-citation">{page.citation}</p>}
               <h2>{page.title}</h2>
               <div className="story-paragraphs">
                 {page.paragraphs.map((paragraph) => (
                   <p key={paragraph}>{paragraph}</p>
                 ))}
               </div>
+              {page.visvarupaUrl && (
+                <div className="story-reference-box">
+                  <a
+                    className="story-visvarupa-link"
+                    href={page.visvarupaUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Open in Viśvarūpa <ExternalLink size={14} />
+                  </a>
+                  {liveVerseLoading && (
+                    <span className="story-live-status">Checking live Viśvarūpa excerpt…</span>
+                  )}
+                  {!liveVerseLoading && liveVerse?.excerpt && (
+                    <blockquote className="story-live-excerpt">
+                      <span className="story-live-label">
+                        Live from Viśvarūpa · {liveVerse.label}
+                      </span>
+                      <p>{liveVerse.excerpt}</p>
+                    </blockquote>
+                  )}
+                </div>
+              )}
               {last && (
                 <p className="story-thesis">
                   <strong>For the debate</strong> {book.thesis}
@@ -325,7 +418,7 @@ export function CuratedStoryReader({
               </div>
             )}
           </div>
-          <div className="story-controls" aria-label="Reading controls">
+          <nav className="story-controls" aria-label="Reading controls">
             <button
               type="button"
               className="outline story-prev"
@@ -377,7 +470,7 @@ export function CuratedStoryReader({
             <p className="story-count" aria-live="polite">
               Page {index + 1} of {story?.length}
             </p>
-          </div>
+          </nav>
           {fallbackNotice && (
             <p className="story-count" role="status">
               {fallbackNotice}
@@ -392,7 +485,7 @@ export function CuratedStoryReader({
       ) : (
         <section className="story-book">
           <div className="story-sheet story-empty">
-            <p>A companion story is unavailable for this title.</p>
+            <p>A curated reading excerpt or study guide is unavailable for this title.</p>
             <p>{book.thesis}</p>
             <button type="button" className="primary" onClick={onDebate}>
               Start debate <ArrowRight size={17} />

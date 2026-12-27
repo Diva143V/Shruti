@@ -2,7 +2,8 @@ import { RESEARCH_UPLOAD_SECTION, UPLOAD_SECTION_NAME_LIMIT } from "@book-tale/s
 import { Router } from "express";
 import multer from "multer";
 import { z } from "zod";
-import { books } from "../books.js";
+import { books, getBookById } from "../books.js";
+import { getSacredOverview } from "../catalog/sacredSyllabus.js";
 import type { AppConfig } from "../config.js";
 import {
   chunkDocumentPages,
@@ -26,6 +27,13 @@ import {
   updateUploadStructure,
 } from "../uploads.js";
 import { resolveSarvamKey } from "../userKeys.js";
+import {
+  fetchFullSacredVerse,
+  fetchVisvarupaChapter,
+  fetchVisvarupaVerseByLocus,
+  fetchVisvarupaVerses,
+  searchVisvarupaCanon,
+} from "../visvarupa.js";
 import { readBookIdParam } from "./helpers.js";
 
 const readingProgressSchema = z.object({
@@ -139,6 +147,111 @@ export function createBooksRouter(options: {
   router.get("/catalog", (_req, res) => res.json(books));
   router.get("/books", async (_req, res) =>
     res.json([...books, ...(await listUploads(res.locals.owner))])
+  );
+
+  router.get("/books/:id/visvarupa", limiter.rateLimit(60, "visvarupa"), async (req, res) => {
+    const bookId = readBookIdParam(req.params.id);
+    const book = getBookById(bookId);
+    if (!book) {
+      res.status(404).json({ error: "Book not found." });
+      return;
+    }
+    if (!book.mcpCorpus) {
+      res.json({ refs: [], source: "local-only" });
+      return;
+    }
+    const rawLocus = typeof req.query.locus === "string" ? req.query.locus.trim() : "";
+    const rawQuery = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 200) : "";
+    if (rawLocus) {
+      const ref = await fetchVisvarupaVerseByLocus(book, rawLocus, { timeoutMs: 3_000 });
+      res.json({ refs: ref ? [ref] : [], source: ref ? "visvarupa-live" : "fallback" });
+      return;
+    }
+    if (rawQuery) {
+      const refs = await fetchVisvarupaVerses(book, rawQuery, { timeoutMs: 3_000 });
+      res.json({ refs, source: refs.length ? "visvarupa-live" : "fallback" });
+      return;
+    }
+    res.status(400).json({ error: "Provide either a locus or q parameter." });
+  });
+
+  router.get("/books/:id/sacred/overview", (req, res) => {
+    const book = getBookById(readBookIdParam(req.params.id));
+    if (!book) {
+      res.status(404).json({ error: "Book not found." });
+      return;
+    }
+    const overview = getSacredOverview(book);
+    if (!overview) {
+      res.status(404).json({ error: "Not a sacred text." });
+      return;
+    }
+    res.json(overview);
+  });
+
+  router.get(
+    "/books/:id/sacred/chapter",
+    limiter.rateLimit(60, "sacred-chapter"),
+    async (req, res) => {
+      const book = getBookById(readBookIdParam(req.params.id));
+      if (!book?.mcpCorpus) {
+        res.status(404).json({ error: "Sacred text not found." });
+        return;
+      }
+      const path = typeof req.query.path === "string" ? req.query.path.trim() : "";
+      if (!path) {
+        res.status(400).json({ error: "Missing chapter path." });
+        return;
+      }
+      const startVerse = Number.parseInt(String(req.query.start ?? "1"), 10);
+      const limit = Number.parseInt(String(req.query.limit ?? "25"), 10);
+      const locusPrefix =
+        typeof req.query.prefix === "string" ? req.query.prefix.trim() : undefined;
+      const chapter = await fetchVisvarupaChapter(book, path, {
+        locusPrefix,
+        startVerse: Number.isFinite(startVerse) ? startVerse : 1,
+        limit: Number.isFinite(limit) ? limit : 25,
+      });
+      res.json(chapter);
+    }
+  );
+
+  router.get("/books/:id/sacred/verse", limiter.rateLimit(90, "sacred-verse"), async (req, res) => {
+    const book = getBookById(readBookIdParam(req.params.id));
+    if (!book?.mcpCorpus) {
+      res.status(404).json({ error: "Sacred text not found." });
+      return;
+    }
+    const locus = typeof req.query.locus === "string" ? req.query.locus.trim() : "";
+    if (!locus) {
+      res.status(400).json({ error: "Missing locus parameter." });
+      return;
+    }
+    const verse = await fetchFullSacredVerse(book, locus, { timeoutMs: 4_000 });
+    if (!verse) {
+      res.status(404).json({ error: "Verse not found or Viśvarūpa is unreachable." });
+      return;
+    }
+    res.json({ verse });
+  });
+
+  router.get(
+    "/books/:id/sacred/search",
+    limiter.rateLimit(60, "sacred-search"),
+    async (req, res) => {
+      const book = getBookById(readBookIdParam(req.params.id));
+      if (!book?.mcpCorpus) {
+        res.status(404).json({ error: "Sacred text not found." });
+        return;
+      }
+      const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+      if (!q) {
+        res.status(400).json({ error: "Missing q query parameter." });
+        return;
+      }
+      const results = await searchVisvarupaCanon(book, q);
+      res.json(results);
+    }
   );
 
   router.get("/books/:id/reading", async (req, res) => {
