@@ -9,7 +9,7 @@ import {
 } from "@book-tale/shared";
 import { fileURLToPath } from "node:url";
 import { books } from "./books.js";
-import { debate, generateDigest, recap, mode } from "./debate.js";
+import { debate, generateDigest, recap } from "./debate.js";
 import {
   GroupMemoryError,
   deriveGroupBankId,
@@ -54,6 +54,7 @@ export function createApp(
     journalStore?: JournalStore;
     progressStore?: ProgressStore;
     dbReady?: boolean;
+    pingDb?: () => Promise<void>;
     authService?: AuthService;
   } = {}
 ) {
@@ -62,6 +63,7 @@ const voiceReady = Boolean(options.voiceReady);
 const journalStore = options.journalStore ?? createNoopJournalStore();
 const progressStore = options.progressStore ?? createNoopProgressStore();
 const dbReady = Boolean(options.dbReady);
+const pingDb = options.pingDb;
 const authService = options.authService;
 const authEnabled = Boolean(authService?.enabled);
 const app = express();
@@ -111,10 +113,29 @@ function rateLimit(maxPerMinute: number, bucketName: string) {
   };
 }
 
-app.use((_req, res, next) => {
+app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  res.setHeader(
+    "Content-Security-Policy",
+    [
+      "default-src 'self'",
+      "script-src 'self'",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' https://fonts.gstatic.com data:",
+      "img-src 'self' data: blob:",
+      "media-src 'self' data: blob:",
+      "worker-src 'self' blob:",
+      "connect-src 'self' wss: ws: https://api.sarvam.ai",
+      "frame-ancestors 'self'",
+      "base-uri 'self'",
+      "object-src 'none'",
+    ].join("; ")
+  );
+  if (config.isProduction || req.secure) {
+    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  }
   next();
 });
 app.use("/api", (req, res, next) => {
@@ -175,7 +196,8 @@ app.get("/api/health/ready", async (_req, res) => {
     return;
   }
   try {
-    await journalStore.list("__health_check__");
+    if (pingDb) await pingDb();
+    else await journalStore.list("__health_check__");
     res.json({ status: "ok", db: "ok", mode: config.sarvamMode });
   } catch (error) {
     logMemoryError("health-ready", error);
@@ -399,7 +421,8 @@ app.get("/api/voice/options", (_req, res) => res.json(VOICE_OPTIONS));
 
 function rateLimitByIp(maxPerMinute: number, bucketName: string) {
   return (req: express.Request, res: express.Response, next: express.NextFunction) => {
-    const ownerOrIp = res.locals.owner ? `owner:${res.locals.owner}` : `ip:${req.ip || "anon"}`;
+    const ownerOrIp =
+      authEnabled && res.locals.owner ? `owner:${res.locals.owner}` : `ip:${req.ip || "anon"}`;
     if (!consumeRateLimit(`${bucketName}:${ownerOrIp}`, maxPerMinute)) {
       res.status(429).json({ error: "Too many requests. Please wait a moment and try again." });
       return;
@@ -711,6 +734,12 @@ app.delete("/api/settings/sarvam-key", rateLimitByIp(15, "sarvam-key-clear"), (_
   res.json(clearSarvamKey(res.locals.owner, config.sarvamApiKey));
 });
 
+const journalCitationSchema = z.object({
+  messageIndex: z.number().int().min(0).max(23),
+  status: z.enum(["grounded", "unverified_citations", "insufficient_evidence", "no_source_pdf"]).optional(),
+  verifiedPages: z.array(z.number().int().min(1).max(5000)).max(12).optional(),
+  verseLoci: z.array(z.string().trim().min(1).max(80)).max(8).optional(),
+});
 const journalEntrySchema = z.object({
   id: z.string().trim().min(1).max(128),
   bookId: z.string().trim().min(1).max(160),
@@ -719,10 +748,12 @@ const journalEntrySchema = z.object({
   bookGenre: z.string().trim().min(1).max(100),
   thesis: z.string().trim().min(1).max(1000),
   savedAt: z.string().datetime(),
+  updatedAt: z.string().datetime().optional(),
   mode: z.enum(["demo", "live"]),
   turnCount: z.number().int().min(1).max(24),
   messages: z.array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().trim().min(1).max(4000) })).min(1).max(24),
   recapNote: z.string().trim().max(2000).optional(),
+  citations: z.array(journalCitationSchema).max(24).optional(),
 });
 const journalNoteSchema = z.object({
   recapNote: z.string().trim().max(2000).optional(),
@@ -924,7 +955,7 @@ app.patch("/api/books/:id/upload-section", rateLimit(30, "upload-section"), asyn
   res.json(updated);
 });
 app.get("/api/books/:id/cover", async (req, res) => {
-  const cover = await getUploadCover(res.locals.owner, req.params.id);
+  const cover = await getUploadCover(res.locals.owner, readBookIdParam(req.params.id));
   if (!cover) {
     res.status(404).json({ error: "Cover not found." });
     return;
@@ -987,12 +1018,13 @@ app.post("/api/translate", rateLimitByIp(20, "translate"), async (req, res) => {
   });
 });
 app.delete("/api/books/:id", async (req, res) => {
-  const deleted = await deleteUpload(res.locals.owner, req.params.id);
+  const bookId = readBookIdParam(req.params.id);
+  const deleted = await deleteUpload(res.locals.owner, bookId);
   if (!deleted) {
     res.status(404).json({ error: "Uploaded book not found." });
     return;
   }
-  res.json({ deleted: true, id: req.params.id });
+  res.json({ deleted: true, id: bookId });
 });
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024, files: 1, fields: 0 } });
 app.post("/api/books/upload", rateLimit(10, "upload"), upload.single("file"), async (req, res) => {

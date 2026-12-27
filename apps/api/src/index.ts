@@ -57,6 +57,7 @@ try {
     journalStore,
     progressStore,
     dbReady: Boolean(pool),
+    pingDb: pool ? () => pool.query("SELECT 1").then(() => undefined) : undefined,
     authService,
   });
   workflow.start();

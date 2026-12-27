@@ -238,6 +238,13 @@ export interface HealthResponse {
   authEnabled?: boolean;
 }
 
+export interface JournalCitationSummary {
+  messageIndex: number;
+  status?: GroundingStatus;
+  verifiedPages?: number[];
+  verseLoci?: string[];
+}
+
 export interface JournalEntry {
   id: string;
   bookId: string;
@@ -246,10 +253,12 @@ export interface JournalEntry {
   bookGenre: string;
   thesis: string;
   savedAt: string;
+  updatedAt?: string;
   mode: "demo" | "live";
   turnCount: number;
   messages: Message[];
   recapNote?: string;
+  citations?: JournalCitationSummary[];
 }
 
 /**

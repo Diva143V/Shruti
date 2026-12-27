@@ -92,7 +92,7 @@ export async function createPostgresJournalStore(pool: pg.Pool): Promise<Journal
         );
         if (!existing.rows.length) return undefined;
         const current = existing.rows[0].data as JournalEntry;
-        const updated: JournalEntry = { ...current };
+        const updated: JournalEntry = { ...current, updatedAt: new Date().toISOString() };
         if (cleaned) updated.recapNote = cleaned;
         else delete updated.recapNote;
         await client.query(

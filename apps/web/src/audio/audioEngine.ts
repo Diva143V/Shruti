@@ -47,7 +47,7 @@ class ImmersiveAudioEngine {
   private cueRevision = 0;
   private ambienceVolume = 0.18;
   private sfxVolume = 0.32;
-  private ambienceEnabled = true;
+  private ambienceEnabled = false;
   private sfxEnabled = true;
   private audioBufferCache = new Map<string, Promise<AudioBuffer>>();
 

@@ -6,7 +6,7 @@ services:
     region: singapore
     buildCommand: npm ci && npm run build
     startCommand: npm start
-    healthCheckPath: /api/health
+    healthCheckPath: /api/health/ready
     envVars:
       - key: NODE_VERSION
         value: "22"
@@ -36,3 +36,6 @@ services:
         sync: false
       - key: SUPABASE_SECRET_KEY
         sync: false
+      # Secret used to HMAC-hash book-club group invite codes before storing/querying.
+      - key: GROUP_HASH_SECRET
+        generateValue: true

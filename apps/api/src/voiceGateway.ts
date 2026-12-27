@@ -18,6 +18,7 @@ import type { AuthService } from "./auth.js";
 import { books } from "./books.js";
 import type { AppConfig } from "./config.js";
 import { buildSystemPrompt, generateDigest, splitSpokenSegments } from "./debate.js";
+import { applyProEmotionTags } from "./emotionTags.js";
 import { verifyReply } from "./grounding.js";
 import {
   deriveGroupHash,
@@ -322,7 +323,7 @@ async function synthesizeV4ProRest(
       },
       signal,
       body: JSON.stringify({
-        text: chunk,
+        text: applyProEmotionTags(chunk, "bulbul:v4-pro"),
         language_code: voice.languageCode,
         model: "bulbul:v4-pro",
         speaker: voice.speaker,
@@ -993,7 +994,46 @@ export function attachVoiceGateway(
     let activeReplyId: string | null = null;
     let activeReplyAbort: AbortController | null = null;
     const recentTurnTimestamps: number[] = [];
+    const seenTurnIds = new Set<string>();
+    const playedSegmentsByReply = new Map<string, Set<string>>();
     let closed = false;
+
+    const recordTurnId = (turnId: string): boolean => {
+      if (seenTurnIds.has(turnId)) return false;
+      seenTurnIds.add(turnId);
+      if (seenTurnIds.size > 64) {
+        const oldest = seenTurnIds.values().next().value;
+        if (oldest !== undefined) seenTurnIds.delete(oldest);
+      }
+      return true;
+    };
+
+    const sanitizeHistory = (rawMessages: Message[] | undefined): Message[] => {
+      const sanitized: Message[] = [];
+      for (const msg of rawMessages ?? []) {
+        const expectedRole = sanitized.length % 2 === 0 ? "user" : "assistant";
+        if (msg.role === expectedRole) sanitized.push(msg);
+      }
+      if (sanitized.at(-1)?.role === "user") {
+        sanitized.pop();
+      }
+      return sanitized;
+    };
+
+    const ensureLiveApiKey = (turnId: string): string | null => {
+      const activeApiKey = resolveSarvamKey(owner, config.sarvamApiKey);
+      if (config.sarvamMode === "live" && !activeApiKey) {
+        sendEvent({
+          type: "error",
+          code: "TTS_CONFIG_ERROR",
+          message: "Add a Sarvam API key in Voice settings or .env to use live voice.",
+          turnId,
+        });
+        sendEvent({ type: "session.state", state: "ready" });
+        return null;
+      }
+      return activeApiKey;
+    };
 
     const sendEvent = (event: VoiceServerEvent) => {
       if (closed || ws.readyState !== ws.OPEN) return;
@@ -1085,8 +1125,8 @@ export function attachVoiceGateway(
       sendEvent({ type: "session.state", state: "responding" });
 
       const isCurrent = () => !closed && activeReplyId === replyId && !abort.signal.aborted;
-      const defaultEvidenceIds =
-        book.source !== "upload" && book.evidence?.length ? [book.evidence[0].id] : undefined;
+      // Avoid hardcoding book.evidence[0].id onto every spoken sentence without sentence-level matching.
+      const defaultEvidenceIds = undefined;
 
       try {
         let assembledText = "";
@@ -1414,6 +1454,16 @@ export function attachVoiceGateway(
 
       const event = parsed.data;
       if (event.type === "segment.played") {
+        let acked = playedSegmentsByReply.get(event.replyId);
+        if (!acked) {
+          acked = new Set<string>();
+          playedSegmentsByReply.set(event.replyId, acked);
+          if (playedSegmentsByReply.size > 16) {
+            const oldest = playedSegmentsByReply.keys().next().value;
+            if (oldest !== undefined) playedSegmentsByReply.delete(oldest);
+          }
+        }
+        acked.add(event.segmentId);
         return;
       }
 
@@ -1425,6 +1475,7 @@ export function attachVoiceGateway(
       }
 
       if (event.type === "turn.start") {
+        if (!recordTurnId(event.turnId)) return;
         if (!checkRateLimit()) return;
         if (activeReplyId) stopActiveReply(true);
         clearTurn();
@@ -1432,32 +1483,14 @@ export function attachVoiceGateway(
         const resolvedVoice = event.voice
           ? resolveVoiceSettings(event.voice)
           : { ...DEFAULT_VOICE_SETTINGS };
-        const activeApiKey = resolveSarvamKey(owner, config.sarvamApiKey);
-        if (config.sarvamMode === "live" && !activeApiKey) {
-          sendEvent({
-            type: "error",
-            code: "TTS_CONFIG_ERROR",
-            message: "Add a Sarvam API key in Voice settings or .env to use live voice.",
-            turnId: event.turnId,
-          });
-          sendEvent({ type: "session.state", state: "ready" });
-          return;
-        }
-        const rawMessages = event.messages ?? [];
-        const sanitizedMessages: Message[] = [];
-        for (const msg of rawMessages) {
-          const expectedRole = sanitizedMessages.length % 2 === 0 ? "user" : "assistant";
-          if (msg.role === expectedRole) sanitizedMessages.push(msg);
-        }
-        if (sanitizedMessages.at(-1)?.role === "user") {
-          sanitizedMessages.pop();
-        }
+        const activeApiKey = ensureLiveApiKey(event.turnId);
+        if (activeApiKey === null) return;
         const ctx: TurnContext = {
           turnId: event.turnId,
           mode: event.mode ?? "debate",
           groupCode: event.groupCode,
           useMemory: event.useMemory,
-          messages: sanitizedMessages,
+          messages: sanitizeHistory(event.messages),
           interruptedSegment: event.interruptedSegment,
           voice: resolvedVoice,
           customPrompt: event.customPrompt,
@@ -1527,15 +1560,17 @@ export function attachVoiceGateway(
       }
 
       if (event.type === "turn.text") {
+        if (!recordTurnId(event.turnId)) return;
         if (!checkRateLimit()) return;
         if (activeReplyId) stopActiveReply(true);
         clearTurn();
+        if (ensureLiveApiKey(event.turnId) === null) return;
         const ctx: TurnContext = {
           turnId: event.turnId,
           mode: event.mode ?? "debate",
           groupCode: event.groupCode,
           useMemory: event.useMemory,
-          messages: event.messages ?? [],
+          messages: sanitizeHistory(event.messages),
           interruptedSegment: event.interruptedSegment,
           voice: event.voice ? resolveVoiceSettings(event.voice) : { ...DEFAULT_VOICE_SETTINGS },
           customPrompt: event.customPrompt,
