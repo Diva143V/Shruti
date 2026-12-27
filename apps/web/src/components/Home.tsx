@@ -351,11 +351,7 @@ export function Home() {
   const [navigationOpen, setNavigationOpen] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
   const navigationButton = useRef<HTMLButtonElement>(null);
-  const prefersReducedMotion =
-    typeof window !== "undefined" &&
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const { story, stage, chapter, showChapters } = useBookScroll(!prefersReducedMotion);
+  const { story, stage, chapter, showChapters } = useBookScroll(true);
 
   const [user, setUser] = useState<AuthUser | null>(null);
   const [hasSarvamKey, setHasSarvamKey] = useState<boolean | null>(null);

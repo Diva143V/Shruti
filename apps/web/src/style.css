@@ -3491,9 +3491,9 @@ svg {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  :where(:not(.landing, .landing *)),
+  :where(:not(.landing, .landing *))::before,
+  :where(:not(.landing, .landing *))::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
