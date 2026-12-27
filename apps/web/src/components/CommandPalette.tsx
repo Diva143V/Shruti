@@ -7,20 +7,17 @@ import {
   LibraryBig,
   MessagesSquare,
   NotebookPen,
-  Palette,
   Search,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useThemeStore } from "../stores/useThemeStore";
-import { THEME_OPTIONS } from "../theme";
 import { Modal } from "./Modal";
 
 export interface CommandItem {
   id: string;
   label: string;
   subtitle: string;
-  group: "Navigate" | "Books" | "Themes" | "Tools";
+  group: "Navigate" | "Books" | "Tools";
   icon: typeof BookOpen;
   onSelect: () => void;
 }
@@ -45,7 +42,6 @@ export function CommandPalette({
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
-  const setTheme = useThemeStore((state) => state.setTheme);
 
   useEffect(() => {
     if (open) {
@@ -98,15 +94,6 @@ export function CommandPalette({
       },
     ];
 
-    const themeItems: CommandItem[] = THEME_OPTIONS.map((opt) => ({
-      id: `theme-${opt.id}`,
-      label: `Theme: ${opt.label}`,
-      subtitle: opt.description,
-      group: "Themes",
-      icon: Palette,
-      onSelect: () => setTheme(opt.id),
-    }));
-
     const bookItems: CommandItem[] = books.flatMap((book) => [
       {
         id: `read-${book.id}`,
@@ -126,8 +113,8 @@ export function CommandPalette({
       },
     ]);
 
-    return [...base, ...themeItems, ...bookItems];
-  }, [books, onDebateBook, onNavigate, onOpenBook, onOpenShortcuts, setTheme]);
+    return [...base, ...bookItems];
+  }, [books, onDebateBook, onNavigate, onOpenBook, onOpenShortcuts]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -176,7 +163,7 @@ export function CommandPalette({
           aria-expanded="true"
           aria-controls="command-palette-list"
           aria-activedescendant={activeItem ? `palette-opt-${activeItem.id}` : undefined}
-          placeholder="Search books, jump to flashcards, switch theme…"
+          placeholder="Search books, jump to flashcards…"
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);

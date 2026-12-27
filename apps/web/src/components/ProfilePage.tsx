@@ -27,7 +27,6 @@ import {
 } from "../api";
 import { BookCover } from "./BookCover";
 import { PronunciationGlossaryEditor } from "./PronunciationGlossaryEditor";
-import { ThemeSwitcher } from "./ThemeSwitcher";
 import "./ProfilePage.css";
 
 const USERNAME_CLIENT_RE = /^[a-z0-9][a-z0-9._-]{2,31}$/;
@@ -598,8 +597,7 @@ export function ProfilePage({
 
       <section className="profile-section" aria-label="Reading preferences">
         <article className="profile-card">
-          <h2>Reading Theme</h2>
-          <ThemeSwitcher />
+          <h2>Pronunciation</h2>
           <PronunciationGlossaryEditor />
         </article>
       </section>

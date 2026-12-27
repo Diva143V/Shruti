@@ -24,40 +24,6 @@
     }
   }
 
-  .theme-switcher {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-    gap: 10px;
-  }
-
-  .theme-switcher-option {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    padding: 12px;
-    border: 1px solid var(--line, rgba(45, 31, 20, 0.16));
-    border-radius: 10px;
-    background: var(--surface, transparent);
-    color: var(--ink, inherit);
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .theme-switcher-option.is-active {
-    border-color: var(--accent, #8b4513);
-    box-shadow: 0 0 0 1px var(--accent, #8b4513);
-  }
-
-  .theme-switcher-option span {
-    display: grid;
-    gap: 2px;
-  }
-
-  .theme-switcher-option small {
-    opacity: 0.78;
-    font-size: 0.78rem;
-  }
-
   .v2-modal,
   .command-palette {
     width: min(620px, calc(100vw - 32px));

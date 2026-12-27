@@ -1,26 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setReaderPrefsStorageScope, useReaderPrefsStore } from "./useReaderPrefsStore.js";
-import { useThemeStore } from "./useThemeStore.js";
 import {
   setVoicePrefsStorageScope,
   toWireGlossary,
   useVoiceSettingsStore,
 } from "./useVoiceSettingsStore.js";
-
-test("useThemeStore cycles across all 4 editorial themes", () => {
-  const store = useThemeStore.getState();
-  store.setTheme("parchment");
-  assert.equal(useThemeStore.getState().theme, "parchment");
-  store.cycleTheme();
-  assert.equal(useThemeStore.getState().theme, "sepia");
-  store.cycleTheme();
-  assert.equal(useThemeStore.getState().theme, "dark");
-  store.cycleTheme();
-  assert.equal(useThemeStore.getState().theme, "high-contrast");
-  store.cycleTheme();
-  assert.equal(useThemeStore.getState().theme, "parchment");
-});
 
 test("useVoiceSettingsStore manages pronunciation glossary overrides, clamping, and reset", () => {
   const store = useVoiceSettingsStore.getState();

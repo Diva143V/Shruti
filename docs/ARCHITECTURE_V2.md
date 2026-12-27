@@ -15,7 +15,7 @@ flowchart TB
     SW["Workbox Service Worker (vite-plugin-pwa)\nruntime caching for catalog/PDF worker/covers"]
     UI["Views: Library · Reader · Narration · Debate (Personas + Chips) · Journal · Profile"]
     Lazy["Lazy Chunks\nFlashcardsView (ts-fsrs) · KnowledgeGraphView (@xyflow/react)"]
-    Palette["CommandPalette (Ctrl/Cmd+K) · Shortcuts (?) · ThemeSwitcher · Modal"]
+    Palette["CommandPalette (Ctrl/Cmd+K) · Shortcuts (?) · Modal"]
 
     Workspace --> RQ --> UI
     UI --> Zustand
@@ -96,10 +96,9 @@ flowchart TB
 | Module | Responsibility | Primary Library |
 | --- | --- | --- |
 | `queryClient.ts` | TanStack Query v5 `QueryClient` provider wired at app root | `@tanstack/react-query` |
-| `stores/*` | `useThemeStore`, user-scoped `useVoiceSettingsStore` (pronunciation glossary), user-scoped `useReaderPrefsStore` (persona & fontScale) | `zustand` |
+| `stores/*` | user-scoped `useVoiceSettingsStore` (pronunciation glossary), user-scoped `useReaderPrefsStore` (persona & fontScale) | `zustand` |
 | `offline/db.ts` | IndexedDB offline store for cached books, flashcards, and sync queue | `dexie` |
-| `components/ThemeSwitcher.tsx` | 4-theme switcher (`parchment`, `sepia`, `dark`, `high-contrast`) in header & profile | `lucide-react` |
-| `components/CommandPalette.tsx` | Accessible `Ctrl/Cmd+K` combobox/listbox palette for navigation, books, themes, and tools | `<Modal>` |
+| `components/CommandPalette.tsx` | Accessible `Ctrl/Cmd+K` combobox/listbox palette for navigation, books, and tools | `<Modal>` |
 | `components/KeyboardShortcutsModal.tsx` | `?` shortcut reference modal | `<Modal>` |
 | `components/PronunciationGlossaryEditor.tsx` | Custom phonetic override editor in Profile | `zustand` |
 | `features/debate/{Composer,DebateView}.tsx` | Socratic persona selector & smart action chips wired to `/api/debate` | `@book-tale/shared` |

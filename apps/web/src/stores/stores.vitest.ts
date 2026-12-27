@@ -1,13 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { useReaderPrefsStore } from "./useReaderPrefsStore";
-import { useThemeStore } from "./useThemeStore";
 import { useVoiceSettingsStore } from "./useVoiceSettingsStore";
 
 describe("Zustand v2 stores (Vitest)", () => {
-  it("switches themes and resets user-scoped stores", () => {
-    useThemeStore.getState().setTheme("dark");
-    expect(useThemeStore.getState().theme).toBe("dark");
-
+  it("resets user-scoped stores", () => {
     useVoiceSettingsStore.getState().upsertGlossaryEntry({
       term: "Sutra",
       phonetic: "Soo-tra",

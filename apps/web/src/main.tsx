@@ -63,17 +63,13 @@ import {
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { CommandPalette } from "./components/CommandPalette";
 import { KeyboardShortcutsModal } from "./components/KeyboardShortcutsModal";
-import { ThemeSwitcher } from "./components/ThemeSwitcher";
 import { cacheBooksOffline, clearOfflineUserData } from "./offline/db";
 import { queryClient } from "./queryClient";
 import { setReaderPrefsStorageScope } from "./stores/useReaderPrefsStore";
 import { setVoicePrefsStorageScope } from "./stores/useVoiceSettingsStore";
-import { applyTheme, readStoredTheme } from "./theme";
 
 const FlashcardsView = lazy(() => import("./features/srs/FlashcardsView"));
 const KnowledgeGraphView = lazy(() => import("./features/graph/KnowledgeGraphView"));
-
-applyTheme(readStoredTheme());
 
 function App() {
   const [books, setBooks] = useState<Book[]>([]);
@@ -555,7 +551,6 @@ function App() {
                   <Search size={15} strokeWidth={1.8} aria-hidden="true" />
                   <span className="header-theme-label">⌘K</span>
                 </button>
-                <ThemeSwitcher compact />
               </>
             )}
             {health && !showAuthScreen && (
