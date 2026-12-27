@@ -332,3 +332,52 @@ test("turn.text forwards customPrompt to streamChat and streams Indic sentences 
     "क्या समाज को इस पर सीमा लगानी चाहिए?",
   ]);
 });
+
+test("openTtsStream reuses one upstream TTS stream across multiple sentences", async (t) => {
+  let openCount = 0;
+  let finishCount = 0;
+  let abortCount = 0;
+  const sentTexts: string[] = [];
+  const providers: VoiceProviders = {
+    openStt: () => ({ sendAudio() {}, endSpeech() {}, close() {} }),
+    async streamChat(_params, onDelta) {
+      onDelta("First sentence arrives cleanly. ");
+      onDelta("Second sentence keeps natural prosody. ");
+    },
+    async synthesizeSegment() {
+      throw new Error("Should not fall back to per-sentence synthesizeSegment when openTtsStream is present");
+    },
+    openTtsStream(_apiKey, options) {
+      openCount += 1;
+      return {
+        sendText(text) {
+          sentTexts.push(text);
+          options.onAudio(Buffer.alloc(1200, 1));
+        },
+        async finish() {
+          finishCount += 1;
+        },
+        abort() {
+          abortCount += 1;
+        },
+      };
+    },
+  };
+  const { baseUrl } = await setup(t, { providers });
+  const { ws, c } = await openSession(`${baseUrl}/api/voice?bookId=on-liberty`, { Cookie: COOKIE });
+  t.after(() => ws.close());
+  await c.waitFor(() => c.events.some((e) => e.type === "session.state" && e.state === "ready"));
+
+  ws.send(JSON.stringify({ type: "turn.text", turnId: "stream-1", text: "Explain liberty." }));
+  await c.waitFor(() => c.events.some((e) => e.type === "reply.complete"));
+
+  assert.equal(openCount, 1);
+  assert.equal(finishCount, 1);
+  assert.equal(abortCount, 0);
+  assert.deepEqual(sentTexts, [
+    "First sentence arrives cleanly.",
+    "Second sentence keeps natural prosody.",
+  ]);
+  assert.equal(c.events.filter((e) => e.type === "reply.segment_end").length, 2);
+  assert.ok(c.binaryChunks.length >= 2);
+});

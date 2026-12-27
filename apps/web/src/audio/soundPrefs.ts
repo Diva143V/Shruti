@@ -15,13 +15,13 @@ export interface SoundPrefs {
 }
 
 export const DEFAULT_SOUND_PREFS: SoundPrefs = {
-  ambienceEnabled: true,
+  ambienceEnabled: false,
   ambienceVolume: 0.18,
   sfxEnabled: true,
   sfxVolume: 0.32,
 };
 
-const SOUND_PREFS_KEY = "book-tale.sound-prefs.v1";
+const SOUND_PREFS_KEY = "book-tale.sound-prefs.v2";
 
 export const AMBIENT_LABELS: Record<AmbientBedId, string> = {
   none: "Silence",
@@ -106,10 +106,10 @@ export function buildBookSignatureVoice(
     ttsModel,
     speaker,
     languageCode,
-    pace: profile.pace,
-    pitch: profile.pitch,
-    loudness: profile.loudness,
-    temperature: profile.temperature,
+    pace: 1.0,
+    pitch: 0.0,
+    loudness: 1.0,
+    temperature: 0.6,
   };
 }
 

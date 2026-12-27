@@ -91,4 +91,17 @@ test("applyProEmotionTags modifies only bulbul:v4-pro TTS input", () => {
     applyProEmotionTags("<happy>Already tagged.", "bulbul:v4-pro", "suspense"),
     "<happy>Already tagged."
   );
+  // Blanket mood tags must NOT be forced on ordinary prose.
+  assert.equal(
+    applyProEmotionTags("Freedom requires open disagreement.", "bulbul:v4-pro", "suspense"),
+    "Freedom requires open disagreement."
+  );
+  assert.equal(
+    applyProEmotionTags("They sat beneath the evening lamp.", "bulbul:v4-pro", "warm"),
+    "They sat beneath the evening lamp."
+  );
+  assert.equal(
+    applyProEmotionTags("Morning arrived over the quiet courtyard.", "bulbul:v4-pro", "lively"),
+    "Morning arrived over the quiet courtyard."
+  );
 });

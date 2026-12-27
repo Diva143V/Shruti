@@ -395,6 +395,7 @@ app.post("/api/voice/preview", rateLimitByIp(15, "voice-preview"), async (req, r
     voice.pitch,
     voice.loudness,
     voice.ttsModel === "bulbul:v4-pro" ? null : voice.temperature,
+    "mp3-24000-preproc",
     sampleText,
   ]);
   if (useSharedCache) {
@@ -429,8 +430,9 @@ app.post("/api/voice/preview", rateLimitByIp(15, "voice-preview"), async (req, r
           pitch: voice.pitch,
           loudness: voice.loudness,
           ...(voice.ttsModel === "bulbul:v4-pro" ? {} : { temperature: voice.temperature }),
+          enable_preprocessing: true,
           output_audio_codec: "mp3",
-          speech_sample_rate: 22050,
+          speech_sample_rate: 24000,
         }),
       });
       if (!upstream.ok) {
@@ -520,6 +522,7 @@ app.post("/api/voice/speak", rateLimitByIp(20, "voice-speak"), async (req, res) 
     voice.pitch,
     voice.loudness,
     voice.ttsModel === "bulbul:v4-pro" ? parsed.data.mood ?? null : voice.temperature,
+    "mp3-24000-preproc",
     parsed.data.text,
   ]);
   if (useSharedCache) {
@@ -565,8 +568,9 @@ app.post("/api/voice/speak", rateLimitByIp(20, "voice-speak"), async (req, res) 
             pitch: voice.pitch,
             loudness: voice.loudness,
             ...(voice.ttsModel === "bulbul:v4-pro" ? {} : { temperature: voice.temperature }),
+            enable_preprocessing: true,
             output_audio_codec: "mp3",
-            speech_sample_rate: 22050,
+            speech_sample_rate: 24000,
           }),
         });
         if (!upstream.ok) {

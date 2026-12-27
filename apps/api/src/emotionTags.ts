@@ -27,7 +27,6 @@ export function applyProEmotionTags(
     return `${clean} [LAUGH]`;
   }
 
-  if (mood === "suspense") return `<whisper>${clean}`;
-  if (mood === "warm" || mood === "lively") return `<happy>${clean}`;
+  void mood;
   return clean;
 }

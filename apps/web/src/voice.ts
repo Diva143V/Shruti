@@ -36,6 +36,35 @@ export interface VoiceClient {
   dispose(): void;
 }
 
+/**
+ * Merges incoming raw little-endian 16-bit PCM bytes with an optional leftover
+ * trailing byte from the previous frame so odd-byte splits never drop or shift samples.
+ */
+export function mergePcm16Bytes(
+  pendingByte: number | null,
+  chunk: ArrayBuffer
+): { samples: Int16Array; pendingByte: number | null } {
+  const incoming = new Uint8Array(chunk);
+  const totalLen = (pendingByte === null ? 0 : 1) + incoming.byteLength;
+  if (totalLen < 2) {
+    return {
+      samples: new Int16Array(0),
+      pendingByte: totalLen === 1 ? (pendingByte ?? incoming[0]) : null,
+    };
+  }
+  const combined = new Uint8Array(totalLen);
+  if (pendingByte !== null) {
+    combined[0] = pendingByte;
+    combined.set(incoming, 1);
+  } else {
+    combined.set(incoming, 0);
+  }
+  const evenLen = totalLen - (totalLen % 2);
+  const nextPending = totalLen % 2 === 1 ? combined[totalLen - 1] : null;
+  const view = new Int16Array(combined.buffer, 0, evenLen / 2);
+  return { samples: view, pendingByte: nextPending };
+}
+
 function makeId(): string {
   return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()
@@ -56,6 +85,7 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
   // Playback state
   let playCtx: AudioContext | null = null;
   let nextPlayTime = 0;
+  let pendingPcmByte: number | null = null;
   const activeSources = new Set<AudioBufferSourceNode>();
   let activeReplyId: string | null = null;
   let currentSegment: SpokenSegment | null = null;
@@ -70,7 +100,8 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
 
   const ensurePlaybackCtx = () => {
     if (!playCtx || playCtx.state === "closed") {
-      playCtx = new AudioContext({ sampleRate: 24000 });
+      // Use native hardware rate so Web Audio handles clean resampling of 24 kHz buffers.
+      playCtx = new AudioContext();
       nextPlayTime = playCtx.currentTime;
     }
     if (playCtx.state === "suspended") {
@@ -89,29 +120,34 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
       }
     }
     activeSources.clear();
+    pendingPcmByte = null;
     if (playCtx && playCtx.state !== "closed") {
       nextPlayTime = playCtx.currentTime;
     }
   };
 
   const enqueuePcm24k = (pcmBuffer: ArrayBuffer) => {
-    if (!activeReplyId || activeReplyId === stoppedReplyId || pcmBuffer.byteLength < 2) {
+    if (!activeReplyId || activeReplyId === stoppedReplyId || pcmBuffer.byteLength === 0) {
       return;
     }
+    const merged = mergePcm16Bytes(pendingPcmByte, pcmBuffer);
+    pendingPcmByte = merged.pendingByte;
+    const samples = merged.samples.length;
+    if (samples === 0) return;
+
     const ctx = ensurePlaybackCtx();
-    const samples = Math.floor(pcmBuffer.byteLength / 2);
-    const view = new Int16Array(pcmBuffer, 0, samples);
     const audioBuffer = ctx.createBuffer(1, samples, 24000);
     const channelData = audioBuffer.getChannelData(0);
     for (let i = 0; i < samples; i += 1) {
-      channelData[i] = view[i] / 0x8000;
+      channelData[i] = merged.samples[i] / 0x8000;
     }
 
     const source = ctx.createBufferSource();
     source.buffer = audioBuffer;
     source.connect(ctx.destination);
 
-    const startAt = Math.max(ctx.currentTime + 0.02, nextPlayTime);
+    // 100 ms initial jitter lead-in prevents micro-pops across streamed chunks.
+    const startAt = Math.max(ctx.currentTime + 0.1, nextPlayTime);
     nextPlayTime = startAt + audioBuffer.duration;
     const replyIdForChunk = activeReplyId;
     const segmentForChunk = currentSegment;

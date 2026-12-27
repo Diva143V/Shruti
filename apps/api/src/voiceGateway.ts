@@ -109,6 +109,12 @@ export interface TtsSynthesizeOptions {
   onAudio(pcm24k: Buffer): void;
 }
 
+export interface TtsStreamSession {
+  sendText(text: string): void;
+  finish(): Promise<void>;
+  abort(): void;
+}
+
 export interface VoiceProviders {
   openStt(
     params: { languageCode: string; keyterms: string[]; apiKey: string },
@@ -128,6 +134,7 @@ export interface VoiceProviders {
     apiKey: string,
     options: TtsSynthesizeOptions
   ): Promise<void>;
+  openTtsStream?(apiKey: string, options: TtsSynthesizeOptions): TtsStreamSession;
 }
 
 export interface VoiceGatewayDeps {
@@ -321,6 +328,7 @@ async function synthesizeV4ProRest(
         pace: voice.pace,
         pitch: voice.pitch,
         loudness: voice.loudness,
+        enable_preprocessing: true,
         output_audio_codec: "linear16",
         speech_sample_rate: 24000,
       }),
@@ -533,6 +541,175 @@ function createSarvamProviders(): VoiceProviders {
       }
     },
 
+    openTtsStream(apiKey, options) {
+      const voice = resolveVoiceSettings(options.voice);
+      const endpoint =
+        `wss://api.sarvam.ai/text-to-speech/ws?model=${encodeURIComponent(voice.ttsModel)}&send_completion_event=true`;
+      const ws = openSarvamWebSocket(endpoint, apiKey);
+      let isOpen = false;
+      let finished = false;
+      let settled = false;
+      let sentAnyText = false;
+      const queuedTexts: string[] = [];
+      let resolveDone: (() => void) | undefined;
+      let rejectDone: ((err: Error) => void) | undefined;
+      const donePromise = new Promise<void>((resolve, reject) => {
+        resolveDone = resolve;
+        rejectDone = reject;
+      });
+      // Prevent unhandled rejection if caller aborts before awaiting finish().
+      donePromise.catch(() => undefined);
+
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const settle = (err?: Error) => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        options.signal.removeEventListener("abort", onAbort);
+        try {
+          ws.close();
+        } catch {
+          // ignore
+        }
+        if (err) rejectDone?.(err);
+        else resolveDone?.();
+      };
+
+      const onAbort = () => {
+        const err = new Error("Aborted");
+        err.name = "AbortError";
+        settle(err);
+      };
+
+      const sendFlushIfReady = () => {
+        if (!isOpen || !finished || settled) return;
+        if (!sentAnyText) {
+          settle();
+          return;
+        }
+        try {
+          ws.send(JSON.stringify({ type: "flush" }));
+        } catch {
+          settle(new Error("Bulbul TTS WebSocket send failed"));
+        }
+      };
+
+      if (options.signal.aborted) {
+        onAbort();
+      } else {
+        options.signal.addEventListener("abort", onAbort, { once: true });
+        timer = setTimeout(() => settle(new Error("TTS synthesis timed out")), 60_000);
+      }
+
+      ws.addEventListener("open", () => {
+        if (settled) return;
+        isOpen = true;
+        ws.send(
+          JSON.stringify({
+            type: "config",
+            data: {
+              language_code: voice.languageCode,
+              speaker: voice.speaker,
+              pace: voice.pace,
+              pitch: voice.pitch,
+              loudness: voice.loudness,
+              temperature: voice.temperature,
+              enable_preprocessing: true,
+              min_buffer_size: 50,
+              output_audio_codec: "linear16",
+              speech_sample_rate: 24000,
+            },
+          })
+        );
+        while (queuedTexts.length > 0 && !settled) {
+          const next = queuedTexts.shift()!;
+          ws.send(JSON.stringify({ type: "text", data: { text: next } }));
+          sentAnyText = true;
+        }
+        sendFlushIfReady();
+      });
+
+      ws.addEventListener("message", (event) => {
+        if (settled) return;
+        let parsed: Record<string, unknown>;
+        try {
+          parsed = JSON.parse(wsDataToString(event.data)) as Record<string, unknown>;
+        } catch {
+          return;
+        }
+        const type = parsed.type;
+        const data =
+          parsed.data && typeof parsed.data === "object" && !Array.isArray(parsed.data)
+            ? (parsed.data as Record<string, unknown>)
+            : undefined;
+
+        if (type === "error") {
+          const rawMsg =
+            typeof data?.message === "string"
+              ? data.message
+              : typeof parsed.message === "string"
+                ? parsed.message
+                : "";
+          const isLikelyConfig = /speaker|voice|language|model|invalid|unsupported|access|permission/i.test(
+            rawMsg
+          );
+          if (isLikelyConfig) {
+            const safeMsg = rawMsg.replace(/\s+/g, " ").trim().slice(0, 140);
+            settle(
+              new Error(
+                `TTS_CONFIG_ERROR: ${safeMsg || "Voice settings were rejected by Bulbul TTS."}`
+              )
+            );
+          } else {
+            settle(new Error("Bulbul TTS returned an error"));
+          }
+          return;
+        }
+        if (type === "audio" && typeof data?.audio === "string") {
+          if (!options.signal.aborted) {
+            options.onAudio(stripWavHeaderIfPresent(Buffer.from(data.audio, "base64")));
+          }
+        }
+        if (type === "event" && data?.event_type === "final") {
+          settle();
+        }
+      });
+
+      ws.addEventListener("error", () => {
+        settle(new Error("Bulbul TTS WebSocket error"));
+      });
+
+      ws.addEventListener("close", () => {
+        if (!settled) settle();
+      });
+
+      return {
+        sendText(text: string) {
+          const clean = text.trim();
+          if (!clean || settled || finished) return;
+          if (!isOpen) {
+            queuedTexts.push(clean);
+            return;
+          }
+          try {
+            ws.send(JSON.stringify({ type: "text", data: { text: clean } }));
+            sentAnyText = true;
+          } catch {
+            settle(new Error("Bulbul TTS WebSocket send failed"));
+          }
+        },
+        finish() {
+          if (finished) return donePromise;
+          finished = true;
+          sendFlushIfReady();
+          return donePromise;
+        },
+        abort() {
+          onAbort();
+        },
+      };
+    },
+
     synthesizeSegment(text, apiKey, options) {
       const cleaned = text.trim();
       if (!cleaned || options.signal.aborted) return Promise.resolve();
@@ -589,6 +766,7 @@ function createSarvamProviders(): VoiceProviders {
                 pitch: voice.pitch,
                 loudness: voice.loudness,
                 temperature: voice.temperature,
+                enable_preprocessing: true,
                 output_audio_codec: "linear16",
                 speech_sample_rate: 24000,
               },
@@ -636,7 +814,7 @@ function createSarvamProviders(): VoiceProviders {
           }
           if (type === "audio" && typeof data?.audio === "string") {
             if (!options.signal.aborted) {
-              options.onAudio(Buffer.from(data.audio, "base64"));
+              options.onAudio(stripWavHeaderIfPresent(Buffer.from(data.audio, "base64")));
             }
           }
           if (type === "event" && data?.event_type === "final") {
@@ -969,6 +1147,18 @@ export function attachVoiceGateway(
           let segIndex = 0;
           let ttsError: unknown = null;
           let ttsQueue = Promise.resolve();
+          const emittedSegments: SpokenSegment[] = [];
+          const resolvedVoice = resolveVoiceSettings(ctx.voice);
+          const ttsStream =
+            resolvedVoice.ttsModel !== "bulbul:v4-pro" && providers.openTtsStream
+              ? providers.openTtsStream(activeApiKey, {
+                  signal: abort.signal,
+                  voice: resolvedVoice,
+                  onAudio: (pcm) => {
+                    if (isCurrent()) sendBinary(pcm);
+                  },
+                })
+              : null;
 
           const enqueueSegment = (segmentText: string) => {
             const clean = segmentText.trim();
@@ -979,6 +1169,12 @@ export function attachVoiceGateway(
               text: clean,
               ...(defaultEvidenceIds ? { evidenceIds: defaultEvidenceIds } : {}),
             };
+            if (ttsStream) {
+              emittedSegments.push(segment);
+              sendEvent({ type: "reply.segment", replyId, segment });
+              ttsStream.sendText(segment.text);
+              return;
+            }
             ttsQueue = ttsQueue
               .then(async () => {
                 if (!isCurrent()) return;
@@ -1021,19 +1217,38 @@ export function attachVoiceGateway(
               }
             }
           ).catch((err) => {
+            ttsStream?.abort();
             if (ttsError) return;
             throw err;
           });
 
           if (ttsError) throw ttsError;
-          if (!isCurrent()) return;
+          if (!isCurrent()) {
+            ttsStream?.abort();
+            return;
+          }
           if (sentenceBuf.trim()) {
             const tailSegments = splitSpokenSegments(sentenceBuf, defaultEvidenceIds);
             for (const seg of tailSegments) enqueueSegment(seg.text);
           }
 
-          await ttsQueue;
-          if (ttsError) throw ttsError;
+          if (ttsStream) {
+            try {
+              await ttsStream.finish();
+            } catch (err) {
+              ttsError = err;
+              failedWithTtsError = true;
+              throw err;
+            }
+            if (isCurrent()) {
+              for (const seg of emittedSegments) {
+                sendEvent({ type: "reply.segment_end", replyId, segmentId: seg.segmentId });
+              }
+            }
+          } else {
+            await ttsQueue;
+            if (ttsError) throw ttsError;
+          }
           if (!isCurrent()) return;
           grounding = verifyReply(assembledText, sources, book.source === "upload");
         }
