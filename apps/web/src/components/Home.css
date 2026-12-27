@@ -720,134 +720,73 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--landing-accent)
 }
 .landing-text-link:hover { color: var(--landing-accent); }
 
-.landing-debate-preview, .landing-library {
+.landing-about, .landing-library {
   display: grid;
-  grid-template-columns: minmax(230px, .8fr) minmax(0, 1.8fr);
   align-items: center;
   gap: clamp(24px, 5vw, 90px);
-  padding: clamp(60px, 10vw, 145px) clamp(24px, 7vw, 116px);
-  scroll-margin-top: 60px;
+  padding: clamp(60px, 9vw, 124px) clamp(24px, 7vw, 116px);
+  scroll-margin-top: 76px;
 }
-.landing-debate-preview {
-  color-scheme: light;
-  --landing-accent: var(--shruti-accent);
+.landing-about {
+  grid-template-columns: minmax(240px, .85fr) minmax(0, 1.15fr);
   color: var(--shruti-ink);
-  background: radial-gradient(ellipse at 70% 55%, var(--shruti-surface), var(--shruti-tint));
+  background: radial-gradient(ellipse at 80% 30%, var(--shruti-surface), var(--shruti-tint));
 }
-.landing-preview-copy h2, .landing-library h2 {
+.landing-about-copy h2, .landing-library h2 {
   margin: 0;
-  font: 500 clamp(2.6rem, 4.2vw, 5.3rem)/.96 var(--landing-serif);
+  font: 500 clamp(2.55rem, 4.5vw, 5.3rem)/.98 var(--landing-serif);
   letter-spacing: -.046em;
   text-wrap: balance;
 }
-.landing-preview-copy h2 em, .landing-library h2 em { color: var(--landing-accent); font-weight: inherit; }
-.landing-preview-copy > p, .landing-library p { max-width: 35ch; line-height: 1.6; }
-.landing-prompts { display: grid; gap: 7px; max-width: 330px; margin-top: 23px; }
-.landing-prompts button, .landing-folio-controls button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 9px;
-  min-height: 43px;
-  padding: 7px 13px;
-  border: 1px solid var(--shruti-line);
-  border-radius: 6px;
-  font: 700 .81rem/1.3 "Plus Jakarta Sans", system-ui, sans-serif;
+.landing-about-copy h2 em, .landing-library h2 em { color: var(--landing-accent); font-weight: inherit; }
+.landing-about-copy > p:not(.landing-about-label), .landing-library p { max-width: 43ch; line-height: 1.65; }
+.landing-about-label {
+  margin: 0 0 12px;
   color: var(--shruti-accent-strong);
-  background: transparent;
-  cursor: pointer;
-}
-.landing-prompts button:hover, .landing-folio-controls button:hover { background: var(--shruti-tint); }
-.landing-prompts button { text-align: left; background: var(--shruti-surface); }
-.landing-prompts small { display: block; margin-top: 3px; font-size: .7rem; font-weight: 500; }
-.landing-prompts button[aria-pressed="true"] { background: var(--shruti-accent); color: var(--shruti-on-accent); border-color: var(--shruti-accent); }
-.landing-folio {
-  padding: 7px 7px 9px;
-  border: 1px solid #ad8266;
-  border-radius: 8px;
-  background: #ead7c4;
-  box-shadow: 0 13px 38px #78513729;
-}
-.landing-folio-heading {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 0 9px 5px;
-  color: var(--shruti-accent-strong);
-}
-.landing-folio-heading cite { font: 600 1.25rem/1 var(--landing-serif); }
-.landing-folio-heading > span { margin-left: auto; font-size: .7rem; white-space: nowrap; }
-.landing-folio-spread { display: grid; grid-template-columns: .91fr 1.09fr; }
-.landing[data-motion="on"] .landing-folio-spread { animation: landing-spread-in 350ms ease-out both; }
-@keyframes landing-spread-in {
-  from { opacity: .4; translate: 0 4px; }
-  to { opacity: 1; translate: 0; }
-}
-.landing-folio-page {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  min-height: clamp(255px, 26vw, 420px);
-  padding: clamp(23px, 3vw, 56px);
-  border: 1px solid #d2ae7e;
-  background: #f6e8cf;
-}
-.landing-folio-page::after {
-  content: "";
-  position: absolute;
-  inset: 9px;
-  border: 1px solid #b6966882;
-  pointer-events: none;
-}
-.landing-folio-reader {
-  border-radius: 4px 0 0 4px;
-  background:
-    linear-gradient(180deg, #f5e4c7 26%, #f5e4c7dd 54%, #f5e4c72b 100%),
-    url("/landing-gita.webp") center 65% / cover,
-    #f5e4c7;
-  box-shadow: inset -11px 0 16px -12px #6c482c;
-}
-.landing-folio:not([data-edition="bhagavad-gita"]) .landing-folio-reader {
-  background: linear-gradient(125deg, #fbefd9, #e9d3b8);
-}
-.landing-folio[data-edition="frankenstein"] .landing-folio-reader {
-  background: linear-gradient(125deg, #f6efde, #dddac8);
-}
-.landing-folio-reply {
-  border-radius: 0 4px 4px 0;
-  background: linear-gradient(90deg, #d9bb94, #f8ead1 12%, #fff1d9 88%, #ead3ac);
-}
-.landing-folio-page span {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--shruti-accent-strong);
-  font-size: .71rem;
+  font-size: .72rem;
   font-weight: 700;
-  letter-spacing: .075em;
+  letter-spacing: .12em;
   text-transform: uppercase;
 }
-.landing-folio-page p {
-  margin: 12px 0 0;
-  font: 500 clamp(1.04rem, 1.65vw, 1.65rem)/1.32 var(--landing-serif);
+.landing-about-folio {
+  border: 1px solid var(--shruti-line);
+  border-radius: 8px 14px 14px 8px;
+  background: linear-gradient(90deg, #e0c5a8, #f8eddc 4%, #fff7ed 65%, #f6e9d7);
+  padding: clamp(22px, 4vw, 50px);
+  box-shadow: inset 4px 0 #b78c70, 3px 5px 0 #d5b699, 0 14px 35px #55362229;
 }
-.landing-folio-reader p { font-style: italic; font-size: clamp(1.4rem, 2.8vw, 2.75rem); line-height: 1.05; }
-.landing-folio-controls {
+.landing-about-word {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: .43em;
+  margin: 0;
+  color: var(--shruti-accent-strong);
+  font: 500 clamp(2.2rem, 5vw, 4.6rem)/1.2 var(--landing-serif);
+}
+.landing-about-name > p:last-child { margin: 11px 0 0; max-width: 48ch; line-height: 1.6; }
+.landing-about-steps {
+  display: grid;
+  margin: clamp(18px, 3vw, 32px) 0 0;
+}
+.landing-about-steps div {
+  display: grid;
+  grid-template-columns: minmax(88px, .3fr) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 7px 15px;
+  border-top: 1px solid #a67d5d4b;
+  padding: 12px 0 0;
+  margin: 0 0 11px;
+}
+.landing-about-steps div:last-child { margin-bottom: 0; }
+.landing-about-steps dt {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 14px;
-  padding: 9px 6px 0;
-  color: var(--shruti-ink-muted);
-  font-size: .7rem;
+  gap: 7px;
+  color: var(--shruti-accent-strong);
+  font-weight: 700;
 }
-.landing-folio-controls button { justify-content: center; color: var(--shruti-ink); background: var(--shruti-surface); min-height: 37px; }
-.landing-folio-controls button:focus-visible { outline-color: var(--shruti-accent); }
-.landing-folio-controls .landing-folio-explore { margin-left: auto; background: transparent; }
-.landing-folio[data-speaking="true"] .landing-folio-reply > span svg { animation: landing-voice-pulse .9s ease-in-out infinite alternate; }
-@keyframes landing-voice-pulse { to { opacity: .55; scale: .85; } }
+.landing-about-steps dd { margin: 0; font-size: .89rem; line-height: 1.55; }
 
 .landing-library {
   grid-template-columns: minmax(220px, .9fr) minmax(0, 1.4fr);
@@ -878,8 +817,8 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--landing-accent)
 .landing-shelf img:nth-child(3) { transform: rotate(-3deg) translateY(-11px); }
 
 @media (max-width: 940px) {
-  .landing-debate-preview, .landing-library { grid-template-columns: 1fr; }
-  .landing-preview-copy, .landing-library > div:first-child { max-width: 500px; }
+  .landing-about, .landing-library { grid-template-columns: 1fr; }
+  .landing-about-copy, .landing-library > div:first-child { max-width: 500px; }
   .landing-shelf { max-width: 660px; }
 }
 
@@ -942,17 +881,9 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--landing-accent)
   .landing-hero-actions { margin-top: 17px; }
   .landing-hero-actions .landing-cta { margin-top: 0; }
   .landing-open-caption h2 { font-size: clamp(1.7rem, 7vw, 2.45rem); }
-  .landing-folio-page { min-height: 170px; }
 }
 
 @media (max-width: 490px) {
-  .landing-prompts { max-width: none; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .landing-prompts button { padding-inline: 8px; }
-  .landing-folio-spread { grid-template-columns: 1fr; }
-  .landing-folio-reader { background-position: center, center 62%; box-shadow: none; }
-  .landing-folio-page { padding: 24px; border-radius: 3px; }
-  .landing-folio-page p { font-size: 1.19rem; }
-  .landing-folio-reader p { font-size: 1.72rem; }
   .landing-shelf { margin-inline: 12px; }
 }
 
@@ -1153,7 +1084,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--landing-accent)
   display: block;
 }
 
-.landing-book-card-cover img.sacred-fit {
+.landing-book-card-cover.square-art img {
   object-fit: contain;
 }
 
@@ -1279,7 +1210,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--landing-accent)
   display: block;
 }
 
-.landing-modal-cover img.sacred-fit {
+.landing-modal-cover.square-art img {
   object-fit: contain;
 }
 
@@ -1437,4 +1368,10 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--landing-accent)
   .landing-header .landing-auth-link { padding-inline: 8px; }
   .landing-header .landing-cta-outline svg { display: none; }
   .landing-menu { width: 32px; }
+}
+
+.landing-book-card .book-cover, .landing-modal-cover .book-cover { width: 100%; height: 100%; aspect-ratio: auto; }
+.landing-book-card .uploaded-cover-img { width: 100%; height: 100%; object-fit: cover; }
+@media (max-width: 430px) {
+  .landing-about-steps div { grid-template-columns: 1fr; }
 }

@@ -27,11 +27,12 @@ export default defineConfig({
         navigateFallback: null,
         runtimeCaching: [
           {
-            urlPattern: ({ url }) => url.pathname.endsWith("/book-covers.png"),
+            urlPattern: ({ url }) => url.origin === self.location.origin && url.pathname.startsWith("/covers/"),
             handler: "CacheFirst",
             options: {
-              cacheName: "shruti-cover-atlas",
-              expiration: { maxEntries: 4, maxAgeSeconds: 30 * 24 * 60 * 60 },
+              cacheName: "shruti-library-covers-v1",
+              cacheableResponse: { statuses: [200] },
+              expiration: { maxEntries: 80, maxAgeSeconds: 30 * 24 * 60 * 60 },
             },
           },
           {

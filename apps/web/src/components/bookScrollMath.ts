@@ -55,7 +55,7 @@ export function computeBookFrame(
   const fan3Angle = -180 * fan3;
   const guideAngle = -180 * guide;
 
-  // Camera framing & exit lift into #sample-debate.
+  // Camera framing & exit lift into #about.
   const centered = ease(progress, 0.06, 0.22);
   const finale = ease(progress, 0.82, 0.99);
   const readingLight = ease(progress, 0.14, 0.26) * (1 - ease(progress, 0.84, 0.98));
