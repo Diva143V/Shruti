@@ -249,6 +249,7 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
               activeReplyId = parsed.replyId;
               stoppedReplyId = null;
               lastHeardSegment = null;
+              pendingPcmByte = null;
             }
             currentSegment = parsed.segment;
             callbacks.onSegment(parsed.replyId, parsed.segment);
@@ -259,6 +260,7 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
             if (parsed.replyId === activeReplyId) {
               activeReplyId = null;
               currentSegment = null;
+              pendingPcmByte = null;
             }
             callbacks.onComplete(parsed.replyId, parsed.interrupted, parsed.grounding);
             break;
