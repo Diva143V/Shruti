@@ -18,6 +18,7 @@ function hashUnit(id: string, salt: number): number {
 }
 
 export function orbitBookSize(width: number): number {
+  if (width < 390) return Math.max(40, Math.floor(width * 0.128));
   if (width < 640) return 54;
   if (width < 980) return 68;
   return 78;
@@ -25,7 +26,7 @@ export function orbitBookSize(width: number): number {
 
 export function orbitWorldSize(viewWidth: number, viewHeight: number): { width: number; height: number } {
   if (viewWidth < 760) {
-    return { width: Math.max(viewWidth, 390), height: Math.max(viewHeight, 1080) };
+    return { width: Math.max(viewWidth, 0), height: Math.max(viewHeight, 1080) };
   }
   return { width: viewWidth, height: viewHeight };
 }
@@ -134,4 +135,66 @@ function separateOrbitBooks(
   }
 
   return placed;
+}
+
+const TAU = Math.PI * 2;
+const ORBIT_SAMPLES = 128;
+
+interface OrbitTrack {
+  rx: number;
+  ry: number;
+  period: number;
+  angles: number[];
+}
+
+export function createOrbitTracks(width: number, height: number): OrbitTrack[] {
+  if (width < 40 || height < 40) return [];
+  const narrow = width < 760;
+  const center = orbitCenter(width, height);
+  const size = orbitBookSize(width);
+  const rx = Math.max(48, width / 2 - size * 0.76);
+  const ry = Math.max(48, center.y - (narrow ? 218 : 144) - size * 0.52);
+  const ratios = narrow ? [0.52, 1] : [0.42, 0.7, 1];
+  return ratios.map((ratio, index) => {
+    const track = { rx: ratio * rx, ry: ratio * ry, period: 66 + index * 24, angles: [] as number[] };
+    const cumulative = [0];
+    for (let i = 1; i <= ORBIT_SAMPLES; i++) {
+      const angle = (i - 0.5) * TAU / ORBIT_SAMPLES;
+      cumulative[i] = cumulative[i - 1] + Math.hypot(track.rx * Math.sin(angle), track.ry * Math.cos(angle));
+    }
+    let segment = 1;
+    for (let i = 0; i <= ORBIT_SAMPLES; i++) {
+      const distance = cumulative[ORBIT_SAMPLES] * i / ORBIT_SAMPLES;
+      while (segment < ORBIT_SAMPLES && cumulative[segment] < distance) segment++;
+      const blend = (distance - cumulative[segment - 1]) / (cumulative[segment] - cumulative[segment - 1]);
+      track.angles.push((segment - 1 + blend) * TAU / ORBIT_SAMPLES);
+    }
+    return track;
+  });
+}
+
+export function sampleOrbit(track: OrbitTrack, progress: number) {
+  const offset = (progress - Math.floor(progress)) * ORBIT_SAMPLES;
+  const index = Math.floor(offset);
+  const mix = offset - index;
+  const angle = track.angles[index] + (track.angles[index + 1] - track.angles[index]) * mix;
+  return { x: track.rx * Math.cos(angle), y: track.ry * Math.sin(angle), depth: Math.sin(angle) };
+}
+
+export function assignOrbits(count: number, tracks: readonly OrbitTrack[]) {
+  if (!tracks.length || count === 0) return [];
+  const weights = tracks.map(({ rx, ry }) => Math.hypot(rx, ry));
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  let filled = 0;
+  let weightSum = 0;
+  return tracks.flatMap((track, ring) => {
+    weightSum += weights[ring];
+    const next = Math.round(count * weightSum / total);
+    const slots = next - filled;
+    filled = next;
+    return Array.from({ length: slots }, (_, i) => ({
+      track,
+      phase: (i + (ring % 2 ? 0.42 : 0.12)) / slots,
+    }));
+  });
 }

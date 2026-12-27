@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { layoutOrbitBooks, orbitCenter } from "./graphData.js";
+import { assignOrbits, createOrbitTracks, layoutOrbitBooks, orbitCenter, sampleOrbit } from "./graphData.js";
 
 test("layoutOrbitBooks places every book around the reader without stacking them on the center", () => {
   const books = Array.from({ length: 33 }, (_, index) => ({ id: `book-${index}` }));
@@ -43,4 +43,37 @@ test("layoutOrbitBooks keeps a narrow graph readable", () => {
 
 test("layoutOrbitBooks returns no points before the stage has a size", () => {
   assert.deepEqual(layoutOrbitBooks([{ id: "a" }], 0, 0), []);
+});
+
+test("an orbit loops through its ellipse at an even pace", () => {
+  const [track] = createOrbitTracks(1280, 720);
+  assert.deepEqual(sampleOrbit(track, 0), sampleOrbit(track, 1));
+  assert.ok(sampleOrbit(track, 0.25).y > 0);
+  assert.ok(sampleOrbit(track, 0.75).y < 0);
+
+  for (let i = 0; i < 128; i++) {
+    const from = sampleOrbit(track, i / 128);
+    const to = sampleOrbit(track, (i + 1) / 128);
+    assert.ok(Math.abs((from.x / track.rx) ** 2 + (from.y / track.ry) ** 2 - 1) < 1e-9);
+    const chord = Math.hypot(to.x - from.x, to.y - from.y);
+    assert.ok(chord > 0);
+    if (i === 0) continue;
+    const previous = sampleOrbit(track, (i - 1) / 128);
+    const previousChord = Math.hypot(from.x - previous.x, from.y - previous.y);
+    assert.ok(Math.abs(chord / previousChord - 1) < 0.08);
+  }
+});
+
+test("all books get unique slots, and the tracks stay within the stage", () => {
+  for (const [width, height] of [[360, 1080], [1200, 720]]) {
+    const tracks = createOrbitTracks(width, height);
+    const slots = assignOrbits(34, tracks);
+    const center = orbitCenter(width, height);
+    assert.equal(slots.length, 34);
+    assert.equal(new Set(slots.map(({ track, phase }) => track.period + "/" + phase)).size, 34);
+    for (const track of tracks) {
+      assert.ok(center.x - track.rx > 0 && center.x + track.rx < width);
+      assert.ok(center.y - track.ry > 0 && center.y + track.ry < height);
+    }
+  }
 });
