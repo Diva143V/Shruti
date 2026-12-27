@@ -32,7 +32,11 @@ export class ErrorBoundary extends Component<
             <button type="button" className="primary" onClick={() => location.reload()}>
               Reload page
             </button>
-            <a className="outline" href={this.props.fallbackHomeHref ?? "#/library"}>
+            <a
+              className="outline"
+              href={this.props.fallbackHomeHref ?? "#/library"}
+              onClick={() => this.setState({ hasError: false, message: "" })}
+            >
               Back to library
             </a>
           </div>

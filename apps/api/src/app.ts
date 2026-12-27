@@ -256,14 +256,30 @@ app.post("/api/auth/login", rateLimitByIp(15, "auth-login"), async (req, res) =>
     res.status(500).json({ error: "Could not sign in right now." });
   }
 });
+function readResponseCookie(res: express.Response, name: string): string | null {
+  const header = res.getHeader("Set-Cookie");
+  const cookies = Array.isArray(header) ? header : typeof header === "string" ? [header] : [];
+  for (const raw of cookies) {
+    const first = String(raw).split(";")[0] ?? "";
+    const eq = first.indexOf("=");
+    if (eq > 0 && first.slice(0, eq).trim() === name) {
+      const value = first.slice(eq + 1).trim();
+      return value || null;
+    }
+  }
+  return null;
+}
+
 app.post("/api/auth/logout", async (req, res) => {
-  const accessToken = parseCookieValue(req.headers.cookie, ACCESS_COOKIE);
+  let accessToken = parseCookieValue(req.headers.cookie, ACCESS_COOKIE);
   if (authService) {
     try {
       // Pass res so any transparent refresh updates cookies before clearing,
       // and always clear the session Sarvam key when a user resolves.
       const user = await authService.resolveFromRequest(req, res);
       if (user) clearSarvamKey(user.id);
+      // resolveFromRequest may rotate an expired access token; revoke the live one.
+      accessToken = readResponseCookie(res, ACCESS_COOKIE) ?? accessToken;
     } catch {
       // Proceed with logout even if lookup fails.
     }

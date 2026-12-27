@@ -698,7 +698,7 @@ function createSarvamProviders(): VoiceProviders {
 
       ws.addEventListener("close", () => {
         if (!settled) {
-          if (finished && sentAnyText && !options.signal.aborted) {
+          if (!options.signal.aborted) {
             settle(new Error("Bulbul TTS WebSocket closed before synthesis completed."));
           } else {
             settle();

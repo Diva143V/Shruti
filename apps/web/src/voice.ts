@@ -267,6 +267,18 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
           case "reply.segment_end":
             if (parsed.replyId === activeReplyId) {
               endedSegmentIds.add(parsed.segmentId);
+              // Audio can finish before segment_end arrives; ack immediately if drained.
+              if (
+                ws &&
+                currentSegment?.segmentId === parsed.segmentId &&
+                activeSources.size === 0
+              ) {
+                sendJson(ws, {
+                  type: "segment.played",
+                  replyId: parsed.replyId,
+                  segmentId: parsed.segmentId,
+                });
+              }
             }
             break;
           case "reply.complete":
@@ -422,7 +434,9 @@ export function createVoiceClient(bookId: string, callbacks: VoiceClientCallback
       const socket = ws;
       // Allow any flushed tail frame to be delivered before closing capture & ending turn.
       window.setTimeout(() => {
-        if (activeTurnId === turnId) activeTurnId = null;
+        // A newer turn may have started during the flush window; leave it alone.
+        if (activeTurnId !== turnId) return;
+        activeTurnId = null;
         stopMicCapture();
         if (socket && turnId) {
           sendJson(socket, { type: "turn.end", turnId });

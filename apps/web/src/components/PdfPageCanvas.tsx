@@ -10,7 +10,11 @@ const docCache = new Map<string, Promise<PDFDocumentProxy>>();
 
 function loadPdfDocument(pdfUrl: string): Promise<PDFDocumentProxy> {
   const existing = docCache.get(pdfUrl);
-  if (existing) return existing;
+  if (existing) {
+    docCache.delete(pdfUrl);
+    docCache.set(pdfUrl, existing);
+    return existing;
+  }
   const task = pdfjsLib.getDocument({
     url: pdfUrl,
     withCredentials: true,

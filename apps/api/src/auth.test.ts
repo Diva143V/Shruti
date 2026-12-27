@@ -244,6 +244,34 @@ test("register -> me -> logout -> login works with HttpOnly cookies and never ex
   assert.equal((await loginRes.json()).user.username, "alicereader");
 });
 
+test("logout after transparent refresh revokes the rotated access token", async (t) => {
+  const { baseUrl, provider } = await setupServer(t, 0);
+  const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username: "logoutrefresh", password: "strongPassword1!" }),
+  });
+  const cookie = mergeCookies("", regRes.headers.getSetCookie());
+  const oldAccess = cookie.split(";").map((c) => c.trim()).find((c) => c.startsWith(`${ACCESS_COOKIE}=`))!.split("=")[1];
+  provider.expireAccessForTest(oldAccess);
+
+  const revoked: string[] = [];
+  const originalLogout = provider.logout.bind(provider);
+  provider.logout = async (accessToken) => {
+    revoked.push(accessToken);
+    await originalLogout(accessToken);
+  };
+
+  const outRes = await fetch(`${baseUrl}/api/auth/logout`, {
+    method: "POST",
+    headers: { Cookie: cookie },
+  });
+  assert.equal(outRes.status, 200);
+  assert.equal(revoked.length, 1);
+  assert.notEqual(revoked[0], oldAccess);
+  assert.equal(await provider.getUser(revoked[0]!), null);
+});
+
 test("expired access token transparently refreshes via shruti_rt cookie", async (t) => {
   const { baseUrl, provider } = await setupServer(t, 0);
   const regRes = await fetch(`${baseUrl}/api/auth/register`, {

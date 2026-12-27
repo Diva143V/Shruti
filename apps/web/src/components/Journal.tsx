@@ -50,6 +50,7 @@ export function Journal({
 }) {
   const [query, setQuery] = useState("");
   const [expandedId, setExpandedId] = useState<string | null>(entries[0]?.id ?? null);
+  const didInitExpandRef = useRef(false);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [draftNote, setDraftNote] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -57,10 +58,10 @@ export function Journal({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!expandedId && entries.length > 0) {
-      setExpandedId(entries[0].id);
-    }
-  }, [entries, expandedId]);
+    if (didInitExpandRef.current || entries.length === 0) return;
+    didInitExpandRef.current = true;
+    setExpandedId((current) => current ?? entries[0].id);
+  }, [entries]);
 
   // Private memory reflection & clear
   const [reflection, setReflection] = useState<MemoryReflectionResponse | null>(null);

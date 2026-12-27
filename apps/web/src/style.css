@@ -4765,6 +4765,14 @@ svg {
 @media (max-width: 760px) {
   .reader-layout > .reader-sidebar-toggle { display: inline-flex; align-self: start; margin: .5rem .75rem; }
   .reader-layout > .reader-sidebar-open { display: flex; max-height: 60vh; overflow: auto; }
+
+  /* Debate reuses the reader toggle class, but the control lives in the top bar. */
+  .debate-layout:not(.reader-layout) .reader-sidebar-toggle { display: inline-flex; }
+  .debate-layout:not(.reader-layout) > .bookshelf.reader-sidebar-open {
+    display: flex;
+    max-height: 60vh;
+    overflow: auto;
+  }
 }
 
 @media (max-width: 520px) {
