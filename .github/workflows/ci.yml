@@ -1,7 +1,22 @@
-name: Check
-on: [push, pull_request]
+name: CI
+
+on:
+  push:
+  pull_request:
+
 jobs:
-  build:
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+
+  test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -11,4 +26,47 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
       - run: npm run build
+      - name: Smoke-test compiled API startup
+        run: |
+          node -e "
+            import { spawn } from 'node:child_process';
+            const child = spawn(process.execPath, ['apps/api/dist/index.js'], {
+              env: { ...process.env, NODE_ENV: 'production', PORT: '3099', HOST: '127.0.0.1', SARVAM_MODE: 'demo', HINDSIGHT_MODE: 'off' },
+              stdio: 'pipe',
+            });
+            const timer = setTimeout(() => { child.kill(); process.exit(1); }, 10000);
+            const poll = async () => {
+              for (let i = 0; i < 40; i++) {
+                try {
+                  const res = await fetch('http://127.0.0.1:3099/api/health/ready');
+                  if (res.ok) { clearTimeout(timer); child.kill(); process.exit(0); }
+                } catch {}
+                await new Promise(r => setTimeout(r, 200));
+              }
+              clearTimeout(timer); child.kill(); process.exit(1);
+            };
+            poll();
+          "
+
+  security-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm audit --audit-level=high
+        continue-on-error: true

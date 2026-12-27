@@ -1,0 +1,14 @@
+node_modules
+.git
+.github
+dist
+coverage
+data
+.env
+.env.*
+!.env.example
+*.log
+docs
+eval
+.taste-skill
+sarvam_test.py

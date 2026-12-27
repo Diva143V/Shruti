@@ -39,3 +39,6 @@ services:
       # Secret used to HMAC-hash book-club group invite codes before storing/querying.
       - key: GROUP_HASH_SECRET
         generateValue: true
+      # AES-256-GCM master key for encrypting per-session BYOK Sarvam API keys in memory/storage.
+      - key: ENCRYPTION_MASTER_KEY
+        generateValue: true

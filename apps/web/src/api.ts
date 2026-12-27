@@ -2,7 +2,7 @@ import type {
   AuthSessionResponse,
   AuthUser,
   BookPagesResponse,
-  ProfileStatsResponse,
+  CustomGlossaryEntry,
   DebatePassageSeed,
   DigestRequest,
   DigestResponse,
@@ -12,6 +12,7 @@ import type {
   JournalEntry,
   MemoryReflectionResponse,
   MemoryRetainRequest,
+  ProfileStatsResponse,
   ReadingProgress,
   RecapRequest,
   RecapResponse,
@@ -21,6 +22,7 @@ import type {
   VoiceOptionsResponse,
   VoiceSettings,
 } from "@book-tale/shared";
+import { toWireGlossary, useVoiceSettingsStore } from "./stores/useVoiceSettingsStore";
 
 export class ApiError extends Error {
   constructor(
@@ -111,8 +113,17 @@ export const FALLBACK_VOICE_SETTINGS: VoiceSettings = {
 
 const VALID_TTS_MODELS = new Set(["bulbul:v4-flash", "bulbul:v4-pro", "bulbul:v3"]);
 const VALID_LANG_CODES = new Set([
-  "en-IN", "hi-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN",
-  "mr-IN", "od-IN", "pa-IN", "ta-IN", "te-IN",
+  "en-IN",
+  "hi-IN",
+  "bn-IN",
+  "gu-IN",
+  "kn-IN",
+  "ml-IN",
+  "mr-IN",
+  "od-IN",
+  "pa-IN",
+  "ta-IN",
+  "te-IN",
 ]);
 const SAFE_SPEAKER_RE = /^[a-z0-9_]{2,64}$/;
 
@@ -142,10 +153,10 @@ export function readStoredVoiceSettings(
       ttsModel === defaults.ttsModel
         ? defaults.speaker
         : ttsModel === "bulbul:v4-pro"
-        ? "aparna_en_companion"
-        : ttsModel === "bulbul:v3"
-          ? "shubh"
-          : FALLBACK_VOICE_SETTINGS.speaker;
+          ? "aparna_en_companion"
+          : ttsModel === "bulbul:v3"
+            ? "shubh"
+            : FALLBACK_VOICE_SETTINGS.speaker;
     const speaker =
       typeof parsed.speaker === "string" && SAFE_SPEAKER_RE.test(parsed.speaker.trim())
         ? parsed.speaker.trim()
@@ -254,12 +265,19 @@ export function speakMessage(
   text: string,
   voice: VoiceSettings,
   signal?: AbortSignal,
-  mood?: import("@book-tale/shared").BookEmotionMood
+  mood?: import("@book-tale/shared").BookEmotionMood,
+  glossary?: CustomGlossaryEntry[]
 ) {
+  const effectiveGlossary = glossary ?? toWireGlossary(useVoiceSettingsStore.getState().glossary);
   return request<{ format: string; chunks: string[] }>("/api/voice/speak", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text, voice, ...(mood ? { mood } : {}) }),
+    body: JSON.stringify({
+      text,
+      voice,
+      ...(mood ? { mood } : {}),
+      ...(effectiveGlossary.length > 0 ? { glossary: effectiveGlossary } : {}),
+    }),
     signal,
   });
 }
@@ -344,14 +362,14 @@ export function getAuthMe(signal?: AbortSignal) {
 }
 
 export function registerUser(username: string, password: string, claimExistingData = false) {
-  return request<{ user: AuthUser; claimed?: { uploadsMoved: number; journalMoved: number; progressMoved: number } }>(
-    "/api/auth/register",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username, password, claimExistingData }),
-    }
-  );
+  return request<{
+    user: AuthUser;
+    claimed?: { uploadsMoved: number; journalMoved: number; progressMoved: number };
+  }>("/api/auth/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password, claimExistingData }),
+  });
 }
 
 export function loginUser(username: string, password: string) {
@@ -413,10 +431,7 @@ export function readLocalProgress(bookId: string): ReadingProgress | null {
 
 export function writeLocalProgress(progress: ReadingProgress): void {
   try {
-    window.localStorage.setItem(
-      progressStorageKey(progress.bookId),
-      JSON.stringify(progress)
-    );
+    window.localStorage.setItem(progressStorageKey(progress.bookId), JSON.stringify(progress));
   } catch {
     // ignore quota errors
   }
@@ -459,10 +474,7 @@ export function updateBookStructure(
   );
 }
 
-export function postTranslate(
-  payload: TranslateRequest,
-  signal?: AbortSignal
-) {
+export function postTranslate(payload: TranslateRequest, signal?: AbortSignal) {
   return request<TranslateResponse>("/api/translate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -556,13 +568,10 @@ export function nominateGroupMemory(payload: GroupMemoryNominateRequest) {
 }
 
 export function getGroupQueue(bookId: string, groupCode: string, signal?: AbortSignal) {
-  return request<{ items: GroupMemoryItem[] }>(
-    `/api/groups/${encodeURIComponent(bookId)}/queue`,
-    {
-      headers: { "X-Group-Code": groupCode },
-      signal,
-    }
-  );
+  return request<{ items: GroupMemoryItem[] }>(`/api/groups/${encodeURIComponent(bookId)}/queue`, {
+    headers: { "X-Group-Code": groupCode },
+    signal,
+  });
 }
 
 export function reviewGroupMemory(bookId: string, payload: GroupMemoryReviewRequest) {
@@ -595,6 +604,64 @@ export function updateJournalNoteRemote(id: string, recapNote: string) {
 
 export function deleteJournalRemote(id: string) {
   return request<{ deleted: true; id: string }>(`/api/journal/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+export interface ApiFlashcardRecord {
+  id: string;
+  bookId: string;
+  front: string;
+  back: string;
+  sourcePage?: number;
+  dueAt: string;
+  stability: number;
+  difficulty: number;
+  scheduledDays: number;
+  learningSteps: number;
+  reps: number;
+  lapses: number;
+  state: number;
+  lastReviewedAt?: string;
+  createdAt: string;
+}
+
+export function listFlashcards(options?: { bookId?: string; dueOnly?: boolean }) {
+  const params = new URLSearchParams();
+  if (options?.bookId) params.set("bookId", options.bookId);
+  if (options?.dueOnly) params.set("dueOnly", "1");
+  const qs = params.toString();
+  return request<{ flashcards: ApiFlashcardRecord[]; persistent: boolean }>(
+    `/api/flashcards${qs ? `?${qs}` : ""}`
+  );
+}
+
+export function createFlashcard(input: {
+  bookId: string;
+  front: string;
+  back: string;
+  sourcePage?: number;
+}) {
+  return request<{ flashcard: ApiFlashcardRecord }>("/api/flashcards", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export function reviewFlashcard(id: string, rating: 1 | 2 | 3 | 4) {
+  return request<{ flashcard: ApiFlashcardRecord }>(
+    `/api/flashcards/${encodeURIComponent(id)}/review`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rating }),
+    }
+  );
+}
+
+export function deleteFlashcard(id: string) {
+  return request<{ deleted: boolean; id: string }>(`/api/flashcards/${encodeURIComponent(id)}`, {
     method: "DELETE",
   });
 }

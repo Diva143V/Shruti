@@ -202,3 +202,60 @@ test("onGroupApproved fires only after durable completion and skips failed or pe
   assert.equal(events[0].bookId, "on-liberty");
   assert.match(events[0].groupKey, /^[a-f0-9]{16}$/);
 });
+
+test("wake() arriving while a tick is in flight triggers an immediate follow-up tick via wakePending", async (t) => {
+  const f = await fixture();
+  t.after(() => f.db.close());
+
+  let pendingCalls = 0;
+  let releaseFirstTick!: () => void;
+  let firstTickEntered!: () => void;
+  let secondTickEntered!: () => void;
+
+  const firstEnteredPromise = new Promise<void>((resolve) => {
+    firstTickEntered = resolve;
+  });
+  const firstReleasePromise = new Promise<void>((resolve) => {
+    releaseFirstTick = resolve;
+  });
+  const secondEnteredPromise = new Promise<void>((resolve) => {
+    secondTickEntered = resolve;
+  });
+
+  const wrappedStore = {
+    ...f.store,
+    pending: async () => {
+      pendingCalls += 1;
+      if (pendingCalls === 1) {
+        firstTickEntered();
+        await firstReleasePromise;
+        return [];
+      }
+      if (pendingCalls === 2) {
+        secondTickEntered();
+      }
+      return f.store.pending();
+    },
+  };
+
+  const workflow = createMemoryWorkflow(wrappedStore, f.provider);
+  workflow.start();
+  t.after(() => workflow.stop());
+
+  await firstEnteredPromise;
+  // Save while the first tick is paused inside pending() so timer is undefined and wakePending latches.
+  await workflow.save("owner-wake", saved, "wake-pending-key");
+  // Release first tick: scheduleNext(false) must observe wakePending and immediately invoke tick #2.
+  releaseFirstTick();
+
+  const startedAt = Date.now();
+  await Promise.race([
+    secondEnteredPromise,
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("wakePending did not trigger immediate follow-up tick")), 1_000)
+    ),
+  ]);
+  const elapsedMs = Date.now() - startedAt;
+  assert.ok(elapsedMs < 800, `Expected immediate follow-up tick (<800ms), got ${elapsedMs}ms`);
+  assert.ok(pendingCalls >= 2);
+});
