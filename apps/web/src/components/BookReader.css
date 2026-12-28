@@ -909,3 +909,25 @@
 .edition-nav label { display: flex; align-items: center; gap: 0.45rem; font-size: 0.83rem; }
 .edition-nav select { font: inherit; padding: 0.35rem 0.5rem; }
 .edition-prose p { white-space: pre-line; }
+
+.sacred-index-control {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin: 0.75rem 0;
+}
+
+.sacred-index-control select {
+  max-width: 100%;
+  min-height: 2rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--shruti-line);
+  border-radius: 0.35rem;
+  color: var(--shruti-ink);
+  background: var(--shruti-surface);
+}
+
+.sacred-chapter-picker {
+  flex-wrap: wrap;
+}

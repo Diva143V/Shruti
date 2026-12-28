@@ -7,6 +7,7 @@ import type {
   SacredSearchResponse,
   VisvarupaCorpus,
 } from "@book-tale/shared";
+import { findSacredSection } from "./catalog/sacredSyllabus.js";
 
 const MCP_ENDPOINT = "https://visvarupa.pages.dev/api/mcp";
 const ALLOWED_ORIGIN = "https://visvarupa.pages.dev";
@@ -783,45 +784,35 @@ export async function fetchVisvarupaChapter(
   const limit = Math.min(40, Math.max(1, Math.trunc(options.limit ?? 25)));
   const chapterPath = rawChapterPath.trim().toLowerCase();
 
-  if (!corpus || !SAFE_CHAPTER_PATH_RE.test(chapterPath)) {
-    return {
-      bookId: book.id,
-      corpus: corpus ?? "gita",
-      chapterPath,
-      startVerse,
-      limit,
-      hasMore: false,
-      verses: [],
-      source: "offline-or-unavailable",
-    };
-  }
+  const unavailable = (): SacredChapterResponse => ({
+    bookId: book.id,
+    corpus: corpus ?? "gita",
+    chapterPath,
+    startVerse,
+    limit,
+    hasMore: false,
+    verses: [],
+    source: "offline-or-unavailable",
+  });
+
+  if (!corpus || !SAFE_CHAPTER_PATH_RE.test(chapterPath)) return unavailable();
 
   const allowedPrefixes = CORPUS_LOCUS_PREFIXES[corpus];
   const prefix =
     options.locusPrefix && allowedPrefixes.includes(options.locusPrefix)
       ? options.locusPrefix
       : allowedPrefixes[0];
+  const verseOptions = { ...options, timeoutMs: options.timeoutMs ?? 6_000 };
+  const first = await fetchFullSacredVerse(
+    book,
+    `${prefix}${chapterPath}.${startVerse}`,
+    verseOptions
+  );
+  if (!first) return unavailable();
 
-  const firstLocus = `${prefix}${chapterPath}.${startVerse}`;
-  const first = await fetchFullSacredVerse(book, firstLocus, {
-    ...options,
-    timeoutMs: options.timeoutMs ?? 6_000,
-  });
-
-  if (!first) {
-    return {
-      bookId: book.id,
-      corpus,
-      chapterPath,
-      startVerse,
-      limit,
-      hasMore: false,
-      verses: [],
-      source: "offline-or-unavailable",
-    };
-  }
-
-  const totalInChapter = first.chapterTotalVerses;
+  const totalInChapter =
+    first.chapterTotalVerses ?? findSacredSection(corpus, chapterPath, prefix)?.estimatedVerses;
+  if (totalInChapter !== undefined && startVerse > totalInChapter) return unavailable();
   const endVerse = totalInChapter
     ? Math.min(totalInChapter, startVerse + limit - 1)
     : startVerse + limit - 1;
@@ -833,7 +824,13 @@ export async function fetchVisvarupaChapter(
       ...options,
       timeoutMs: options.timeoutMs ?? 6_000,
     });
-    if (second && !second.devanagari && second.english === first.english) {
+    if (!second) return unavailable();
+    if (
+      second.sectionAligned &&
+      !second.devanagari &&
+      second.sectionTitle === first.sectionTitle &&
+      second.english === first.english
+    ) {
       return {
         bookId: book.id,
         corpus,
@@ -856,9 +853,8 @@ export async function fetchVisvarupaChapter(
   }
 
   const BATCH_SIZE = 6;
-  let stoppedEarly = false;
-  for (let i = 0; i < remainingNums.length && !stoppedEarly; i += BATCH_SIZE) {
-    if (options.signal?.aborted) break;
+  for (let i = 0; i < remainingNums.length; i += BATCH_SIZE) {
+    if (options.signal?.aborted) return unavailable();
     const batch = remainingNums.slice(i, i + BATCH_SIZE);
     const batchResults = await Promise.all(
       batch.map((v) =>
@@ -869,20 +865,13 @@ export async function fetchVisvarupaChapter(
       )
     );
     for (const item of batchResults) {
-      if (!item) {
-        if (!totalInChapter) {
-          stoppedEarly = true;
-          break;
-        }
-        continue;
-      }
+      if (!item) return unavailable();
       verses.push(item);
     }
   }
+  if (options.signal?.aborted) return unavailable();
 
-  const hasMore = totalInChapter
-    ? endVerse < totalInChapter
-    : !stoppedEarly && verses.length === limit;
+  const hasMore = totalInChapter ? endVerse < totalInChapter : verses.length === limit;
 
   return {
     bookId: book.id,

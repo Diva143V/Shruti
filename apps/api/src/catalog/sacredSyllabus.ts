@@ -5,6 +5,7 @@ import type {
   SacredSyllabusEntry,
   VisvarupaCorpus,
 } from "@book-tale/shared";
+import { sacredCanonIndex } from "./sacredCanonIndex.js";
 
 interface SacredMetadataTemplate {
   tradition: string;
@@ -844,7 +845,7 @@ const SYLLABUS_BY_CORPUS: Record<VisvarupaCorpus, SacredMetadataTemplate> = {
     tradition: "Itihāsa / Vedānta · Bhīṣmaparvan (18 Chapters)",
     scopeNote:
       "Full Sanskrit (Devanāgarī + IAST) and public-domain English fetched live per chapter from Viśvarūpa.",
-    verseCountLabel: "700 verses · 18 chapters",
+    verseCountLabel: "701 indexed verses · 18 chapters",
     syllabus: GITA_CHAPTERS,
   },
   yoga: {
@@ -875,8 +876,9 @@ const SYLLABUS_BY_CORPUS: Record<VisvarupaCorpus, SacredMetadataTemplate> = {
   },
   trika: {
     tradition: "Kashmir Śaivism (Trika Non-Dualism)",
-    scopeNote: "Śiva Sūtras, Spanda Kārikā & Pratyabhijñāhṛdayam fetched live from Viśvarūpa.",
-    verseCountLabel: "322 verses · 3 foundational texts",
+    scopeNote:
+      "Śiva Sūtras, Spanda Kārikā, Pratyabhijñāhṛdayam, Vijñāna Bhairava Tantra and Bhairava Stava fetched live from Viśvarūpa.",
+    verseCountLabel: "322 verses · 5 texts",
     syllabus: TRIKA_SECTIONS,
   },
   mbh: {
@@ -890,7 +892,7 @@ const SYLLABUS_BY_CORPUS: Record<VisvarupaCorpus, SacredMetadataTemplate> = {
     tradition: "Ādikāvya · Vālmīki Rāmāyaṇa (7 Kāṇḍas)",
     scopeNote:
       "Southern Vulgate Sanskrit is non-redistributable; Viśvarūpa serves public-domain English + speaker & entity graph live per sarga or locus.",
-    verseCountLabel: "42,222 verses · 7 kāṇḍas",
+    verseCountLabel: "23,507 indexed verses · 7 kāṇḍas",
     syllabus: RAM_SECTIONS,
   },
   veda: {
@@ -900,6 +902,41 @@ const SYLLABUS_BY_CORPUS: Record<VisvarupaCorpus, SacredMetadataTemplate> = {
     syllabus: VEDA_SECTIONS,
   },
 };
+
+const completeSyllabus = new Map<VisvarupaCorpus, SacredSyllabusEntry[]>();
+
+function getSyllabus(corpus: VisvarupaCorpus): SacredSyllabusEntry[] {
+  const saved = completeSyllabus.get(corpus);
+  if (saved) return saved;
+  const curated = new Map(
+    SYLLABUS_BY_CORPUS[corpus].syllabus.map((entry) => [
+      entry.locusPrefix + entry.chapterPath,
+      entry,
+    ])
+  );
+  const entries = sacredCanonIndex[corpus].flatMap(([prefix, group, units]) =>
+    units.map(([chapterPath, estimatedVerses, name]) => {
+      const id = prefix + chapterPath;
+      const highlight = curated.get(id);
+      return {
+        id,
+        group,
+        chapterPath,
+        estimatedVerses,
+        locusPrefix: prefix,
+        numberLabel: highlight?.numberLabel ?? chapterPath,
+        title: highlight?.title ?? name ?? `Section ${chapterPath}`,
+        subtitle: highlight?.subtitle,
+      };
+    })
+  );
+  completeSyllabus.set(corpus, entries);
+  return entries;
+}
+
+export function findSacredSection(corpus: VisvarupaCorpus, chapterPath: string, prefix: string) {
+  return getSyllabus(corpus).find((entry) => entry.id === prefix + chapterPath);
+}
 
 export function getSacredOverview(book: Book): SacredOverviewResponse | null {
   if (!book.mcpCorpus) return null;
@@ -920,6 +957,6 @@ export function getSacredOverview(book: Book): SacredOverviewResponse | null {
     bookId: book.id,
     corpus: book.mcpCorpus,
     introduction,
-    syllabus: tpl.syllabus,
+    syllabus: getSyllabus(book.mcpCorpus),
   };
 }

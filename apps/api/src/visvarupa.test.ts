@@ -363,3 +363,41 @@ test("fetchVisvarupaChapter collapses identical section-aligned English (Mahabha
   assert.equal(chapter.hasMore, false);
   assert.equal(fetchCount, 2);
 });
+
+test("chapter pagination reports an unavailable page if a middle verse fails", async () => {
+  let failMiddle = true;
+  const chapterFetch: typeof fetch = async (_url, init) => {
+    const locus = JSON.parse(String(init?.body)).params.arguments.locus as string;
+    const verse = locus.split(".").at(-1);
+    if (failMiddle && verse === "2") return new Response(null, { status: 503 });
+    return new Response(
+      JSON.stringify({
+        result: {
+          content: [{ type: "text", text: "A verse" }],
+          structuredContent: {
+            locus,
+            verse,
+            label: locus,
+            chapter: { path: "1", verses: 4 },
+            english: { full: [{ text: "A verse" }] },
+            url: `https://visvarupa.pages.dev/explore/bhagavad-gita/read/1?v=${locus}`,
+          },
+        },
+      })
+    );
+  };
+
+  const first = await fetchVisvarupaChapter(gitaBook, "1", { limit: 3, fetchImpl: chapterFetch });
+  assert.equal(first.source, "offline-or-unavailable");
+  assert.deepEqual(first.verses, []);
+  assert.equal(first.hasMore, false);
+
+  failMiddle = false;
+  const retry = await fetchVisvarupaChapter(gitaBook, "1", { limit: 3, fetchImpl: chapterFetch });
+  assert.equal(retry.source, "visvarupa-live");
+  assert.deepEqual(
+    retry.verses.map(({ locus }) => locus),
+    ["bg:1.1", "bg:1.2", "bg:1.3"]
+  );
+  assert.equal(retry.hasMore, true);
+});

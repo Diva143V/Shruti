@@ -30,10 +30,12 @@ import {
 } from "../../api";
 import { readBookVoice } from "../../audio/soundPrefs";
 import { playChunk, speakInBrowser } from "./audioPlayback";
+import { splitNarration } from "./editions";
 
 type SacredTab = "introduction" | "syllabus" | "verses";
 
 const CHAPTER_PAGE_SIZE = 25;
+const SYLLABUS_PAGE_SIZE = 36;
 
 function normalizeJumpLocus(input: string, entry?: SacredSyllabusEntry): string | null {
   const raw = input.trim().toLowerCase();
@@ -59,8 +61,12 @@ export function SacredBookReader({
   const [tab, setTab] = useState<SacredTab>("introduction");
   const [overview, setOverview] = useState<SacredOverviewResponse | null>(null);
   const [overviewError, setOverviewError] = useState("");
+  const [syllabusGroup, setSyllabusGroup] = useState("");
+  const [syllabusPage, setSyllabusPage] = useState(0);
   const [activeEntry, setActiveEntry] = useState<SacredSyllabusEntry | null>(null);
   const [startVerse, setStartVerse] = useState(1);
+  const [locus, setLocus] = useState("");
+  const [attempt, retry] = useState(0);
   const [verses, setVerses] = useState<FullSacredVerse[]>([]);
   const [chapterName, setChapterName] = useState<string | undefined>();
   const [totalInChapter, setTotalInChapter] = useState<number | undefined>();
@@ -82,11 +88,14 @@ export function SacredBookReader({
   const [searchInput, setSearchInput] = useState("");
   const [searchHits, setSearchHits] = useState<SacredCanonHit[]>([]);
   const [searchLoading, setSearchLoading] = useState(false);
-  const [searchActive, setSearchActive] = useState(false);
+  const [query, setQuery] = useState("");
+  const [searchError, setSearchError] = useState("");
+  const searchActive = Boolean(query);
 
   // Audio playback state per verse locus
   const [playingLocus, setPlayingLocus] = useState<string | null>(null);
   const narrationRef = useRef<AbortController | null>(null);
+  const [audioError, setAudioError] = useState("");
   const voice: VoiceSettings = useMemo(
     () => ({ ...readBookVoice(book), languageCode: "en-IN" }),
     [book]
@@ -111,118 +120,139 @@ export function SacredBookReader({
     return () => controller.abort();
   }, [book.id]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: navigation stops active narration
   useEffect(() => {
+    setPlayingLocus(null);
+    setAudioError("");
     return () => {
       narrationRef.current?.abort();
+      narrationRef.current = null;
     };
-  }, []);
+  }, [tab, activeEntry, startVerse, locus, query]);
 
   const loadChapter = useCallback((entry: SacredSyllabusEntry, start = 1) => {
     setActiveEntry(entry);
     setStartVerse(start);
     setTab("verses");
-    setSearchActive(false);
+    setQuery("");
+    setLocus("");
     setJumpError("");
+    retry((value) => value + 1);
   }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt reloads the current selection
   useEffect(() => {
-    if (tab !== "verses" || !activeEntry || searchActive) return;
+    if (tab !== "verses" || searchActive || (!activeEntry && !locus)) return;
     const controller = new AbortController();
+    const { signal } = controller;
     setVersesLoading(true);
-    void getSacredChapter(
-      book.id,
-      {
-        path: activeEntry.chapterPath,
-        prefix: activeEntry.locusPrefix,
-        start: startVerse,
-        limit: CHAPTER_PAGE_SIZE,
-      },
-      controller.signal
-    )
-      .then((res) => {
-        if (controller.signal.aborted) return;
-        setVerses(res.verses);
-        setChapterName(res.chapterName);
-        setTotalInChapter(res.totalInChapter);
-        setHasMore(res.hasMore);
-        setVersesSource(res.source);
+    setVerses([]);
+    setChapterName(undefined);
+    setTotalInChapter(undefined);
+    setHasMore(false);
+    setVersesSource("visvarupa-live");
+    setJumpError("");
+
+    async function load() {
+      try {
+        if (locus) {
+          const { verse } = await getSacredVerse(book.id, locus, signal);
+          if (signal.aborted) return;
+          setVerses([verse]);
+          setChapterName(verse.chapterName);
+        } else if (activeEntry) {
+          const result = await getSacredChapter(
+            book.id,
+            {
+              path: activeEntry.chapterPath,
+              prefix: activeEntry.locusPrefix,
+              start: startVerse,
+              limit: CHAPTER_PAGE_SIZE,
+            },
+            signal
+          );
+          if (signal.aborted) return;
+          setVerses(result.verses);
+          setChapterName(result.chapterName);
+          setTotalInChapter(result.totalInChapter);
+          setHasMore(result.hasMore);
+          setVersesSource(result.source);
+        }
+      } catch {
+        if (signal.aborted) return;
+        if (locus) setJumpError(`Could not load ${locus} from Viśvarūpa.`);
+        setVersesSource("offline-or-unavailable");
+      } finally {
+        if (!signal.aborted) setVersesLoading(false);
+      }
+    }
+
+    void load();
+    return () => controller.abort();
+  }, [activeEntry, attempt, book.id, locus, searchActive, startVerse, tab]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: submitting the same query runs it again
+  useEffect(() => {
+    if (tab !== "verses" || !query) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const unavailable = "Canon search could not reach Viśvarūpa.";
+    setSearchLoading(true);
+    setSearchHits([]);
+    setSearchError("");
+    void searchSacredCanon(book.id, query, signal)
+      .then((result) => {
+        if (signal.aborted) return;
+        setSearchHits(result.hits);
+        if (result.source === "offline-or-unavailable") setSearchError(unavailable);
       })
       .catch(() => {
-        if (!controller.signal.aborted) {
-          setVerses([]);
-          setHasMore(false);
-          setVersesSource("offline-or-unavailable");
-        }
+        if (!signal.aborted) setSearchError(unavailable);
       })
       .finally(() => {
-        if (!controller.signal.aborted) setVersesLoading(false);
+        if (!signal.aborted) setSearchLoading(false);
       });
     return () => controller.abort();
-  }, [activeEntry, book.id, searchActive, startVerse, tab]);
+  }, [attempt, book.id, query, tab]);
 
-  async function handleJumpSubmit(event: React.FormEvent) {
+  function openVerseByLocus(next: string) {
+    const match = overview?.syllabus.find(
+      (entry) => entry.id === next.slice(0, next.lastIndexOf("."))
+    );
+    if (match) {
+      setActiveEntry(match);
+      setStartVerse(1);
+    }
+    setJumpInput(next);
+    setJumpError("");
+    setQuery("");
+    setLocus(next);
+    setTab("verses");
+    retry((value) => value + 1);
+  }
+
+  function handleJumpSubmit(event: React.FormEvent) {
     event.preventDefault();
-    const locus = normalizeJumpLocus(jumpInput, activeEntry ?? overview?.syllabus[0]);
-    if (!locus) {
+    const next = normalizeJumpLocus(jumpInput, activeEntry ?? overview?.syllabus[0]);
+    if (!next) {
       setJumpError("Enter a verse number (e.g. 47) or full locus (e.g. bg:2.47).");
       return;
     }
-    setJumpError("");
-    setVersesLoading(true);
-    setTab("verses");
-    setSearchActive(false);
-    try {
-      const { verse } = await getSacredVerse(book.id, locus);
-      setVerses([verse]);
-      setChapterName(verse.chapterName);
-      setTotalInChapter(verse.chapterTotalVerses);
-      setHasMore(false);
-      setVersesSource("visvarupa-live");
-    } catch {
-      setJumpError(`Could not find ${locus} in Viśvarūpa.`);
-    } finally {
-      setVersesLoading(false);
-    }
+    openVerseByLocus(next);
   }
 
-  async function handleSearchSubmit(event: React.FormEvent) {
+  function startSearch(raw: string) {
+    setSearchInput(raw);
+    setQuery(raw.trim());
+    setLocus("");
+    setJumpError("");
+    setTab("verses");
+    retry((value) => value + 1);
+  }
+
+  function handleSearchSubmit(event: React.FormEvent) {
     event.preventDefault();
-    const q = searchInput.trim();
-    if (!q) {
-      setSearchActive(false);
-      return;
-    }
-    setSearchLoading(true);
-    setSearchActive(true);
-    setTab("verses");
-    try {
-      const res = await searchSacredCanon(book.id, q);
-      setSearchHits(res.hits);
-    } catch {
-      setSearchHits([]);
-    } finally {
-      setSearchLoading(false);
-    }
-  }
-
-  async function openVerseByLocus(locus: string) {
-    setJumpInput(locus);
-    setJumpError("");
-    setSearchActive(false);
-    setTab("verses");
-    setVersesLoading(true);
-    try {
-      const { verse } = await getSacredVerse(book.id, locus);
-      setVerses([verse]);
-      setChapterName(verse.chapterName);
-      setTotalInChapter(verse.chapterTotalVerses);
-      setHasMore(false);
-      setVersesSource("visvarupa-live");
-    } catch {
-      setJumpError(`Could not load ${locus} live.`);
-    } finally {
-      setVersesLoading(false);
-    }
+    startSearch(searchInput);
   }
 
   async function toggleSpeakVerse(verse: FullSacredVerse) {
@@ -237,27 +267,33 @@ export function SacredBookReader({
     narrationRef.current = controller;
     setPlayingLocus(verse.locus);
 
-    const spokenText = `${verse.label}. ${verse.speaker ? `${verse.speaker}: ` : ""}${verse.english}`;
+    setAudioError("");
+    const { signal } = controller;
+    const spokenText = `${verse.label}. ${verse.speaker ? `${verse.speaker}: ` : ""}${verse.english || verse.devanagari || verse.iast || ""}`;
     try {
-      let chunks: string[] = [];
-      if (live) {
-        ({ chunks } = await speakMessage(
-          spokenText,
-          voice,
-          controller.signal,
-          book.audioProfile?.mood
-        ));
-      }
-      if (chunks.length > 0) {
-        for (const chunk of chunks) {
-          controller.signal.throwIfAborted();
-          await playChunk(chunk, controller.signal, () => {});
+      for (const section of splitNarration(spokenText)) {
+        let chunks: string[] = [];
+        if (live) {
+          try {
+            ({ chunks } = await speakMessage(section, voice, signal, book.audioProfile?.mood));
+          } catch {
+            signal.throwIfAborted();
+          }
         }
-      } else {
-        await speakInBrowser(spokenText, controller.signal, voice, () => {});
+        signal.throwIfAborted();
+        if (chunks.length) {
+          for (const chunk of chunks) {
+            await playChunk(chunk, signal, () => {});
+            signal.throwIfAborted();
+          }
+        } else {
+          await speakInBrowser(section, signal, voice, () => {});
+          signal.throwIfAborted();
+        }
       }
     } catch {
-      // cancelled or playback failed
+      if (!signal.aborted)
+        setAudioError("Narration is unavailable. You can still read this verse.");
     } finally {
       if (narrationRef.current === controller) {
         narrationRef.current = null;
@@ -277,7 +313,21 @@ export function SacredBookReader({
     onDebate();
   }
 
-  const syllabus = overview?.syllabus ?? [];
+  const syllabus = useMemo(() => overview?.syllabus ?? [], [overview]);
+  const groups = useMemo(() => {
+    const grouped = new Map<string, SacredSyllabusEntry[]>();
+    for (const entry of syllabus) {
+      const name = entry.group ?? book.title;
+      const group = grouped.get(name) ?? [];
+      group.push(entry);
+      grouped.set(name, group);
+    }
+    return grouped;
+  }, [book.title, syllabus]);
+  const groupEntries = syllabusGroup ? (groups.get(syllabusGroup) ?? []) : syllabus;
+  const syllabusPageCount = Math.max(1, Math.ceil(groupEntries.length / SYLLABUS_PAGE_SIZE));
+  const chapterGroup = activeEntry?.group ?? book.title;
+  const chapterOptions = groups.get(chapterGroup) ?? syllabus;
   const activeIdx = activeEntry ? syllabus.findIndex((s) => s.id === activeEntry.id) : -1;
   const prevEntry = activeIdx > 0 ? syllabus[activeIdx - 1] : null;
   const nextEntry =
@@ -322,7 +372,8 @@ export function SacredBookReader({
           className={tab === "verses" ? "primary" : "outline"}
           onClick={() => {
             if (!activeEntry && syllabus[0]) setActiveEntry(syllabus[0]);
-            setSearchActive(false);
+            setQuery("");
+            setLocus("");
             setTab("verses");
           }}
         >
@@ -350,14 +401,7 @@ export function SacredBookReader({
                     key={term}
                     type="button"
                     className="sacred-chip"
-                    onClick={() => {
-                      setSearchInput(term);
-                      void searchSacredCanon(book.id, term).then((res) => {
-                        setSearchHits(res.hits);
-                        setSearchActive(true);
-                        setTab("verses");
-                      });
-                    }}
+                    onClick={() => startSearch(term)}
                   >
                     {term}
                   </button>
@@ -394,32 +438,94 @@ export function SacredBookReader({
       )}
 
       {tab === "syllabus" && (
-        <div className="sacred-syllabus-grid">
-          {syllabus.map((entry) => (
-            <button
-              key={entry.id}
-              type="button"
-              className={`sacred-syllabus-card ${activeEntry?.id === entry.id ? "is-active" : ""}`}
-              onClick={() => loadChapter(entry, 1)}
-            >
-              <span className="sacred-syllabus-num">
-                {entry.group ? `${entry.group} · ` : ""}
-                {entry.numberLabel}
+        <section aria-label="Complete chapter index">
+          {groups.size > 1 && (
+            <label className="sacred-index-control">
+              Book or division
+              <select
+                value={syllabusGroup}
+                onChange={(event) => {
+                  setSyllabusGroup(event.target.value);
+                  setSyllabusPage(0);
+                }}
+              >
+                <option value="">All divisions</option>
+                {[...groups].map(([name, entries]) => (
+                  <option key={name} value={name}>
+                    {name} ({entries.length})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <div className="sacred-syllabus-grid">
+            {groupEntries
+              .slice(syllabusPage * SYLLABUS_PAGE_SIZE, (syllabusPage + 1) * SYLLABUS_PAGE_SIZE)
+              .map((entry) => (
+                <button
+                  key={entry.id}
+                  type="button"
+                  className={`sacred-syllabus-card ${activeEntry?.id === entry.id ? "is-active" : ""}`}
+                  onClick={() => loadChapter(entry, 1)}
+                >
+                  <span className="sacred-syllabus-num">
+                    {entry.group ? `${entry.group} · ` : ""}
+                    {entry.numberLabel}
+                  </span>
+                  <strong>{entry.title}</strong>
+                  {entry.subtitle && <span className="sacred-syllabus-sub">{entry.subtitle}</span>}
+                  {entry.estimatedVerses && (
+                    <span className="sacred-syllabus-count">{entry.estimatedVerses} verses</span>
+                  )}
+                </button>
+              ))}
+          </div>
+          {syllabusPageCount > 1 && (
+            <nav className="sacred-index-control" aria-label="Syllabus pages">
+              <button
+                type="button"
+                className="outline"
+                disabled={syllabusPage === 0}
+                onClick={() => setSyllabusPage((page) => page - 1)}
+              >
+                Previous index page
+              </button>
+              <span aria-live="polite">
+                {syllabusPage + 1} of {syllabusPageCount}
               </span>
-              <strong>{entry.title}</strong>
-              {entry.subtitle && <span className="sacred-syllabus-sub">{entry.subtitle}</span>}
-              {entry.estimatedVerses && (
-                <span className="sacred-syllabus-count">{entry.estimatedVerses} verses</span>
-              )}
-            </button>
-          ))}
-        </div>
+              <button
+                type="button"
+                className="outline"
+                disabled={syllabusPage + 1 >= syllabusPageCount}
+                onClick={() => setSyllabusPage((page) => page + 1)}
+              >
+                Next index page
+              </button>
+            </nav>
+          )}
+        </section>
       )}
 
       {tab === "verses" && (
         <div className="sacred-verses-workspace">
           <div className="sacred-nav-bar">
             <div className="sacred-chapter-picker">
+              {groups.size > 1 && (
+                <select
+                  aria-label="Select book or division"
+                  value={chapterGroup}
+                  onChange={(event) => {
+                    const first = groups.get(event.target.value)?.[0];
+                    if (first) loadChapter(first);
+                  }}
+                >
+                  {[...groups.keys()].map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              )}
               <button
                 type="button"
                 className="outline"
@@ -433,11 +539,11 @@ export function SacredBookReader({
                 aria-label="Select chapter or section"
                 value={activeEntry?.id ?? ""}
                 onChange={(e) => {
-                  const found = syllabus.find((s) => s.id === e.target.value);
+                  const found = chapterOptions.find((entry) => entry.id === e.target.value);
                   if (found) loadChapter(found, 1);
                 }}
               >
-                {syllabus.map((entry) => (
+                {chapterOptions.map((entry) => (
                   <option key={entry.id} value={entry.id}>
                     {entry.numberLabel} — {entry.title}
                   </option>
@@ -517,14 +623,19 @@ export function SacredBookReader({
           </div>
 
           {jumpError && <p className="error">{jumpError}</p>}
+          {audioError && (
+            <p role="alert" className="error">
+              {audioError}
+            </p>
+          )}
 
           {searchActive ? (
             <div className="sacred-search-results">
               <div className="sacred-search-head">
                 <h2>
-                  Canon search: “{searchInput}” ({searchHits.length})
+                  Canon search: “{query}” ({searchHits.length})
                 </h2>
-                <button type="button" className="outline" onClick={() => setSearchActive(false)}>
+                <button type="button" className="outline" onClick={() => setQuery("")}>
                   Back to chapter
                 </button>
               </div>
@@ -533,8 +644,9 @@ export function SacredBookReader({
                   <LoaderCircle size={15} className="story-loading-icon" /> Searching Viśvarūpa…
                 </p>
               )}
-              {!searchLoading && searchHits.length === 0 && (
-                <p>No matches found in {book.title} (or Viśvarūpa is currently offline).</p>
+              {!searchLoading && searchError && <p role="alert">{searchError}</p>}
+              {!searchLoading && !searchError && searchHits.length === 0 && (
+                <p>No matches found in {book.title}.</p>
               )}
               <div className="sacred-hit-list">
                 {searchHits.map((hit) => (
@@ -566,8 +678,18 @@ export function SacredBookReader({
             <>
               <div className="sacred-chapter-banner">
                 <h2>
-                  {activeEntry?.numberLabel}
-                  {chapterName ? ` · ${chapterName}` : activeEntry ? ` · ${activeEntry.title}` : ""}
+                  {locus ? (
+                    (chapterName ?? locus)
+                  ) : (
+                    <>
+                      {activeEntry?.numberLabel}
+                      {chapterName
+                        ? ` · ${chapterName}`
+                        : activeEntry
+                          ? ` · ${activeEntry.title}`
+                          : ""}
+                    </>
+                  )}
                 </h2>
                 {totalInChapter && (
                   <span>
@@ -597,7 +719,7 @@ export function SacredBookReader({
                       <button
                         type="button"
                         className="primary"
-                        onClick={() => activeEntry && loadChapter(activeEntry, startVerse)}
+                        onClick={() => retry((value) => value + 1)}
                       >
                         Retry live load
                       </button>
@@ -691,7 +813,7 @@ export function SacredBookReader({
                 ))}
               </div>
 
-              {(startVerse > 1 || hasMore) && (
+              {!locus && (startVerse > 1 || hasMore) && (
                 <div className="sacred-pager">
                   <button
                     type="button"

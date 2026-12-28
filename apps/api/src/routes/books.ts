@@ -12,6 +12,7 @@ import {
   parseDocument,
 } from "../ingestion/index.js";
 import type { RateLimiter } from "../middleware/rateLimit.js";
+import { withRequestSignal } from "../middleware/requestContext.js";
 import type { ProgressStore } from "../progressStore.js";
 import { UnsafeUrlError } from "../security/urlGuard.js";
 import {
@@ -207,12 +208,15 @@ export function createBooksRouter(options: {
       const limit = Number.parseInt(String(req.query.limit ?? "25"), 10);
       const locusPrefix =
         typeof req.query.prefix === "string" ? req.query.prefix.trim() : undefined;
-      const chapter = await fetchVisvarupaChapter(book, path, {
-        locusPrefix,
-        startVerse: Number.isFinite(startVerse) ? startVerse : 1,
-        limit: Number.isFinite(limit) ? limit : 25,
+      await withRequestSignal(res, async (signal) => {
+        const chapter = await fetchVisvarupaChapter(book, path, {
+          locusPrefix,
+          startVerse: Number.isFinite(startVerse) ? startVerse : 1,
+          limit: Number.isFinite(limit) ? limit : 25,
+          signal,
+        });
+        if (!signal.aborted) res.json(chapter);
       });
-      res.json(chapter);
     }
   );
 
@@ -227,12 +231,15 @@ export function createBooksRouter(options: {
       res.status(400).json({ error: "Missing locus parameter." });
       return;
     }
-    const verse = await fetchFullSacredVerse(book, locus, { timeoutMs: 4_000 });
-    if (!verse) {
-      res.status(404).json({ error: "Verse not found or Viśvarūpa is unreachable." });
-      return;
-    }
-    res.json({ verse });
+    await withRequestSignal(res, async (signal) => {
+      const verse = await fetchFullSacredVerse(book, locus, { timeoutMs: 4_000, signal });
+      if (signal.aborted) return;
+      if (!verse) {
+        res.status(404).json({ error: "Verse not found or Viśvarūpa is unreachable." });
+        return;
+      }
+      res.json({ verse });
+    });
   });
 
   router.get(
@@ -249,8 +256,10 @@ export function createBooksRouter(options: {
         res.status(400).json({ error: "Missing q query parameter." });
         return;
       }
-      const results = await searchVisvarupaCanon(book, q);
-      res.json(results);
+      await withRequestSignal(res, async (signal) => {
+        const results = await searchVisvarupaCanon(book, q, { signal });
+        if (!signal.aborted) res.json(results);
+      });
     }
   );
 
