@@ -115,7 +115,7 @@
 .cards-shelves {
   --shelf-plank: 12px;
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(90px, 11vw, 126px)), 1fr));
   margin: 0;
   padding: 0;
   list-style: none;
@@ -131,7 +131,7 @@
   display: flex;
   justify-content: center;
   align-items: end;
-  padding: clamp(14px, 2.5vw, 24px) 7px calc(var(--shelf-plank) + 8px);
+  padding: clamp(17px, 1.6vw, 21px) 5px calc(var(--shelf-plank) + 6px);
   background: linear-gradient(#160b0790, transparent 35%, #f09f5c19 72%, #1b0e0980);
 }
 .cards-shelf-bay::after {
@@ -153,7 +153,7 @@
   display: grid;
   justify-items: center;
   gap: 4px;
-  padding: 0 2px;
+  padding: 0 1px;
   border: 0;
   background: none;
   color: var(--shelf-paper);
@@ -168,7 +168,7 @@
 }
 .cards-cover-wrap {
   position: relative;
-  width: min(100%, 116px);
+  width: min(100%, 130px);
   aspect-ratio: 4 / 4.85;
   display: block;
   border-radius: 2px 6px 6px 2px;
@@ -366,16 +366,11 @@ html:has(.cards-book-dialog[open]) { overflow: hidden; }
 }
 @keyframes cards-answer-in { from { opacity: 0; translate: 0 5px; } to { opacity: 1; translate: 0 0; } }
 
-@media (max-width: 1020px) {
-  .cards-shelves { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-}
 @media (max-width: 800px) {
-  .cards-shelves { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .cards-room-header { align-items: start; flex-direction: column; }
   .cards-tally { justify-content: start; }
 }
 @media (max-width: 620px) {
-  .cards-shelves { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .cards-book-dialog { width: calc(100vw - 14px); padding-inline: 7px; }
   .cards-open-book { display: block; }
   .cards-book-title-page { display: grid; grid-template-columns: auto minmax(0, 1fr); justify-content: start; text-align: left; padding: 11px 13px; gap: 3px 12px; }
@@ -385,10 +380,6 @@ html:has(.cards-book-dialog[open]) { overflow: hidden; }
   .cards-flipping-cover { inset: 4px 5px 8px; }
   .cards-flipping-front .book-cover { object-fit: contain; }
   .cards-review .flashcard-meta { font-size: .74rem; }
-}
-@media (max-width: 420px) {
-  .cards-shelves { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .cards-shelf-bay { padding-inline: 6px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .cards-cover-wrap { transition: none; }
