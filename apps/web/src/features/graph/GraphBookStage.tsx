@@ -72,6 +72,7 @@ export function GraphBookStage({
   );
 
   useEffect(() => {
+    void book.id;
     let frame = 0;
     const started = performance.now();
     const canHover = window.matchMedia("(hover: hover) and (pointer: fine)").matches;

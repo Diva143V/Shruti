@@ -1,9 +1,15 @@
+import type {
+  Book,
+  BookReferenceLink,
+  VoiceOptionsResponse,
+  VoiceSettings,
+} from "@book-tale/shared";
+import { ArrowLeft, ArrowRight, ExternalLink, LoaderCircle, Square, Volume2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, LoaderCircle, Square, Volume2 } from "lucide-react";
-import type { Book, VoiceOptionsResponse, VoiceSettings } from "@book-tale/shared";
 import {
   clearStoredBookVoiceSettings,
   getReadingProgress,
+  getVisvarupaContext,
   getVoiceOptions,
   readLocalProgress,
   saveReadingProgress,
@@ -18,11 +24,26 @@ import {
   readBookVoice,
   readSoundPrefs,
 } from "../../audio/soundPrefs";
-import { getBookStory, type StoryPage } from "../../bookStories";
+import { getBookStory, type StoryPage, type StorySourceKind } from "../../bookStories";
 import { SoundMixer } from "../../components/SoundMixer";
 import { VoiceSettingsPanel } from "../../components/VoiceSettingsPanel";
 import { playChunk, speakInBrowser, startPageSound } from "./audioPlayback";
-import { editionSources, splitNarration, type ReadingEdition } from "./editions";
+import { editionSources, type ReadingEdition, splitNarration } from "./editions";
+
+const SOURCE_LABELS: Record<StorySourceKind, string> = {
+  "companion-story": "An original companion story inspired by the book’s themes",
+  "sacred-study-guide": "Viśvarūpa locus-anchored study guide · Live verse context when online",
+};
+
+function extractLocus(url?: string): string | undefined {
+  if (!url) return undefined;
+  try {
+    const locus = new URL(url).searchParams.get("v")?.trim();
+    return locus && /^[a-z]{2,4}:[a-z0-9.]+$/i.test(locus) ? locus : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 type ReaderProps = { book: Book; live: boolean; onDebate: () => void };
 
@@ -34,29 +55,47 @@ export function CuratedStoryReader(props: ReaderProps) {
   const [failure, setFailure] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (!source) return;
+    if (!source || attempt < 0) return;
     const controller = new AbortController();
     void fetch(`/editions/${book.id}.json`, { signal: controller.signal })
       .then(async (res) => {
         if (!res.ok) throw new Error("Edition unavailable");
-        const data = await res.json() as ReadingEdition;
+        const data = (await res.json()) as ReadingEdition;
         if (!controller.signal.aborted) setEdition(data);
       })
-      .catch(() => { if (!controller.signal.aborted) setFailure(true); });
+      .catch(() => {
+        if (!controller.signal.aborted) setFailure(true);
+      });
     return () => controller.abort();
   }, [book.id, source, attempt]);
 
   if (isClassic && !edition) {
     return (
       <main className="story-reader">
-        <a className="story-back" href="#/library"><ArrowLeft size={17} /> Back to library</a>
+        <a className="story-back" href="#/library">
+          <ArrowLeft size={17} /> Back to library
+        </a>
         <header className="story-heading">
           <h1>{book.title}</h1>
-          <p role="status">{!source ? "A full edition is unavailable for this title." : failure ? "The full edition could not be loaded." : "Opening the full edition…"}</p>
-          {failure && <button type="button" className="outline" onClick={() => {
-            setFailure(false);
-            setAttempt((value) => value + 1);
-          }}>Try again</button>}
+          <p role="status">
+            {!source
+              ? "A full edition is unavailable for this title."
+              : failure
+                ? "The full edition could not be loaded."
+                : "Opening the full edition…"}
+          </p>
+          {failure && (
+            <button
+              type="button"
+              className="outline"
+              onClick={() => {
+                setFailure(false);
+                setAttempt((value) => value + 1);
+              }}
+            >
+              Try again
+            </button>
+          )}
         </header>
       </main>
     );
@@ -66,22 +105,36 @@ export function CuratedStoryReader(props: ReaderProps) {
 }
 
 function StoryReader({
-  book, live, onDebate, edition,
+  book,
+  live,
+  onDebate,
+  edition,
 }: ReaderProps & { edition?: ReadingEdition }) {
   const progressId = edition ? `${book.id}-full-edition-v1` : book.id;
-  const story = useMemo(() => edition
-    ? edition.chapters.flatMap((chapter, chapterIndex) => chapter.map((paragraphs, pageIndex): StoryPage => ({
-        title: `Chapter ${chapterIndex + 1} · Page ${pageIndex + 1}`,
-        paragraphs,
-      })))
-    : getBookStory(book.id), [book.id, edition]);
+  const story = useMemo(
+    () =>
+      edition
+        ? edition.chapters.flatMap((chapter, chapterIndex) =>
+            chapter.map(
+              (paragraphs, pageIndex): StoryPage => ({
+                title: `Chapter ${chapterIndex + 1} · Page ${pageIndex + 1}`,
+                sourceKind: "companion-story",
+                paragraphs,
+              })
+            )
+          )
+        : getBookStory(book.id),
+    [book.id, edition]
+  );
   const chapterStarts = useMemo(() => {
     let start = 0;
-    return edition?.chapters.map((chapter) => {
-      const first = start;
-      start += chapter.length;
-      return first;
-    }) ?? [];
+    return (
+      edition?.chapters.map((chapter) => {
+        const first = start;
+        start += chapter.length;
+        return first;
+      }) ?? []
+    );
   }, [edition]);
   const totalPages = story?.length ?? 0;
   const [index, setIndex] = useState(() => {
@@ -99,8 +152,11 @@ function StoryReader({
   const [fallbackNotice, setFallbackNotice] = useState("");
   const [savedVoice, setSavedVoice] = useState(() => readBookVoice(book));
   const [voiceOptions, setVoiceOptions] = useState<VoiceOptionsResponse | null>(null);
+  const [liveVerse, setLiveVerse] = useState<BookReferenceLink | null>(null);
+  const [liveVerseLoading, setLiveVerseLoading] = useState(false);
   const stopPreviewRef = useRef<(() => void) | null>(null);
-  // The original companion text is English. Translations use their own language settings.
+  const visvarupaCacheRef = useRef(new Map<string, BookReferenceLink | null>());
+  // The curated reader text is English; translations use their own language settings.
   const voice: VoiceSettings = { ...savedVoice, languageCode: "en-IN" };
   const usingBookVoice =
     voice.ttsModel === "bulbul:v4-flash" && isUsingBookSignatureVoice(book, voice);
@@ -167,9 +223,55 @@ function StoryReader({
     };
   }, []);
 
-  const chapterIndex = Math.max(0, chapterStarts.reduce((current, start, i) => start <= index ? i : current, 0));
+  const chapterIndex = Math.max(
+    0,
+    chapterStarts.reduce((current, start, i) => (start <= index ? i : current), 0)
+  );
   const page = story?.[index];
   const last = Boolean(story?.length && index === story.length - 1);
+  const activeSourceKind = page?.sourceKind;
+  const activeLocus = useMemo(
+    () => (page?.sourceKind === "sacred-study-guide" ? extractLocus(page.visvarupaUrl) : undefined),
+    [page?.sourceKind, page?.visvarupaUrl]
+  );
+
+  useEffect(() => {
+    if (!activeLocus || !book.mcpCorpus || activeSourceKind !== "sacred-study-guide") {
+      setLiveVerse(null);
+      setLiveVerseLoading(false);
+      return;
+    }
+    const cacheKey = `${book.id}::${activeLocus}`;
+    if (visvarupaCacheRef.current.has(cacheKey)) {
+      setLiveVerse(visvarupaCacheRef.current.get(cacheKey) ?? null);
+      setLiveVerseLoading(false);
+      return;
+    }
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setLiveVerse(null);
+      setLiveVerseLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    setLiveVerse(null);
+    setLiveVerseLoading(true);
+    void getVisvarupaContext(book.id, { locus: activeLocus }, controller.signal)
+      .then(({ refs }) => {
+        if (controller.signal.aborted) return;
+        const first = refs[0] ?? null;
+        visvarupaCacheRef.current.set(cacheKey, first);
+        setLiveVerse(first);
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        visvarupaCacheRef.current.set(cacheKey, null);
+        setLiveVerse(null);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLiveVerseLoading(false);
+      });
+    return () => controller.abort();
+  }, [activeLocus, activeSourceKind, book.id, book.mcpCorpus]);
 
   function stopNarration() {
     narration.current?.abort();
@@ -236,7 +338,8 @@ function StoryReader({
               ({ chunks } = await speakMessage(section, voice, signal, book.audioProfile?.mood));
             } catch (err) {
               signal.throwIfAborted();
-              const detail = err instanceof Error && err.message ? err.message : "Sarvam voice unavailable";
+              const detail =
+                err instanceof Error && err.message ? err.message : "Sarvam voice unavailable";
               setFallbackNotice(`${detail} — using browser narration instead.`);
             }
             signal.throwIfAborted();
@@ -245,13 +348,21 @@ function StoryReader({
           if (chunks.length) {
             setFallbackNotice("");
             for (const chunk of chunks) {
-              await playChunk(chunk, signal, chunks.length === 1 ? onSoundStart : () => onSoundStart());
+              await playChunk(
+                chunk,
+                signal,
+                chunks.length === 1 ? onSoundStart : () => onSoundStart()
+              );
               signal.throwIfAborted();
             }
           } else {
-            setFallbackNotice((prev) => prev || (live
-              ? "Sarvam voice returned empty audio — using browser narration instead."
-              : "Using browser narration (enable live mode with a Sarvam key for Sarvam voices)."));
+            setFallbackNotice(
+              (prev) =>
+                prev ||
+                (live
+                  ? "Sarvam voice returned empty audio — using browser narration instead."
+                  : "Using browser narration (enable live mode with a Sarvam key for Sarvam voices).")
+            );
             await speakInBrowser(section, signal, voice, onSoundStart);
             signal.throwIfAborted();
           }
@@ -307,26 +418,56 @@ function StoryReader({
         </h1>
         <p className="story-author">{book.author}</p>
         <p className="story-source">
-          {edition ? <>Full public-domain text · <a href={editionSources[book.id].url} target="_blank" rel="noreferrer">{editionSources[book.id].label}</a></>
-            : "An original companion story inspired by the book’s themes"}
+          {edition ? (
+            <>
+              Full public-domain text ·{" "}
+              <a href={editionSources[book.id].url} target="_blank" rel="noreferrer">
+                {editionSources[book.id].label}
+              </a>
+            </>
+          ) : page ? (
+            SOURCE_LABELS[page.sourceKind]
+          ) : (
+            "Curated reading guide"
+          )}
         </p>
-        {edition && <div className="edition-nav">
-          <label>
-            Chapter
-            <select aria-label="Chapter" value={chapterIndex} disabled={!progressReady}
-              onChange={(event) => changePage(chapterStarts[Number(event.target.value)] - index)}>
-              {chapterStarts.map((start, chapter) => <option key={start} value={chapter}>{chapter + 1} of 20</option>)}
-            </select>
-          </label>
-          <label>
-            Page in chapter
-            <select aria-label="Page in chapter" value={index} disabled={!progressReady} onChange={(event) => changePage(Number(event.target.value) - index)}>
-              {edition.chapters[chapterIndex]?.map((_, pageIndex) => (
-                <option key={pageIndex} value={chapterStarts[chapterIndex] + pageIndex}>{pageIndex + 1}</option>
-              ))}
-            </select>
-          </label>
-        </div>}
+        {edition && (
+          <div className="edition-nav">
+            <label>
+              Chapter
+              <select
+                aria-label="Chapter"
+                value={chapterIndex}
+                disabled={!progressReady}
+                onChange={(event) => changePage(chapterStarts[Number(event.target.value)] - index)}
+              >
+                {chapterStarts.map((start, chapter) => (
+                  <option key={start} value={chapter}>
+                    {chapter + 1} of {chapterStarts.length}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Page in chapter
+              <select
+                aria-label="Page in chapter"
+                value={index}
+                disabled={!progressReady}
+                onChange={(event) => changePage(Number(event.target.value) - index)}
+              >
+                {edition.chapters[chapterIndex]?.map((chapterPage, pageIndex) => (
+                  <option
+                    key={`${chapterIndex}-${chapterPage[0]?.slice(0, 32) ?? "empty"}`}
+                    value={chapterStarts[chapterIndex] + pageIndex}
+                  >
+                    {pageIndex + 1}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
         <a className="story-back" href={`#/read/${encodeURIComponent(book.id)}`}>
           Open reading and translation tools <ArrowRight size={15} />
         </a>
@@ -363,12 +504,36 @@ function StoryReader({
           </div>
           <div className="story-book">
             <article className="story-sheet" aria-live="polite" aria-atomic="true">
+              {page.citation && <p className="story-citation">{page.citation}</p>}
               <h2>{page.title}</h2>
               <div className={edition ? "story-paragraphs edition-prose" : "story-paragraphs"}>
-                {page.paragraphs.map((paragraph, paragraphIndex) => (
-                  <p key={paragraphIndex}>{paragraph}</p>
+                {page.paragraphs.map((paragraph) => (
+                  <p key={paragraph}>{paragraph}</p>
                 ))}
               </div>
+              {page.visvarupaUrl && (
+                <div className="story-reference-box">
+                  <a
+                    className="story-visvarupa-link"
+                    href={page.visvarupaUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Open in Viśvarūpa <ExternalLink size={14} />
+                  </a>
+                  {liveVerseLoading && (
+                    <span className="story-live-status">Checking live Viśvarūpa excerpt…</span>
+                  )}
+                  {!liveVerseLoading && liveVerse?.excerpt && (
+                    <blockquote className="story-live-excerpt">
+                      <span className="story-live-label">
+                        Live from Viśvarūpa · {liveVerse.label}
+                      </span>
+                      <p>{liveVerse.excerpt}</p>
+                    </blockquote>
+                  )}
+                </div>
+              )}
               {last && (
                 <p className="story-thesis">
                   <strong>For the debate</strong> {book.thesis}
@@ -384,8 +549,8 @@ function StoryReader({
               >
                 <h2>{turn.page.title}</h2>
                 <div className={edition ? "story-paragraphs edition-prose" : "story-paragraphs"}>
-                  {turn.page.paragraphs.map((paragraph, paragraphIndex) => (
-                    <p key={paragraphIndex}>{paragraph}</p>
+                  {turn.page.paragraphs.map((paragraph) => (
+                    <p key={paragraph}>{paragraph}</p>
                   ))}
                 </div>
                 {turn.isLast && (
@@ -396,7 +561,7 @@ function StoryReader({
               </div>
             )}
           </div>
-          <div className="story-controls" aria-label="Reading controls">
+          <nav className="story-controls" aria-label="Reading controls">
             <button
               type="button"
               className="outline story-prev"
@@ -448,7 +613,7 @@ function StoryReader({
             <p className="story-count" aria-live="polite">
               Page {index + 1} of {story?.length}
             </p>
-          </div>
+          </nav>
           {fallbackNotice && (
             <p className="story-count" role="status">
               {fallbackNotice}
@@ -463,7 +628,7 @@ function StoryReader({
       ) : (
         <section className="story-book">
           <div className="story-sheet story-empty">
-            <p>A companion story is unavailable for this title.</p>
+            <p>A curated reading excerpt or study guide is unavailable for this title.</p>
             <p>{book.thesis}</p>
             <button type="button" className="primary" onClick={onDebate}>
               Start debate <ArrowRight size={17} />

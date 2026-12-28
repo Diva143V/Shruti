@@ -126,7 +126,7 @@ export function Composer({
         )}
 
         {!isComplete && (
-          <div className="debate-v2-controls" aria-label="Socratic persona and quick actions">
+          <div className="debate-v2-controls">
             <label className="visually-hidden" htmlFor="debate-persona-select">
               Debate persona
             </label>

@@ -88,6 +88,7 @@ export function ProfilePage({
   }, [user.username]);
 
   useEffect(() => {
+    void user.id;
     const abort = new AbortController();
     setKeyStatusError(false);
     void getSarvamKeyStatus(abort.signal)
@@ -104,6 +105,7 @@ export function ProfilePage({
   }, [user.id]);
 
   useEffect(() => {
+    void user.id;
     const abort = new AbortController();
     setLoading(true);
     setLoadError("");

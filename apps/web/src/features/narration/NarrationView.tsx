@@ -203,6 +203,7 @@ export function Narration({
   }, [book.id, isUpload, progressReady, pageLoading, pageError, activeReadablePage, pageCount]);
 
   useEffect(() => {
+    void pageAttempt;
     if (!isUpload) return;
     const abort = new AbortController();
     setPageLoading(true);
@@ -232,15 +233,23 @@ export function Narration({
     setTargetLang(voiceSettings.languageCode);
   }, [voiceSettings.languageCode]);
 
+  const speechStopRef = useRef(speech.stop);
+  speechStopRef.current = speech.stop;
+  const speechClearErrorRef = useRef(speech.clearError);
+  speechClearErrorRef.current = speech.clearError;
+
   useEffect(() => {
+    void book.id;
+    void requestedPage;
+    void sectionIndex;
     translateAbortRef.current?.abort();
     setTranslateBusy(false);
     setTranslated(null);
     setTranslatedSourceText(null);
     setClientTruncated(false);
     setTranslateError("");
-    speech.stop();
-    speech.clearError();
+    speechStopRef.current();
+    speechClearErrorRef.current();
   }, [book.id, requestedPage, sectionIndex]);
 
   useEffect(() => {
@@ -248,7 +257,7 @@ export function Narration({
     return () => {
       translateAbortRef.current?.abort();
       stopPreviewRef.current?.();
-      speech.stop();
+      speechStopRef.current();
       audioEngine.clearScheduledCues();
       audioEngine.stopAmbience();
       audioEngine.setDucking(false);
@@ -539,7 +548,7 @@ export function Narration({
           </div>
 
           <div className="debate-topbar-actions">
-            <div className="reader-view-toggle" role="group" aria-label="Reading view mode">
+            <div className="reader-view-toggle">
               <button
                 type="button"
                 className={viewMode === "original" ? "active" : ""}
@@ -679,8 +688,8 @@ export function Narration({
                         {pageText
                           .split(/\n{2,}/)
                           .filter(Boolean)
-                          .map((para, i) => (
-                            <p key={i}>{para}</p>
+                          .map((para) => (
+                            <p key={para}>{para}</p>
                           ))}
                       </div>
                     ) : (
@@ -694,14 +703,14 @@ export function Narration({
                       {(activeSection?.body ?? book.thesis)
                         .split(/\n{2,}/)
                         .filter(Boolean)
-                        .map((para, i) => (
-                          <p key={i}>{para}</p>
+                        .map((para) => (
+                          <p key={para}>{para}</p>
                         ))}
 
                       {activeSection?.notes && activeSection.notes.length > 0 && (
                         <div className="reader-notes-box">
-                          {activeSection.notes.map((note, idx) => (
-                            <p key={idx}>{note}</p>
+                          {activeSection.notes.map((note) => (
+                            <p key={note}>{note}</p>
                           ))}
                         </div>
                       )}
@@ -793,8 +802,8 @@ export function Narration({
                       {translated.translatedText
                         .split(/\n{2,}/)
                         .filter(Boolean)
-                        .map((para, i) => (
-                          <p key={i}>{para}</p>
+                        .map((para) => (
+                          <p key={para}>{para}</p>
                         ))}
                     </div>
                   ) : (

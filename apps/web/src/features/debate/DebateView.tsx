@@ -333,11 +333,14 @@ export function Debate({
     );
   }, [isVoiceBusy, digestSpeaking, speech.activeKey, speech.busyKey]);
 
+  const speechStopRef = useRef(speech.stop);
+  speechStopRef.current = speech.stop;
+
   useEffect(() => {
     audioEngine.setPrefs(readSoundPrefs());
     return () => {
       stopPreviewRef.current?.();
-      speech.stop();
+      speechStopRef.current();
       controller.current?.abort();
       digestController.current?.abort();
       recapController.current?.abort();
@@ -354,17 +357,21 @@ export function Debate({
   }, [messages, busy, voiceStreamText]);
 
   useEffect(() => {
+    void draft;
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
   }, [draft]);
 
+  const handleStopRef = useRef<() => void>(() => {});
+  handleStopRef.current = handleStop;
+
   useEffect(() => {
     const onGlobalKey = (event: KeyboardEvent) => {
       if (recapOpen || shareOpen) return;
       if (event.key === "Escape" && (busy || isVoiceBusy || digestSpeaking)) {
-        handleStop();
+        handleStopRef.current();
       }
     };
     window.addEventListener("keydown", onGlobalKey);
@@ -1021,6 +1028,7 @@ export function Debate({
               ) : (
                 messages.map((message, index) => (
                   <MessageBubble
+                    // biome-ignore lint/suspicious/noArrayIndexKey: debate messages have no stable ID
                     key={`${index}-${message.role}`}
                     message={message}
                     index={index}

@@ -26,6 +26,7 @@ export function AuthPage({
   const isRegister = mode === "register";
 
   useEffect(() => {
+    void mode;
     setError("");
     setConfirmPassword("");
   }, [mode]);

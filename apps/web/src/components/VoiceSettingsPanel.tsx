@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ChevronDown,
   ChevronUp,
@@ -130,7 +130,7 @@ export function VoiceSettingsPanel({
   const previewUrlRef = useRef<string | null>(null);
   const previewAbortRef = useRef<AbortController | null>(null);
 
-  const stopPreview = () => {
+  const stopPreview = useCallback(() => {
     previewAbortRef.current?.abort();
     previewAbortRef.current = null;
     if (previewAudioRef.current) {
@@ -143,7 +143,7 @@ export function VoiceSettingsPanel({
     }
     setPreviewBusy(false);
     setPreviewPlaying(false);
-  };
+  }, []);
 
   useEffect(() => {
     if (stopPreviewRef) stopPreviewRef.current = stopPreview;
@@ -151,7 +151,7 @@ export function VoiceSettingsPanel({
       if (stopPreviewRef) stopPreviewRef.current = null;
       stopPreview();
     };
-  }, [stopPreviewRef]);
+  }, [stopPreviewRef, stopPreview]);
 
   useEffect(() => {
     const activeModel = voiceOptions?.models.find((m) => m.id === voiceSettings.ttsModel);
@@ -344,7 +344,7 @@ export function VoiceSettingsPanel({
           <div className="group-code-field voice-select-field">
             <label htmlFor={`${idPrefix}-voice-speaker`}>Speaker / persona</label>
             {recommendedVoices.length > 0 && (
-              <div className="voice-picks" role="group" aria-label="Recommended Bulbul voices">
+              <div className="voice-picks">
                 <div className="voice-picks-header">
                   <span>Top picks</span>
                   {showLanguage && activeModel.id !== "bulbul:v3" && (

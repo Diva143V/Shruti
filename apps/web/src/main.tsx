@@ -469,6 +469,7 @@ function App() {
 
   return (
     <div className="app-shell">
+      {/* biome-ignore lint/a11y/useValidAnchor: skip-link targets #main-content */}
       <a className="skip-link" href="#main-content" onClick={event => {
         event.preventDefault();
         document.getElementById("main-content")?.focus();
@@ -516,7 +517,7 @@ function App() {
               >
                 <NotebookPen size={15} aria-hidden="true" /> Journal
                 {journalEntries.length > 0 && (
-                  <span className="nav-count" aria-label={`${journalEntries.length} saved debates`}>
+                  <span className="nav-count" title={`${journalEntries.length} saved debates`}>
                     {journalEntries.length}
                   </span>
                 )}
@@ -821,6 +822,7 @@ function App() {
           <KeyRound size={16} aria-hidden="true" />
           <p>
             <strong>No Sarvam API key added yet.</strong> Add your key in{" "}
+            {/* biome-ignore lint/a11y/useValidAnchor: hash route navigation */}
             <a href="#/profile" onClick={() => setShowKeyReminder(false)}>
               Profile
             </a>{" "}

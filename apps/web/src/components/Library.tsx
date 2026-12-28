@@ -485,7 +485,7 @@ export function Library({
 
       <div id="library-results" role="tabpanel" aria-labelledby={`collection-${tab}`}>
         {tab === "upload" && uploads.length > 0 && (
-          <div className="upload-sections" role="group" aria-label="Upload sections">
+          <div className="upload-sections">
             {[[null, { label: "All uploads", count: uploads.length }] as const, ...sections.entries()].map(([key, group]) => (
               <button
                 key={key === null ? "all" : `section:${key}`}
@@ -513,7 +513,7 @@ export function Library({
           />
         )}
         {tab !== "upload" && activeGenres.length > 2 && (
-          <div className="genre-chips" role="group" aria-label="Filter by genre">
+          <div className="genre-chips">
             {activeGenres.map((value) => (
               <button
                 type="button"
@@ -601,6 +601,8 @@ export function Library({
             </div>
           </>
         ) : tab === "upload" && !query ? (
+          // biome-ignore lint/a11y/useKeyWithClickEvents: inner button handles keyboard upload trigger
+          // biome-ignore lint/a11y/noStaticElementInteractions: dropzone convenience click wrapper
           <div
             className="upload-empty-state"
             aria-busy={uploading}

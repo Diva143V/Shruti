@@ -725,6 +725,7 @@ export function Journal({
                         (item) => item.messageIndex === index
                       );
                       return (
+                        // biome-ignore lint/suspicious/noArrayIndexKey: transcript messages have no stable ID
                         <div key={index} className={`journal-msg ${message.role}`}>
                           <strong>{message.role === "user" ? "You" : "AI debate partner"}</strong>
                           <p>{message.content}</p>

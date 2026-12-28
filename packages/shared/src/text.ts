@@ -88,6 +88,7 @@ const SPEECH_LIGATURES: Record<string, string> = {
 };
 const SPEECH_LIGATURE_RE = /[\uFB00-\uFB06]/g;
 // Strip BOM, soft hyphen, and ASCII control chars while preserving Indic ZWJ/ZWNJ (\u200C/\u200D).
+// biome-ignore lint/suspicious/noControlCharactersInRegex: intentional control character sanitization
 const SPEECH_CONTROL_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u00AD\uFEFF]/g;
 const SPEECH_DEHYPHEN_PREV_RE = /([A-Za-z]{2,})[-‐‑]$/;
 const SPEECH_DEHYPHEN_NEXT_RE = /^([a-z]{2,})/;
