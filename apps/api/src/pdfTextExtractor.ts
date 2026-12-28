@@ -46,6 +46,7 @@ const LATIN_LIGATURES: Record<string, string> = {
 };
 const LATIN_LIGATURE_RE = /[\uFB00-\uFB06]/g;
 // Strip BOM, soft hyphen, and ASCII control chars while preserving Indic ZWJ/ZWNJ (\u200C/\u200D).
+// biome-ignore lint/suspicious/noControlCharactersInRegex: intentional control character sanitization
 const STRAY_CONTROL_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u00AD\uFEFF]/g;
 const NO_SPACE_BEFORE_RE = /^[,.;:!?%)\]}»”’]/;
 const NO_SPACE_AFTER_RE = /[(\[{«“‘—–]$/;

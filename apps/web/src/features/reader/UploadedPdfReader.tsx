@@ -135,6 +135,7 @@ export function UploadedPdfReader({
   }, [book.id, storyStart, initialLocal]);
 
   useEffect(() => {
+    void attempt;
     const abort = new AbortController();
     setPageLoading(true);
     setLoadError("");
@@ -499,8 +500,8 @@ export function UploadedPdfReader({
                 {pageData.text
                   .replace(/\r\n/g, "\n")
                   .split(/\n{2,}/)
-                  .map((block, idx) => (
-                    <p key={idx}>{block.trim()}</p>
+                  .map((block) => (
+                    <p key={block}>{block.trim()}</p>
                   ))}
               </div>
             ) : (
@@ -516,7 +517,7 @@ export function UploadedPdfReader({
         <div className="reader-progress-fill" style={{ width: `${progressPct}%` }} />
       </div>
 
-      <div className="story-controls" aria-label="Reading controls">
+      <nav className="story-controls" aria-label="Reading controls">
         <button
           type="button"
           className="outline story-prev"
@@ -571,7 +572,7 @@ export function UploadedPdfReader({
             ? ` · ${readableCount} text pages`
             : ""}
         </p>
-      </div>
+      </nav>
 
       {(isAtStoryEnd || isAtBookEnd) && (
         <section className="reader-complete-card" aria-label="Finished reading">

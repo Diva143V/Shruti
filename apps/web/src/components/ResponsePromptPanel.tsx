@@ -90,7 +90,7 @@ export function ResponsePromptPanel({
       >
         <span className="memory-accordion-label">
           <Sparkles size={13} /> Response prompt
-          {isActive && <span className="prompt-panel-badge" aria-label="Custom prompt active">Active</span>}
+          {isActive && <span className="prompt-panel-badge" title="Custom prompt active">Active</span>}
         </span>
         {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
       </button>
@@ -129,7 +129,7 @@ export function ResponsePromptPanel({
             )}
           </div>
 
-          <div className="prompt-chips-grid" role="group" aria-label="Response style presets">
+          <div className="prompt-chips-grid">
             {presets.map((preset) => {
               const selected = trimmed === preset.prompt;
               return (

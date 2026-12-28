@@ -58,6 +58,9 @@ export function BookDialog({
       className="book-dialog"
       aria-labelledby="book-dialog-title"
       onCancel={onClose}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") onClose();
+      }}
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}

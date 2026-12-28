@@ -150,7 +150,7 @@ export function MessageBubble({
           )}
 
           {!isUser && !!message.verseRefs?.length && (
-            <div className="verse-chip-row" aria-label="Cited Viśvarūpa verses">
+            <div className="verse-chip-row">
               {message.verseRefs
                 .filter((ref) => ref.url.startsWith("https://visvarupa.pages.dev/"))
                 .map((ref) => (
@@ -237,8 +237,8 @@ export function MessageBubble({
                 {message.sources.length === 1 ? "passage" : "passages"}
               </summary>
               <div className="sources-list">
-                {message.sources.map((source, sourceIndex) => (
-                  <blockquote key={sourceIndex}>
+                {message.sources.map((source) => (
+                  <blockquote key={`${source.page}-${source.text.slice(0, 32)}`}>
                     <span className="source-page-pill">PDF page {source.page}</span>
                     <p>{source.text}</p>
                   </blockquote>

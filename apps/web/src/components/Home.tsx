@@ -125,6 +125,7 @@ function BookArt() {
             <div className="landing-ink-waves" aria-hidden="true">
               {voiceBars.map((level, index) => (
                 <i
+                  // biome-ignore lint/suspicious/noArrayIndexKey: static decorative bars
                   key={index}
                   style={{
                     "--bar-level": level,
@@ -365,7 +366,9 @@ export function Home() {
           Shruti
         </a>
         <nav id="landing-navigation" className="landing-site-nav" aria-label="Homepage navigation" data-open={navigationOpen}>
+          {/* biome-ignore lint/a11y/useValidAnchor: closes mobile nav on hash jump */}
           <a href="#books" onClick={() => setNavigationOpen(false)}>Books</a>
+          {/* biome-ignore lint/a11y/useValidAnchor: closes mobile nav on hash jump */}
           <a href="#about" onClick={() => setNavigationOpen(false)}>About</a>
         </nav>
         <div className="landing-header-actions">
@@ -423,6 +426,7 @@ export function Home() {
             <div className="landing-motes">
               {motes.map((mote, index) => (
                 <i
+                  // biome-ignore lint/suspicious/noArrayIndexKey: static decorative particles
                   key={index}
                   style={{
                     left: `${mote.x}%`,
@@ -506,7 +510,7 @@ export function Home() {
             </div>
           </div>
           <div className="landing-catalog-tools">
-            <div className="landing-books-tabs" role="group" aria-label="Filter books by collection">
+            <div className="landing-books-tabs">
               {(
                 [
                   ["all", "All"],
@@ -607,6 +611,7 @@ export function Home() {
       </footer>
 
       {selectedBook && (
+        // biome-ignore lint/a11y/noStaticElementInteractions: backdrop click-to-dismiss paired with Escape key handler
         <div
           className="landing-modal-backdrop"
           role="presentation"

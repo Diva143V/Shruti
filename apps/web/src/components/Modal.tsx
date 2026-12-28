@@ -120,6 +120,9 @@ export function Modal({
       role="dialog"
       aria-modal="true"
       aria-labelledby={ariaLabelledBy}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") onClose();
+      }}
       onClick={(event) => {
         if (closeOnBackdropClick && event.target === event.currentTarget) {
           onClose();

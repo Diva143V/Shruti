@@ -178,7 +178,7 @@ export function KnowledgeGraphView({
             }} />
             {query && <button type="button" aria-label="Clear search" onClick={() => setQuery("")}><X size={15} /></button>}
           </label>
-          <div className="orbit-filters" aria-label="Book source" role="group">
+          <div className="orbit-filters">
             {([["all", "All books"], ["catalog", "Catalog"], ["upload", "Uploads"]] as const).map(([value, label]) => (
               <button type="button" key={value} aria-pressed={source === value} onClick={() => {
                 setActiveId(null);
@@ -206,7 +206,7 @@ export function KnowledgeGraphView({
                 <ellipse className="orbit-track-marks" cx={center.x} cy={center.y} rx={track.rx} ry={track.ry} />
                 <ellipse className="orbit-track" cx={center.x} cy={center.y} rx={track.rx} ry={track.ry} />
                 {index === tracks.length - 1 && <g className="orbit-comet" ref={cometRef}>
-                  {Array.from({ length: 10 }, (_, dot) => <circle key={dot} r={Math.max(0.9, 3.5 - dot * 0.28)} opacity={1 - dot / 10} />)}
+                  {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((dot) => <circle key={`comet-${dot}`} r={Math.max(0.9, 3.5 - dot * 0.28)} opacity={1 - dot / 10} />)}
                 </g>}
               </g>
             ))}

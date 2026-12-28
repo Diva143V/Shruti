@@ -56,7 +56,7 @@ export function UploadSectionForm({
       <div className="upload-section-fields">
         <label>
           <span>Destination</span>
-          <select autoFocus value={destination} disabled={saving} onChange={(event) => setDestination(event.target.value)}>
+          <select value={destination} disabled={saving} onChange={(event) => setDestination(event.target.value)}>
             <option value="new">Create a new section</option>
             <option value="existing">Choose an existing section</option>
             <option value="unfiled">Keep in Unfiled</option>
