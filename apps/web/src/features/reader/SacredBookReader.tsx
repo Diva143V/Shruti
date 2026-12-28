@@ -335,51 +335,54 @@ export function SacredBookReader({
 
   return (
     <section className="story-reader sacred-reader">
-      <header className="story-header">
+      <header className="story-header sacred-reader-header">
         <p className="eyebrow">Sacred Canon · Live Viśvarūpa Reader</p>
         <h1>{book.title}</h1>
         <p className="story-author">{book.author}</p>
         <p className="story-source">
           {overview?.introduction.tradition ?? "Live Sanskrit, IAST & Public-Domain Translation"}
         </p>
-        <div className="story-header-links">
-          <a className="story-back" href={`#/read/${encodeURIComponent(book.id)}`}>
-            Open reading & translation tools <ArrowRight size={15} />
+        <div className="sacred-header-actions">
+          <a className="outline" href={`#/read/${encodeURIComponent(book.id)}`}>
+            <span>Open reading &amp; translation tools</span> <ArrowRight size={15} />
           </a>
-          <button type="button" className="outline sacred-guide-btn" onClick={onOpenStudyGuide}>
-            <BookOpen size={14} /> 6-page study overview
+          <button type="button" className="outline" onClick={onOpenStudyGuide}>
+            <BookOpen size={14} /> <span>6-page study overview</span>
           </button>
         </div>
-      </header>
 
-      <nav className="sacred-tabs" aria-label="Sacred book sections">
-        <button
-          type="button"
-          className={tab === "introduction" ? "primary" : "outline"}
-          onClick={() => setTab("introduction")}
-        >
-          <Compass size={15} /> Introduction
-        </button>
-        <button
-          type="button"
-          className={tab === "syllabus" ? "primary" : "outline"}
-          onClick={() => setTab("syllabus")}
-        >
-          <List size={15} /> Syllabus ({syllabus.length})
-        </button>
-        <button
-          type="button"
-          className={tab === "verses" ? "primary" : "outline"}
-          onClick={() => {
-            if (!activeEntry && syllabus[0]) setActiveEntry(syllabus[0]);
-            setQuery("");
-            setLocus("");
-            setTab("verses");
-          }}
-        >
-          <BookOpen size={15} /> Read Verses
-        </button>
-      </nav>
+        <nav className="sacred-tabs" aria-label="Sacred book sections">
+          <button
+            type="button"
+            className={tab === "introduction" ? "primary" : "outline"}
+            aria-pressed={tab === "introduction"}
+            onClick={() => setTab("introduction")}
+          >
+            <Compass size={15} /> <span>Introduction</span>
+          </button>
+          <button
+            type="button"
+            className={tab === "syllabus" ? "primary" : "outline"}
+            aria-pressed={tab === "syllabus"}
+            onClick={() => setTab("syllabus")}
+          >
+            <List size={15} /> <span>Syllabus ({syllabus.length})</span>
+          </button>
+          <button
+            type="button"
+            className={tab === "verses" ? "primary" : "outline"}
+            aria-pressed={tab === "verses"}
+            onClick={() => {
+              if (!activeEntry && syllabus[0]) setActiveEntry(syllabus[0]);
+              setQuery("");
+              setLocus("");
+              setTab("verses");
+            }}
+          >
+            <BookOpen size={15} /> <span>Read Verses</span>
+          </button>
+        </nav>
+      </header>
 
       {overviewError && <p className="error">{overviewError}</p>}
 
@@ -512,6 +515,7 @@ export function SacredBookReader({
             <div className="sacred-chapter-picker">
               {groups.size > 1 && (
                 <select
+                  className="sacred-division-select"
                   aria-label="Select book or division"
                   value={chapterGroup}
                   onChange={(event) => {
@@ -526,15 +530,6 @@ export function SacredBookReader({
                   ))}
                 </select>
               )}
-              <button
-                type="button"
-                className="outline"
-                disabled={!prevEntry}
-                onClick={() => prevEntry && loadChapter(prevEntry, 1)}
-                title="Previous chapter"
-              >
-                <ArrowLeft size={15} />
-              </button>
               <select
                 aria-label="Select chapter or section"
                 value={activeEntry?.id ?? ""}
@@ -552,8 +547,19 @@ export function SacredBookReader({
               <button
                 type="button"
                 className="outline"
+                disabled={!prevEntry}
+                onClick={() => prevEntry && loadChapter(prevEntry, 1)}
+                aria-label="Previous chapter"
+                title="Previous chapter"
+              >
+                <ArrowLeft size={15} />
+              </button>
+              <button
+                type="button"
+                className="outline"
                 disabled={!nextEntry}
                 onClick={() => nextEntry && loadChapter(nextEntry, 1)}
+                aria-label="Next chapter"
                 title="Next chapter"
               >
                 <ArrowRight size={15} />
@@ -565,7 +571,7 @@ export function SacredBookReader({
                 type="text"
                 value={jumpInput}
                 onChange={(e) => setJumpInput(e.target.value)}
-                placeholder="Jump verse (e.g. 47 or bg:2.47)"
+                placeholder="Jump to verse"
                 aria-label="Jump to verse or locus"
               />
               <button type="submit" className="outline">
@@ -578,7 +584,7 @@ export function SacredBookReader({
                 type="search"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Search figures, concepts, episodes…"
+                placeholder="Search the canon"
                 aria-label="Search sacred canon"
               />
               <button type="submit" className="outline">
