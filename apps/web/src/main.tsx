@@ -65,6 +65,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { KeyboardShortcutsModal } from "./components/KeyboardShortcutsModal";
 import { cacheBooksOffline, clearOfflineUserData } from "./offline/db";
 import { queryClient } from "./queryClient";
+import { useCatalogSync } from "./hooks/useCatalogSync";
 import { setReaderPrefsStorageScope } from "./stores/useReaderPrefsStore";
 import { setVoicePrefsStorageScope } from "./stores/useVoiceSettingsStore";
 
@@ -95,6 +96,24 @@ function App() {
   dbReadyRef.current = Boolean(health?.dbReady);
   const loadSeqRef = useRef(0);
   const storageScopeRef = useRef("anon");
+  const scope = user?.id ?? "anon";
+  const canSyncCatalog = authChecked && !loading && !error && !signingOut && (!authEnabled || Boolean(user));
+  const announceCatalogChange = useCatalogSync(scope, canSyncCatalog, storageScopeRef, setBooks);
+
+  useEffect(() => {
+    if (canSyncCatalog && storageScopeRef.current === scope) {
+      void cacheBooksOffline(books, scope).catch(() => {});
+    }
+  }, [books, canSyncCatalog, scope]);
+
+  function updateCatalogBook(updated: Book) {
+    if (storageScopeRef.current !== scope) return;
+    announceCatalogChange();
+    setBooks((previous) => previous.some((book) => book.id === updated.id)
+      ? previous.map((book) => book.id === updated.id ? updated : book)
+      : [updated, ...previous]
+    );
+  }
 
   const syncJournalFromRemote = useCallback(async (seq?: number) => {
     if (!dbReadyRef.current) return;
@@ -248,7 +267,6 @@ function App() {
         const nextBooks = await request<Book[]>("/api/books");
         if (loadSeqRef.current !== seq) return;
         setBooks(nextBooks);
-        void cacheBooksOffline(nextBooks, scope).catch(() => {});
         const nextHealth = knownHealth ?? (await request<HealthResponse>("/api/health"));
         if (loadSeqRef.current !== seq) return;
         setHealth(nextHealth);
@@ -420,10 +438,13 @@ function App() {
   }
 
   async function handleDeleteBook(target: Book) {
+    const seq = loadSeqRef.current;
     const encodedId = encodeURIComponent(target.id);
     await request<{ deleted: true; id: string }>(`/api/books/${encodedId}`, {
       method: "DELETE",
     });
+    if (loadSeqRef.current !== seq || storageScopeRef.current !== scope) return;
+    announceCatalogChange();
     setBooks((previous) => previous.filter((item) => item.id !== target.id));
     if (lastBook === target.id) setLastBook("");
     if (bookId === target.id && (isDebate || isRead || isStory)) {
@@ -710,11 +731,7 @@ function App() {
               book={book}
               live={health?.mode === "live" && Boolean(health?.voiceReady)}
               onDebate={() => start(book)}
-              onBookUpdated={(updated) =>
-                setBooks((previous) =>
-                  previous.map((item) => (item.id === updated.id ? updated : item))
-                )
-              }
+              onBookUpdated={updateCatalogBook}
             />
           ) : (
             <main className="empty-state">
@@ -808,10 +825,8 @@ function App() {
         ) : (
           <Library
             books={books}
-            onUploaded={(uploaded) => setBooks((previous) => [uploaded, ...previous])}
-            onUpdated={(updated) =>
-              setBooks((previous) => previous.map((book) => book.id === updated.id ? updated : book))
-            }
+            onUploaded={updateCatalogBook}
+            onUpdated={updateCatalogBook}
             onDeleted={handleDeleteBook}
             onStart={startStory}
           />

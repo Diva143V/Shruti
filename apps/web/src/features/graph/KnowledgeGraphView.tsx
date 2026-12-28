@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { BookOpen, GitFork, Search, Sparkles, X } from "lucide-react";
 import { BookCover } from "../../components/BookCover";
 import { GraphBookStage } from "./GraphBookStage";
-import { assignOrbits, createOrbitTracks, layoutOrbitBooks, orbitBookSize, orbitCenter, orbitWorldSize, sampleOrbit } from "./graphData";
+import { assignOrbits, createOrbitTracks, layoutOrbitBooks, orbitBookSize, orbitCenter, orbitWorldSize, sampleOrbit, sampleReaderPage, sampleReaderSpark, READER_PAGE_CYCLE, READER_SPARK_DELAYS, READER_SPARK_DURATION } from "./graphData";
 
 export { layoutOrbitBooks };
 
@@ -24,6 +24,8 @@ export function KnowledgeGraphView({
   const spokesRef = useRef<SVGPathElement>(null);
   const selectedSpokeRef = useRef<SVGPathElement>(null);
   const cometRef = useRef<SVGGElement>(null);
+  const readerPageRef = useRef<HTMLSpanElement>(null);
+  const sparkNodes = useRef<(SVGGElement | null)[]>([]);
   const livePoints = useRef(new Map<string, { x: number; y: number }>());
   const poses = useRef(new Map<string, { yaw: number; pitch: number; scale: number }>());
   const activeIdRef = useRef<string | null>(null);
@@ -92,6 +94,8 @@ export function KnowledgeGraphView({
     let previous = performance.now();
     let elapsed = 0;
     let speed = 0;
+    let readerTime = 0;
+    const destinations: { cycle: number; id: string }[] = [];
 
     const tick = (now: number) => {
       frame = requestAnimationFrame(tick);
@@ -103,6 +107,7 @@ export function KnowledgeGraphView({
       const desiredSpeed = inspecting ? 0.44 : activeIdRef.current ? 0.58 : 1;
       speed += (desiredSpeed - speed) * (1 - Math.exp(-dt / 420));
       elapsed += dt * speed / 1000;
+      readerTime += dt / 1000;
 
       let spokes = "";
       let selectedSpoke = "";
@@ -135,6 +140,51 @@ export function KnowledgeGraphView({
       }
       spokesRef.current?.setAttribute("d", spokes);
       selectedSpokeRef.current?.setAttribute("d", selectedSpoke);
+
+      const page = sampleReaderPage(readerTime);
+      if (readerPageRef.current) {
+        const style = readerPageRef.current.style;
+        style.transform = `rotateY(${page.angle.toFixed(2)}deg)`;
+        style.opacity = page.visibility.toFixed(2);
+        style.setProperty("--page-light", page.shine.toFixed(2));
+      }
+
+      for (const [index, delay] of READER_SPARK_DELAYS.entries()) {
+        const star = sparkNodes.current[index];
+        if (!star) continue;
+        const cycle = Math.floor(readerTime / READER_PAGE_CYCLE);
+        const age = readerTime % READER_PAGE_CYCLE - delay;
+        if (age < 0 || age >= READER_SPARK_DURATION || !current.length) {
+          star.setAttribute("opacity", "0");
+          continue;
+        }
+        if (destinations[index]?.cycle !== cycle) {
+          // Send each turn's sparks to a spread of covers before moving to the next group.
+          const spacing = Math.max(1, Math.floor(current.length / READER_SPARK_DELAYS.length));
+          const slot = (cycle + index * spacing) % current.length;
+          destinations[index] = { cycle, id: current[slot].id };
+        }
+        const targetId = destinations[index].id;
+        const target = bookNodes.current.has(targetId) ? livePoints.current.get(targetId) : undefined;
+        if (!target) {
+          star.setAttribute("opacity", "0");
+          continue;
+        }
+        const dx = target.x - cx;
+        const dy = target.y - cy;
+        const distance = Math.hypot(dx, dy) || 1;
+        const inset = Math.min(32, distance * 0.22);
+        const end = { x: target.x - dx / distance * inset, y: target.y - dy / distance * inset };
+        const spark = sampleReaderSpark(
+          { x: cx, y: cy - 6 },
+          end,
+          age / READER_SPARK_DURATION,
+          index % 2 ? -0.16 : 0.16,
+        );
+        const heading = Math.atan2(dy, dx) * 180 / Math.PI;
+        star.setAttribute("transform", `translate(${spark.x.toFixed(1)} ${spark.y.toFixed(1)}) rotate(${heading.toFixed(1)}) scale(${spark.scale.toFixed(2)})`);
+        star.setAttribute("opacity", spark.opacity.toFixed(2));
+      }
 
       const outer = orbitTracks.at(-1);
       if (outer && cometRef.current) {
@@ -212,6 +262,15 @@ export function KnowledgeGraphView({
             ))}
             <path ref={spokesRef} className="orbit-spokes" />
             <path ref={selectedSpokeRef} className="orbit-selected-spoke" />
+            <g className="orbit-reader-sparks">
+              {READER_SPARK_DELAYS.map((delay, index) => (
+                <g key={delay} opacity={0} ref={(node) => { sparkNodes.current[index] = node; }}>
+                  <circle cx="-15" r="1" opacity=".34" />
+                  <circle cx="-8" cy="1" r="1.5" opacity=".65" />
+                  <path d="M0 -6 1.55 -1.6 6 0 1.55 1.6 0 6 -1.55 1.6 -6 0 -1.55 -1.6Z" />
+                </g>
+              ))}
+            </g>
             {connections.map(({ id }) => (
               <path key={id} className="orbit-relation" pathLength={1} ref={(node) => {
                 if (node) relationNodes.current.set(id, node);
@@ -225,7 +284,19 @@ export function KnowledgeGraphView({
             aria-hidden="true"
             style={{ left: center.x || "50%", top: center.y || "50%" }}
           >
-            <span className="orbit-bookplate">{readerInitial}</span>
+            <span className="orbit-reader-book">
+              <span className="orbit-reader-cover" />
+              <span className="orbit-reader-paper orbit-reader-paper-left"><b>{readerInitial}</b></span>
+              <span className="orbit-reader-paper orbit-reader-paper-right">
+                <i />
+              </span>
+              <span className="orbit-reader-binding" />
+              <span className="orbit-reader-ribbon" />
+              <span className="orbit-reader-leaf" ref={readerPageRef}>
+                <span className="orbit-reader-leaf-front" />
+                <span className="orbit-reader-leaf-back"><b>{readerInitial}</b></span>
+              </span>
+            </span>
             <strong>@{readerName}</strong>
           </div>
 

@@ -198,3 +198,33 @@ export function assignOrbits(count: number, tracks: readonly OrbitTrack[]) {
     }));
   });
 }
+
+export const READER_PAGE_CYCLE = 3.05;
+export const READER_SPARK_DELAYS = [0.42, 0.52, 0.73, 0.84, 1.02, 1.14] as const;
+export const READER_SPARK_DURATION = 1.52;
+
+export function sampleReaderPage(time: number) {
+  const phase = time % READER_PAGE_CYCLE;
+  const progress = Math.min(1, Math.max(0, (phase - 0.18) / 1.22));
+  const turn = progress * progress * (3 - 2 * progress);
+  return {
+    angle: turn === 0 ? 0 : -180 * turn,
+    shine: Math.sin(Math.PI * turn),
+    visibility: Math.min(1, phase / 0.16, (READER_PAGE_CYCLE - phase) / 0.32),
+  };
+}
+
+export function sampleReaderSpark(start: { x: number; y: number }, target: { x: number; y: number }, progress: number, bend: number) {
+  const t = Math.min(1, Math.max(0, progress));
+  const travel = t * t * (3 - 2 * t);
+  const dx = target.x - start.x;
+  const dy = target.y - start.y;
+  const arc = Math.sin(Math.PI * travel) * bend;
+  const opacity = Math.min(1, t * 9, (1 - t) * 5);
+  return {
+    x: start.x + dx * travel - dy * arc,
+    y: start.y + dy * travel + dx * arc,
+    opacity,
+    scale: 0.54 + 0.46 * Math.sin(Math.PI * t),
+  };
+}

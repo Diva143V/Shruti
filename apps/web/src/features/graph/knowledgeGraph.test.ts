@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assignOrbits, createOrbitTracks, layoutOrbitBooks, orbitCenter, sampleOrbit } from "./graphData.js";
+import { assignOrbits, createOrbitTracks, layoutOrbitBooks, orbitCenter, sampleOrbit, sampleReaderPage, sampleReaderSpark, READER_PAGE_CYCLE } from "./graphData.js";
 
 test("layoutOrbitBooks places every book around the reader without stacking them on the center", () => {
   const books = Array.from({ length: 33 }, (_, index) => ({ id: `book-${index}` }));
@@ -76,4 +76,27 @@ test("all books get unique slots, and the tracks stay within the stage", () => {
       assert.ok(center.y - track.ry > 0 && center.y + track.ry < height);
     }
   }
+});
+
+test("the profile leaf completes a turn and restarts while hidden", () => {
+  assert.equal(sampleReaderPage(0).visibility, 0);
+  assert.equal(sampleReaderPage(0).angle, 0);
+  assert.ok(sampleReaderPage(0.8).angle < -80);
+  assert.ok(sampleReaderPage(0.8).angle > -100);
+  assert.equal(sampleReaderPage(1.5).angle, -180);
+  assert.deepEqual(sampleReaderPage(READER_PAGE_CYCLE), sampleReaderPage(0));
+});
+
+test("profile sparks fly from the spine to the destination on a curved path", () => {
+  const start = { x: 100, y: 100 };
+  const target = { x: 240, y: 100 };
+  assert.deepEqual(sampleReaderSpark(start, target, 0, 0.16), { ...start, opacity: 0, scale: 0.54 });
+  const mid = sampleReaderSpark(start, target, 0.5, 0.16);
+  assert.equal(mid.x, 170);
+  assert.ok(mid.y > 100);
+  assert.equal(mid.opacity, 1);
+  const end = sampleReaderSpark(start, target, 1, 0.16);
+  assert.equal(end.x, target.x);
+  assert.ok(Math.abs(end.y - target.y) < 1e-8);
+  assert.equal(end.opacity, 0);
 });
