@@ -904,3 +904,8 @@
   margin-top: 1.25rem;
 }
 }
+
+.edition-nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem 1rem; margin: 0.8rem auto; }
+.edition-nav label { display: flex; align-items: center; gap: 0.45rem; font-size: 0.83rem; }
+.edition-nav select { font: inherit; padding: 0.35rem 0.5rem; }
+.edition-prose p { white-space: pre-line; }

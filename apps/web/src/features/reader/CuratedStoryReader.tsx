@@ -28,6 +28,7 @@ import { getBookStory, type StoryPage, type StorySourceKind } from "../../bookSt
 import { SoundMixer } from "../../components/SoundMixer";
 import { VoiceSettingsPanel } from "../../components/VoiceSettingsPanel";
 import { playChunk, speakInBrowser, startPageSound } from "./audioPlayback";
+import { editionSources, type ReadingEdition, splitNarration } from "./editions";
 
 const SOURCE_LABELS: Record<StorySourceKind, string> = {
   "companion-story": "An original companion story inspired by the book’s themes",
@@ -44,19 +45,100 @@ function extractLocus(url?: string): string | undefined {
   }
 }
 
-export function CuratedStoryReader({
+type ReaderProps = { book: Book; live: boolean; onDebate: () => void };
+
+export function CuratedStoryReader(props: ReaderProps) {
+  const { book } = props;
+  const isClassic = book.collection === "classics";
+  const source = isClassic ? editionSources[book.id] : undefined;
+  const [edition, setEdition] = useState<ReadingEdition>();
+  const [failure, setFailure] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!source || attempt < 0) return;
+    const controller = new AbortController();
+    void fetch(`/editions/${book.id}.json`, { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error("Edition unavailable");
+        const data = (await res.json()) as ReadingEdition;
+        if (!controller.signal.aborted) setEdition(data);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailure(true);
+      });
+    return () => controller.abort();
+  }, [book.id, source, attempt]);
+
+  if (isClassic && !edition) {
+    return (
+      <main className="story-reader">
+        <a className="story-back" href="#/library">
+          <ArrowLeft size={17} /> Back to library
+        </a>
+        <header className="story-heading">
+          <h1>{book.title}</h1>
+          <p role="status">
+            {!source
+              ? "A full edition is unavailable for this title."
+              : failure
+                ? "The full edition could not be loaded."
+                : "Opening the full edition…"}
+          </p>
+          {failure && (
+            <button
+              type="button"
+              className="outline"
+              onClick={() => {
+                setFailure(false);
+                setAttempt((value) => value + 1);
+              }}
+            >
+              Try again
+            </button>
+          )}
+        </header>
+      </main>
+    );
+  }
+
+  return <StoryReader {...props} key={book.id} edition={edition} />;
+}
+
+function StoryReader({
   book,
   live,
   onDebate,
-}: {
-  book: Book;
-  live: boolean;
-  onDebate: () => void;
-}) {
-  const story = useMemo(() => getBookStory(book.id), [book.id]);
+  edition,
+}: ReaderProps & { edition?: ReadingEdition }) {
+  const progressId = edition ? `${book.id}-full-edition-v1` : book.id;
+  const story = useMemo(
+    () =>
+      edition
+        ? edition.chapters.flatMap((chapter, chapterIndex) =>
+            chapter.map(
+              (paragraphs, pageIndex): StoryPage => ({
+                title: `Chapter ${chapterIndex + 1} · Page ${pageIndex + 1}`,
+                sourceKind: "companion-story",
+                paragraphs,
+              })
+            )
+          )
+        : getBookStory(book.id),
+    [book.id, edition]
+  );
+  const chapterStarts = useMemo(() => {
+    let start = 0;
+    return (
+      edition?.chapters.map((chapter) => {
+        const first = start;
+        start += chapter.length;
+        return first;
+      }) ?? []
+    );
+  }, [edition]);
   const totalPages = story?.length ?? 0;
   const [index, setIndex] = useState(() => {
-    const saved = readLocalProgress(book.id);
+    const saved = readLocalProgress(progressId);
     return Math.min((saved?.currentPage ?? 1) - 1, Math.max(0, totalPages - 1));
   });
   const [progressReady, setProgressReady] = useState(false);
@@ -86,10 +168,10 @@ export function CuratedStoryReader({
   useEffect(() => {
     if (!totalPages) return;
     const controller = new AbortController();
-    void getReadingProgress(book.id, controller.signal)
+    void getReadingProgress(progressId, controller.signal)
       .then(({ progress }) => {
         if (controller.signal.aborted || !progress) return;
-        const local = readLocalProgress(book.id);
+        const local = readLocalProgress(progressId);
         if (!local || Date.parse(progress.updatedAt) >= Date.parse(local.updatedAt)) {
           setIndex(Math.max(0, Math.min(progress.currentPage, totalPages) - 1));
         }
@@ -99,17 +181,17 @@ export function CuratedStoryReader({
         if (!controller.signal.aborted) setProgressReady(true);
       });
     return () => controller.abort();
-  }, [book.id, totalPages]);
+  }, [progressId, totalPages]);
 
   useEffect(() => {
     if (!progressReady || !totalPages) return;
     const progress = { currentPage: index + 1, totalPages, completed: index + 1 === totalPages };
-    writeLocalProgress({ ...progress, bookId: book.id, updatedAt: new Date().toISOString() });
+    writeLocalProgress({ ...progress, bookId: progressId, updatedAt: new Date().toISOString() });
     const timer = window.setTimeout(() => {
-      void saveReadingProgress(book.id, progress).catch(() => {});
+      void saveReadingProgress(progressId, progress).catch(() => {});
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [book.id, index, progressReady, totalPages]);
+  }, [progressId, index, progressReady, totalPages]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -141,6 +223,10 @@ export function CuratedStoryReader({
     };
   }, []);
 
+  const chapterIndex = Math.max(
+    0,
+    chapterStarts.reduce((current, start, i) => (start <= index ? i : current), 0)
+  );
   const page = story?.[index];
   const last = Boolean(story?.length && index === story.length - 1);
   const activeSourceKind = page?.sourceKind;
@@ -236,41 +322,50 @@ export function CuratedStoryReader({
         const text = `${reading.title}. ${prose}`;
         audioEngine.clearScheduledCues();
         const startSound = startPageSound(prose, book, voice.pace);
-        let chunks: string[] = [];
-        if (live) {
-          setAudioState("loading");
-          try {
-            ({ chunks } = await speakMessage(text, voice, signal, book.audioProfile?.mood));
-          } catch (err) {
-            signal.throwIfAborted();
-            const detail =
-              err instanceof Error && err.message ? err.message : "Sarvam voice unavailable";
-            setFallbackNotice(`${detail} — using browser narration instead.`);
+        const sections = edition ? splitNarration(text) : [text];
+        let soundStarted = false;
+        const onSoundStart = (duration?: number) => {
+          if (!soundStarted) {
+            soundStarted = true;
+            startSound(sections.length === 1 ? duration : undefined);
           }
-          signal.throwIfAborted();
-        }
-        setAudioState("playing");
-        if (chunks.length) {
-          setFallbackNotice("");
-          for (const [i, chunk] of chunks.entries()) {
-            await playChunk(chunk, signal, (duration) => {
-              if (i === 0) startSound(chunks.length === 1 ? duration : undefined);
-            });
+        };
+        for (const section of sections) {
+          let chunks: string[] = [];
+          if (live) {
+            setAudioState("loading");
+            try {
+              ({ chunks } = await speakMessage(section, voice, signal, book.audioProfile?.mood));
+            } catch (err) {
+              signal.throwIfAborted();
+              const detail =
+                err instanceof Error && err.message ? err.message : "Sarvam voice unavailable";
+              setFallbackNotice(`${detail} — using browser narration instead.`);
+            }
             signal.throwIfAborted();
           }
-        } else {
-          if (!live) {
-            setFallbackNotice(
-              "Using browser narration (enable live mode with a Sarvam key for Sarvam voices)."
-            );
+          setAudioState("playing");
+          if (chunks.length) {
+            setFallbackNotice("");
+            for (const chunk of chunks) {
+              await playChunk(
+                chunk,
+                signal,
+                chunks.length === 1 ? onSoundStart : () => onSoundStart()
+              );
+              signal.throwIfAborted();
+            }
           } else {
             setFallbackNotice(
               (prev) =>
-                prev || "Sarvam voice returned empty audio — using browser narration instead."
+                prev ||
+                (live
+                  ? "Sarvam voice returned empty audio — using browser narration instead."
+                  : "Using browser narration (enable live mode with a Sarvam key for Sarvam voices).")
             );
+            await speakInBrowser(section, signal, voice, onSoundStart);
+            signal.throwIfAborted();
           }
-          await speakInBrowser(text, signal, voice, startSound);
-          signal.throwIfAborted();
         }
         if (current + 1 < story.length) {
           audioEngine.playSfx("page-flip");
@@ -323,8 +418,56 @@ export function CuratedStoryReader({
         </h1>
         <p className="story-author">{book.author}</p>
         <p className="story-source">
-          {page ? SOURCE_LABELS[page.sourceKind] : "Curated reading guide"}
+          {edition ? (
+            <>
+              Full public-domain text ·{" "}
+              <a href={editionSources[book.id].url} target="_blank" rel="noreferrer">
+                {editionSources[book.id].label}
+              </a>
+            </>
+          ) : page ? (
+            SOURCE_LABELS[page.sourceKind]
+          ) : (
+            "Curated reading guide"
+          )}
         </p>
+        {edition && (
+          <div className="edition-nav">
+            <label>
+              Chapter
+              <select
+                aria-label="Chapter"
+                value={chapterIndex}
+                disabled={!progressReady}
+                onChange={(event) => changePage(chapterStarts[Number(event.target.value)] - index)}
+              >
+                {chapterStarts.map((start, chapter) => (
+                  <option key={start} value={chapter}>
+                    {chapter + 1} of {chapterStarts.length}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Page in chapter
+              <select
+                aria-label="Page in chapter"
+                value={index}
+                disabled={!progressReady}
+                onChange={(event) => changePage(Number(event.target.value) - index)}
+              >
+                {edition.chapters[chapterIndex]?.map((chapterPage, pageIndex) => (
+                  <option
+                    key={`${chapterIndex}-${chapterPage[0]?.slice(0, 32) ?? "empty"}`}
+                    value={chapterStarts[chapterIndex] + pageIndex}
+                  >
+                    {pageIndex + 1}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
         <a className="story-back" href={`#/read/${encodeURIComponent(book.id)}`}>
           Open reading and translation tools <ArrowRight size={15} />
         </a>
@@ -363,7 +506,7 @@ export function CuratedStoryReader({
             <article className="story-sheet" aria-live="polite" aria-atomic="true">
               {page.citation && <p className="story-citation">{page.citation}</p>}
               <h2>{page.title}</h2>
-              <div className="story-paragraphs">
+              <div className={edition ? "story-paragraphs edition-prose" : "story-paragraphs"}>
                 {page.paragraphs.map((paragraph) => (
                   <p key={paragraph}>{paragraph}</p>
                 ))}
@@ -405,7 +548,7 @@ export function CuratedStoryReader({
                 onAnimationEnd={() => setTurn(undefined)}
               >
                 <h2>{turn.page.title}</h2>
-                <div className="story-paragraphs">
+                <div className={edition ? "story-paragraphs edition-prose" : "story-paragraphs"}>
                   {turn.page.paragraphs.map((paragraph) => (
                     <p key={paragraph}>{paragraph}</p>
                   ))}

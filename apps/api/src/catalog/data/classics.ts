@@ -315,6 +315,7 @@ export const classicBooks: Book[] = entries.map(([id, title, author, genre, thes
     genre,
     thesis,
     coverIndex,
+    coverUrl: `/covers/${id}.webp`,
     source: "sample",
     collection: "classics",
     reference: pilot

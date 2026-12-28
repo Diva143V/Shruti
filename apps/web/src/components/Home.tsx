@@ -5,19 +5,17 @@ import {
   AudioLines,
   BookOpen,
   Bookmark,
-  Check,
   Headphones,
   KeyRound,
   LogIn,
   Menu,
   Mic,
-  Play,
   Search,
-  Square,
   UserPlus,
   X,
 } from "lucide-react";
 import type { AuthSessionResponse, AuthUser, Book, SarvamKeyStatus } from "@book-tale/shared";
+import { BookCover } from "./BookCover";
 import { useBookScroll } from "./useBookScroll";
 import "./Home.css";
 
@@ -36,36 +34,7 @@ function matchesCatalogTab(book: Book, tab: CatalogTab): boolean {
 }
 
 function LandingBookArtwork({ book }: { book: Book }) {
-  if (book.coverIndex !== undefined) {
-    return (
-      <div
-        className="landing-book-sprite"
-        role="img"
-        aria-label={`${book.title} by ${book.author} cover`}
-        style={{
-          backgroundImage: "url(/book-covers.png)",
-          backgroundSize: "600% 200%",
-          backgroundPosition: `${(book.coverIndex % 6) * 20}% ${Math.floor(book.coverIndex / 6) * 100}%`,
-        }}
-      />
-    );
-  }
-  if (book.coverUrl) {
-    return (
-      <img
-        src={book.coverUrl}
-        alt={book.title}
-        loading="lazy"
-        className={book.collection === "sacred" ? "sacred-fit" : ""}
-      />
-    );
-  }
-  return (
-    <div className="landing-book-card-fallback">
-      <BookOpen size={24} strokeWidth={1.4} aria-hidden="true" />
-      <span>{book.title}</span>
-    </div>
-  );
+  return <BookCover book={book} />;
 }
 
 const chapters = [
@@ -74,41 +43,6 @@ const chapters = [
   { label: "Voices & sound", destination: "#voices" },
   { label: "How it works", destination: "#how-it-works" },
   { label: "Your turn", destination: "#your-turn" },
-];
-
-const exchanges = [
-  {
-    bookId: "bhagavad-gita",
-    bookTitle: "Bhagavad Gītā",
-    perspective: "Krishna’s perspective",
-    label: "Duty and doubt",
-    question: "If doing my duty hurts someone I love, why should I do it?",
-    answer: "Start by asking what makes it your duty. If you act from fear of disappointing others, that is a different thing from acting because you believe it is right. But if you walk away, who bears the cost of your refusal?",
-  },
-  {
-    bookId: "bhagavad-gita",
-    bookTitle: "Bhagavad Gītā",
-    perspective: "Krishna’s perspective",
-    label: "Action and results",
-    question: "If I let go of the outcome, what keeps me from doing careless work?",
-    answer: "Care for the work is different from needing it to end in your favor. You can prepare carefully, choose the best action you see, and still admit that the result depends on more than you. Which part of the work is yours to do?",
-  },
-  {
-    bookId: "frankenstein",
-    bookTitle: "Frankenstein",
-    perspective: "A reply inspired by Mary Shelley",
-    label: "The cost of invention",
-    question: "How long does an inventor owe anything to what they create?",
-    answer: "If you bring something into the world knowing it will depend on you, its first failure is a reason to stay and help. You may eventually be able to hand that care over. Who would accept it, and what would they need from you?",
-  },
-  {
-    bookId: "pride-and-prejudice",
-    bookTitle: "Pride and Prejudice",
-    perspective: "A reply inspired by Jane Austen",
-    label: "First impressions",
-    question: "When is it sensible to trust a first impression?",
-    answer: "You can trust it enough to pay attention. The trouble begins when a charming acquaintance tells you exactly what you hoped to hear, and you stop asking whether they witnessed it. What would you need to learn to change your mind?",
-  },
 ];
 
 const shelf = [
@@ -222,7 +156,7 @@ function BookArt() {
           <div className="landing-paper landing-face landing-face-back landing-book-title landing-book-quote">
             <small>The reader asks</small>
             <span className="landing-print-rule" />
-            <p><span className="landing-quote-ink">“{exchanges[0].question}”</span></p>
+            <p><span className="landing-quote-ink">“Which idea in this book would you challenge?”</span></p>
             <span className="landing-print-rule" />
           </div>
         </div>
@@ -244,104 +178,46 @@ function LibraryLink({ children, className = "" }: { children: string; className
   return <a className={`landing-cta ${className}`} href={library}>{children}<ArrowRight size={17} aria-hidden="true" /></a>;
 }
 
-function DebatePreview({ catalog, onExplore }: { catalog: Book[]; onExplore: (book: Book) => void }) {
-  const [selected, setSelected] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  const [audioError, setAudioError] = useState(false);
-  const speech = useRef<SpeechSynthesisUtterance | null>(null);
-  const exchange = exchanges[selected];
-  const book = catalog.find(item => item.id === exchange.bookId);
-
-  function stopPlayback() {
-    if (!speech.current) return;
-    speech.current = null;
-    window.speechSynthesis.cancel();
-  }
-
-  useEffect(() => () => {
-    if (speech.current) {
-      speech.current = null;
-      window.speechSynthesis.cancel();
-    }
-  }, []);
-
-  function selectPrompt(index: number) {
-    if (index === selected) return;
-    stopPlayback();
-    setPlaying(false);
-    setAudioError(false);
-    setSelected(index);
-  }
-
-  function playReply() {
-    if (speech.current) {
-      stopPlayback();
-      setPlaying(false);
-      return;
-    }
-    const utterance = new SpeechSynthesisUtterance(exchange.answer);
-    utterance.lang = "en";
-    utterance.rate = .89;
-    function finish(failed: boolean) {
-      if (speech.current !== utterance) return;
-      speech.current = null;
-      setPlaying(false);
-      setAudioError(failed);
-    }
-    utterance.onend = () => finish(false);
-    utterance.onerror = () => finish(true);
-    speech.current = utterance;
-    setAudioError(false);
-    setPlaying(true);
-    window.speechSynthesis.speak(utterance);
-  }
-
+function AboutShruti() {
   return (
-    <section id="sample-debate" className="landing-debate-preview" aria-labelledby="preview-title" tabIndex={-1}>
-      <div className="landing-preview-copy">
-        <h2 id="preview-title">Go a round <em>with the book.</em></h2>
-        <p>Pick a question. Read the reply, then see what you’d say back.</p>
-        <div className="landing-prompts" role="group" aria-label="Sample questions">
-          {exchanges.map(({ label, bookTitle }, index) => (
-            <button key={label} type="button" aria-pressed={selected === index} onClick={() => selectPrompt(index)}>
-              <span>{label}<small>{bookTitle}</small></span>
-              {selected === index ? <Check size={16} aria-hidden="true" /> : <ArrowRight size={16} aria-hidden="true" />}
-            </button>
-          ))}
-        </div>
+    <section id="about" className="landing-about" aria-labelledby="about-title" tabIndex={-1}>
+      <div className="landing-about-copy">
+        <p className="landing-about-label">About Shruti</p>
+        <h2 id="about-title">A place to read, listen, and <em>think aloud.</em></h2>
+        <p>
+          Shruti is a reading companion for anyone who’s reached the end of a chapter
+          and wished they had someone to talk it through with. Choose a book from the
+          library or bring your own PDF, then follow the ideas that make you pause.
+        </p>
+        <a className="landing-text-link" href={library}>
+          Open the library <ArrowRight size={16} aria-hidden="true" />
+        </a>
       </div>
-      <div className="landing-folio" data-edition={exchange.bookId} data-speaking={playing}>
-        <div className="landing-folio-heading">
-          <BookOpen size={16} aria-hidden="true" />
-          <cite>{exchange.bookTitle}</cite>
-          <span>Sample debate</span>
+
+      <div className="landing-about-folio">
+        <div className="landing-about-name">
+          <p className="landing-about-label">Why the name?</p>
+          <p className="landing-about-word"><span lang="sa">श्रुति</span> <span>Śruti</span></p>
+          <p>
+            In Sanskrit, <em>śruti</em> means “that which is heard.” The name fits a
+            site where you can hear a book read aloud and voice your own questions
+            about what it says.
+          </p>
         </div>
-        <div aria-live="polite" aria-atomic="true">
-          <div key={exchange.label} className="landing-folio-spread">
-            <div className="landing-folio-page landing-folio-reader">
-              <span><Mic size={15} aria-hidden="true" /> The reader</span>
-              <p>“{exchange.question}”</p>
-            </div>
-            <div className="landing-folio-page landing-folio-reply">
-              <span><AudioLines size={16} aria-hidden="true" /> {exchange.perspective}</span>
-              <p>{exchange.answer}</p>
-            </div>
+        <dl className="landing-about-steps">
+          <div>
+            <dt><BookOpen size={18} aria-hidden="true" /> Read</dt>
+            <dd>Explore the library or upload a PDF.</dd>
           </div>
-        </div>
-        <div className="landing-folio-controls">
-          {"speechSynthesis" in window && "SpeechSynthesisUtterance" in window && <>
-            <button type="button" onClick={playReply}>
-              {playing ? <Square size={14} aria-hidden="true" /> : <Play size={14} aria-hidden="true" />}
-              {playing ? "Stop playback" : "Listen to the reply"}
-            </button>
-            <span role="status">{audioError ? "Voice playback is unavailable." : "Browser voice preview"}</span>
-          </>}
-          {book && (
-            <button type="button" className="landing-folio-explore" onClick={() => onExplore(book)}>
-              Explore this book <ArrowRight size={15} aria-hidden="true" />
-            </button>
-          )}
-        </div>
+          <div>
+            <dt><Headphones size={18} aria-hidden="true" /> Listen</dt>
+            <dd>Follow the text with narration as you read.</dd>
+          </div>
+          <div>
+            <dt><Mic size={18} aria-hidden="true" /> Debate</dt>
+            <dd>Challenge a book’s main argument with an AI partner that responds from the author’s perspective.</dd>
+          </div>
+        </dl>
       </div>
     </section>
   );
@@ -490,7 +366,7 @@ export function Home() {
         </a>
         <nav id="landing-navigation" className="landing-site-nav" aria-label="Homepage navigation" data-open={navigationOpen}>
           <a href="#books" onClick={() => setNavigationOpen(false)}>Books</a>
-          <a href="#sample-debate" onClick={() => setNavigationOpen(false)}>Sample debate</a>
+          <a href="#about" onClick={() => setNavigationOpen(false)}>About</a>
         </nav>
         <div className="landing-header-actions">
           <div className="landing-account-actions">
@@ -578,7 +454,7 @@ export function Home() {
                 <h1 id="landing-title">Some books<br /><em>talk back.</em></h1>
                 <p>Read a book, listen to it, and debate its central thesis aloud with a reply from the author’s perspective.</p>
                 <div className="landing-hero-actions">
-                  <a className="landing-cta" href="#sample-debate"><Mic size={17} aria-hidden="true" /> Try a sample debate</a>
+                  <a className="landing-cta" href="#about">Meet Shruti <ArrowDown size={17} aria-hidden="true" /></a>
                   <a className="landing-text-link" href={library}>Explore the library <ArrowRight size={16} aria-hidden="true" /></a>
                 </div>
               </div>
@@ -612,12 +488,12 @@ export function Home() {
             <section id="your-turn" className="landing-chapter landing-final" aria-labelledby="turn-title">
               <div className="landing-chapter-copy">
                 <h2 id="turn-title">The next page<br /><em>is yours.</em></h2>
-                <a className="landing-cta" href="#sample-debate">Try a sample debate <ArrowDown size={17} aria-hidden="true" /></a>
+                <a className="landing-cta" href="#books">Browse books <ArrowDown size={17} aria-hidden="true" /></a>
               </div>
             </section>
           </div>
         </div>
-        <DebatePreview catalog={catalog} onExplore={openBookPreview} />
+        <AboutShruti />
 
         <section id="books" className="landing-books" aria-labelledby="books-title" tabIndex={-1}>
           <div className="landing-books-head">

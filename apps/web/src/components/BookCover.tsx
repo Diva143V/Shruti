@@ -34,61 +34,48 @@ export function BookCover({
   book: Book;
   compact?: boolean;
 }) {
-  const [imageFailed, setImageFailed] = useState(false);
+  const [failedUrl, setFailedUrl] = useState<string>();
+  const cover = book.coverUrl ?? (book.coverIndex !== undefined ? `/covers/${book.id}.webp` : undefined);
 
-  if (book.coverIndex === undefined) {
-    if (book.coverUrl && !imageFailed) {
-      return (
-        <div className="book-cover uploaded-cover-img-wrap">
-          <img
-            className="uploaded-cover-img"
-            src={book.coverUrl}
-            alt={`${book.title} cover`}
-            loading="lazy"
-            onError={() => setImageFailed(true)}
-          />
-        </div>
-      );
-    }
-
-    const palette = getClothPalette(book);
+  if (cover && failedUrl !== cover) {
     return (
-      <div
-        className={`book-cover uploaded-cover ${palette}${compact ? " compact" : ""}`}
-        role="img"
-        aria-label={`${book.title} cover`}
-      >
-        <div className="cloth-frame">
-          <BookOpen className="cloth-emblem" size={compact ? 18 : 22} strokeWidth={1.6} />
-          {!compact && (
-            <>
-              <span className="cloth-title">{book.title}</span>
-              <span className="cloth-rule" aria-hidden="true" />
-              <span className="cloth-author">{book.author}</span>
-              <small className="cloth-badge">
-                {book.pageCount
-                  ? `${book.pageCount} pp`
-                  : book.source === "upload"
-                    ? "PDF"
-                    : book.genre}
-              </small>
-            </>
-          )}
-        </div>
+      <div className="book-cover uploaded-cover-img-wrap">
+        <img
+          className="uploaded-cover-img"
+          src={cover}
+          alt={`${book.title} cover`}
+          loading="lazy"
+          decoding="async"
+          onError={() => setFailedUrl(cover)}
+        />
       </div>
     );
   }
 
+  const palette = getClothPalette(book);
   return (
     <div
-      className="book-cover illustrated-cover"
+      className={`book-cover uploaded-cover ${palette}${compact ? " compact" : ""}`}
       role="img"
-      aria-label={`${book.title} by ${book.author} cover`}
-      style={{
-        backgroundImage: "url(/book-covers.png)",
-        backgroundSize: "600% 200%",
-        backgroundPosition: `${(book.coverIndex % 6) * 20}% ${Math.floor(book.coverIndex / 6) * 100}%`,
-      }}
-    />
+      aria-label={`${book.title} cover`}
+    >
+      <div className="cloth-frame">
+        <BookOpen className="cloth-emblem" size={compact ? 18 : 22} strokeWidth={1.6} />
+        {!compact && (
+          <>
+            <span className="cloth-title">{book.title}</span>
+            <span className="cloth-rule" aria-hidden="true" />
+            <span className="cloth-author">{book.author}</span>
+            <small className="cloth-badge">
+              {book.pageCount
+                ? `${book.pageCount} pp`
+                : book.source === "upload"
+                  ? "PDF"
+                  : book.genre}
+            </small>
+          </>
+        )}
+      </div>
+    </div>
   );
 }
