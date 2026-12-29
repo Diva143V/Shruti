@@ -37,22 +37,87 @@ export function playChunk(
   });
 }
 
-export function speakInBrowser(
+const NATURAL_VOICE_RE =
+  /natural|neural|online|google|enhanced|premium|samantha|ava|neerja|swara|aria|jenny|sonia|libby/i;
+const ROBOTIC_VOICE_RE =
+  /espeak|festival|mbrola|microsoft david|microsoft zira|microsoft mark|microsoft ravi|microsoft heera/i;
+
+export function pickNaturalBrowserVoice(
+  voices: readonly SpeechSynthesisVoice[],
+  languageCode: string
+): SpeechSynthesisVoice | null {
+  if (!voices.length) return null;
+  const targetLang = languageCode.toLowerCase();
+  const baseLang = targetLang.split("-")[0];
+
+  let best: SpeechSynthesisVoice | null = null;
+  let bestScore = -1_000;
+
+  for (const voice of voices) {
+    const lang = voice.lang.toLowerCase();
+    const name = voice.name;
+    let score = 0;
+
+    if (lang === targetLang) score += 35;
+    else if (lang.startsWith(`${baseLang}-`) || lang === baseLang) score += 20;
+    else if (baseLang === "en" && lang.startsWith("en")) score += 10;
+    else continue;
+
+    if (NATURAL_VOICE_RE.test(name)) score += 60;
+    if (!voice.localService) score += 15; // cloud neural voices sound much warmer
+    if (ROBOTIC_VOICE_RE.test(name)) score -= 80;
+    if (voice.default) score += 5;
+
+    if (score > bestScore) {
+      bestScore = score;
+      best = voice;
+    }
+  }
+  return best;
+}
+
+async function resolveBrowserVoices(signal: AbortSignal): Promise<SpeechSynthesisVoice[]> {
+  const existing = window.speechSynthesis.getVoices();
+  if (existing.length > 0) return existing;
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      window.speechSynthesis.removeEventListener("voiceschanged", done);
+      signal.removeEventListener("abort", done);
+      resolve(window.speechSynthesis.getVoices());
+    };
+    window.speechSynthesis.addEventListener("voiceschanged", done);
+    signal.addEventListener("abort", done, { once: true });
+    window.setTimeout(done, 150);
+  });
+}
+
+export async function speakInBrowser(
   text: string,
   signal: AbortSignal,
   voice: VoiceSettings,
   onStart: (durationMs?: number) => void
 ): Promise<void> {
   signal.throwIfAborted();
+  if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) {
+    throw new Error("Browser narration is unavailable.");
+  }
+  const availableVoices = await resolveBrowserVoices(signal);
+  signal.throwIfAborted();
+
   return new Promise((resolve, reject) => {
-    if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) {
-      reject(new Error("Browser narration is unavailable."));
-      return;
-    }
     const speech = new SpeechSynthesisUtterance(text);
-    speech.lang = voice.languageCode;
-    speech.rate = voice.pace;
-    speech.pitch = 1 + voice.pitch;
+    const chosen = pickNaturalBrowserVoice(availableVoices, voice.languageCode);
+    if (chosen) {
+      speech.voice = chosen;
+      speech.lang = chosen.lang;
+    } else {
+      speech.lang = voice.languageCode;
+    }
+    speech.rate = Math.max(0.85, Math.min(1.15, voice.pace || 0.96));
+    speech.pitch = Math.max(0.85, Math.min(1.15, 1 + (voice.pitch || 0) * 0.4));
     speech.onstart = () => onStart();
     function finish(error?: unknown) {
       signal.removeEventListener("abort", stop);
