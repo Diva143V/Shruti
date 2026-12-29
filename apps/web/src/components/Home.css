@@ -1381,6 +1381,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--landing-accent)
   align-items: center;
   gap: 0.45rem;
   cursor: pointer;
+  pointer-events: auto;
 }
 
 .landing-hero-voice.is-active {
@@ -1404,8 +1405,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--landing-accent)
   box-shadow: 0 8px 24px rgba(34, 24, 15, 0.12);
 }
 
-.landing-voice-toggle,
-.landing-voice-replay {
+.landing-voice-toggle {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
@@ -1422,11 +1422,6 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--landing-accent)
 .landing-voice-toggle.is-active {
   background: #2f5c43;
   color: #fbf7ef;
-}
-
-.landing-voice-replay {
-  padding: 0.38rem;
-  border: 1px solid rgba(42, 33, 25, 0.14);
 }
 
 @media (max-width: 760px) {

@@ -410,8 +410,8 @@ export function Home() {
       </header>
 
       <nav className="landing-chapter-rail" aria-label="Story chapters" hidden={!showChapters}>
-        {chapters.map(({ label, destination }, index) => (
-          <a key={destination} href={destination} aria-current={chapter === index ? "location" : undefined}>
+        {chapters.map(({ label, destination }) => (
+          <a key={destination} href={destination} aria-current={destination === `#${chapter}` ? "location" : undefined}>
             <span>{label}</span><i aria-hidden="true" />
           </a>
         ))}
@@ -430,9 +430,7 @@ export function Home() {
             ) : (
               <VolumeX size={15} aria-hidden="true" />
             )}
-            <span>
-              {fluteMusic.playing ? "Flute ambience · On" : "Flute ambience"}
-            </span>
+            <span>Flute ambience{fluteMusic.playing && <span aria-hidden="true"> · On</span>}</span>
           </button>
         </aside>
       )}
@@ -494,7 +492,7 @@ export function Home() {
                     ) : (
                       <VolumeX size={16} aria-hidden="true" />
                     )}
-                    {fluteMusic.playing ? "Flute ambience on" : "Play flute ambience"}
+                    <span>Flute ambience{fluteMusic.playing && <span aria-hidden="true"> · On</span>}</span>
                   </button>
                   <a className="landing-text-link" href={library}>Explore the library <ArrowRight size={16} aria-hidden="true" /></a>
                 </div>

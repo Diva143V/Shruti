@@ -10,9 +10,8 @@ export interface FluteNote {
 /**
  * Serene Rāga Bhūpālī (C-D-E-G-A) bansuri phrases per landing chapter.
  */
-export const FLUTE_CHAPTER_PHRASES: readonly (readonly FluteNote[])[] = [
-  // Ch 0 (Cover): Calm opening ascent
-  [
+export const FLUTE_CHAPTER_PHRASES = {
+  cover: [
     { midi: 64, duration: 1.1 },
     { midi: 67, duration: 1.2 },
     { midi: 69, duration: 1.5 },
@@ -20,8 +19,7 @@ export const FLUTE_CHAPTER_PHRASES: readonly (readonly FluteNote[])[] = [
     { midi: 64, duration: 1.6 },
     { midi: null, duration: 0.9 },
   ],
-  // Ch 1 (The question): Gentle inquiry rising to C5
-  [
+  "open-book": [
     { midi: 67, duration: 1.0 },
     { midi: 69, duration: 1.1 },
     { midi: 72, duration: 1.6 },
@@ -29,8 +27,7 @@ export const FLUTE_CHAPTER_PHRASES: readonly (readonly FluteNote[])[] = [
     { midi: 67, duration: 1.5 },
     { midi: null, duration: 0.8 },
   ],
-  // Ch 2 (Voices & sound): Warm flowing motif
-  [
+  voices: [
     { midi: 72, duration: 1.2 },
     { midi: 74, duration: 1.1 },
     { midi: 76, duration: 1.5 },
@@ -39,8 +36,7 @@ export const FLUTE_CHAPTER_PHRASES: readonly (readonly FluteNote[])[] = [
     { midi: 69, duration: 1.4 },
     { midi: null, duration: 0.8 },
   ],
-  // Ch 3 (How it works): Steady contemplative cadence
-  [
+  "how-it-works": [
     { midi: 69, duration: 1.1 },
     { midi: 72, duration: 1.2 },
     { midi: 69, duration: 1.0 },
@@ -48,8 +44,7 @@ export const FLUTE_CHAPTER_PHRASES: readonly (readonly FluteNote[])[] = [
     { midi: 64, duration: 1.6 },
     { midi: null, duration: 0.9 },
   ],
-  // Ch 4 (Your turn): Peaceful resolution on tonic
-  [
+  "your-turn": [
     { midi: 64, duration: 1.0 },
     { midi: 62, duration: 1.1 },
     { midi: 60, duration: 1.9 },
@@ -57,20 +52,19 @@ export const FLUTE_CHAPTER_PHRASES: readonly (readonly FluteNote[])[] = [
     { midi: 60, duration: 2.0 },
     { midi: null, duration: 1.0 },
   ],
-];
+} satisfies Record<string, readonly FluteNote[]>;
 
 export function midiToFrequency(midi: number): number {
   return 440 * 2 ** ((midi - 69) / 12);
 }
 
-export function getFlutePhrase(chapter: number): readonly FluteNote[] {
-  if (!Number.isInteger(chapter) || chapter < 0 || chapter >= FLUTE_CHAPTER_PHRASES.length) {
-    return FLUTE_CHAPTER_PHRASES[0];
-  }
-  return FLUTE_CHAPTER_PHRASES[chapter];
+export function getFlutePhrase(chapter: string): readonly FluteNote[] {
+  return Object.hasOwn(FLUTE_CHAPTER_PHRASES, chapter)
+    ? FLUTE_CHAPTER_PHRASES[chapter as keyof typeof FLUTE_CHAPTER_PHRASES]
+    : FLUTE_CHAPTER_PHRASES.cover;
 }
 
-export function useLandingFluteMusic({ chapter }: { chapter: number }) {
+export function useLandingFluteMusic({ chapter }: { chapter: string }) {
   const [playing, setPlaying] = useState(false);
 
   const ctxRef = useRef<AudioContext | null>(null);
@@ -80,12 +74,15 @@ export function useLandingFluteMusic({ chapter }: { chapter: number }) {
   const timerRef = useRef<number | undefined>(undefined);
   const chapterRef = useRef(chapter);
   const noteIdxRef = useRef(0);
-  const playingRef = useRef(false);
+  const wantsPlayback = useRef(false);
+  // Each start or stop invalidates earlier async resume and suspend work.
+  const playbackVersion = useRef(0);
 
   chapterRef.current = chapter;
 
   const stopEngine = useCallback(() => {
-    playingRef.current = false;
+    wantsPlayback.current = false;
+    const version = ++playbackVersion.current;
     setPlaying(false);
     if (timerRef.current !== undefined) {
       window.clearTimeout(timerRef.current);
@@ -108,7 +105,7 @@ export function useLandingFluteMusic({ chapter }: { chapter: number }) {
             // already stopped
           }
         }
-        if (!playingRef.current && ctx.state === "running") {
+        if (playbackVersion.current === version && ctx.state === "running") {
           void ctx.suspend().catch(() => {});
         }
       }, 400);
@@ -172,7 +169,7 @@ export function useLandingFluteMusic({ chapter }: { chapter: number }) {
   );
 
   const scheduleNextNote = useCallback(() => {
-    if (!playingRef.current) return;
+    if (!wantsPlayback.current) return;
     const ctx = ctxRef.current;
     const bus = busRef.current;
     if (!ctx || !bus) return;
@@ -190,10 +187,10 @@ export function useLandingFluteMusic({ chapter }: { chapter: number }) {
     }, note.duration * 1000);
   }, [playFluteNote]);
 
-  const startEngine = useCallback(async () => {
-    if (typeof window === "undefined") return;
-    const AudioCtx = window.AudioContext;
-    if (!AudioCtx) return;
+  const startEngine = useCallback(async (version: number) => {
+    const AudioCtx = window.AudioContext ??
+      (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) throw new Error("Web Audio is unavailable.");
 
     if (!ctxRef.current) {
       const ctx = new AudioCtx();
@@ -225,8 +222,12 @@ export function useLandingFluteMusic({ chapter }: { chapter: number }) {
 
     const ctx = ctxRef.current;
     const master = masterRef.current!;
-    if (ctx.state === "suspended") {
-      await ctx.resume();
+    await ctx.resume();
+    if (playbackVersion.current !== version || document.hidden) {
+      if (!wantsPlayback.current && ctx.state === "running") {
+        void ctx.suspend().catch(() => {});
+      }
+      return;
     }
 
     // Soft tanpura-like drone (C3 + G3)
@@ -249,7 +250,6 @@ export function useLandingFluteMusic({ chapter }: { chapter: number }) {
       }
     }
 
-    playingRef.current = true;
     setPlaying(true);
     noteIdxRef.current = 0;
 
@@ -265,16 +265,20 @@ export function useLandingFluteMusic({ chapter }: { chapter: number }) {
   }, [scheduleNextNote]);
 
   const toggle = useCallback(() => {
-    if (playingRef.current) {
+    if (wantsPlayback.current) {
       stopEngine();
-    } else {
-      void startEngine();
+    } else if (!document.hidden) {
+      wantsPlayback.current = true;
+      const version = ++playbackVersion.current;
+      void startEngine(version).catch(() => {
+        if (playbackVersion.current === version) stopEngine();
+      });
     }
   }, [startEngine, stopEngine]);
 
   useEffect(() => {
     const onVisibility = () => {
-      if (document.hidden && playingRef.current) stopEngine();
+      if (document.hidden && wantsPlayback.current) stopEngine();
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
@@ -289,6 +293,5 @@ export function useLandingFluteMusic({ chapter }: { chapter: number }) {
   return {
     playing,
     toggle,
-    stop: stopEngine,
   };
 }

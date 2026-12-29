@@ -60,7 +60,6 @@ export function pickNaturalBrowserVoice(
 
     if (lang === targetLang) score += 35;
     else if (lang.startsWith(`${baseLang}-`) || lang === baseLang) score += 20;
-    else if (baseLang === "en" && lang.startsWith("en")) score += 10;
     else continue;
 
     if (NATURAL_VOICE_RE.test(name)) score += 60;
@@ -80,25 +79,33 @@ async function resolveBrowserVoices(signal: AbortSignal): Promise<SpeechSynthesi
   const existing = window.speechSynthesis.getVoices();
   if (existing.length > 0) return existing;
   return new Promise((resolve) => {
-    let settled = false;
+    const timeout = window.setTimeout(() => done(), 150);
     const done = () => {
-      if (settled) return;
-      settled = true;
+      window.clearTimeout(timeout);
       window.speechSynthesis.removeEventListener("voiceschanged", done);
       signal.removeEventListener("abort", done);
       resolve(window.speechSynthesis.getVoices());
     };
     window.speechSynthesis.addEventListener("voiceschanged", done);
     signal.addEventListener("abort", done, { once: true });
-    window.setTimeout(done, 150);
+    if (signal.aborted || window.speechSynthesis.getVoices().length > 0) done();
   });
 }
+
+const retryableVoiceErrors = new Set<SpeechSynthesisErrorCode>([
+  "network",
+  "synthesis-unavailable",
+  "synthesis-failed",
+  "language-unavailable",
+  "voice-unavailable",
+]);
 
 export async function speakInBrowser(
   text: string,
   signal: AbortSignal,
   voice: VoiceSettings,
-  onStart: (durationMs?: number) => void
+  onStart: (durationMs?: number) => void,
+  { preferLocalVoice = false } = {}
 ): Promise<void> {
   signal.throwIfAborted();
   if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) {
@@ -106,34 +113,61 @@ export async function speakInBrowser(
   }
   const availableVoices = await resolveBrowserVoices(signal);
   signal.throwIfAborted();
+  const localVoice = pickNaturalBrowserVoice(
+    availableVoices.filter((candidate) => candidate.localService),
+    voice.languageCode
+  );
+  const chosen = preferLocalVoice
+    ? localVoice
+    : pickNaturalBrowserVoice(availableVoices, voice.languageCode);
 
-  return new Promise((resolve, reject) => {
-    const speech = new SpeechSynthesisUtterance(text);
-    const chosen = pickNaturalBrowserVoice(availableVoices, voice.languageCode);
-    if (chosen) {
-      speech.voice = chosen;
-      speech.lang = chosen.lang;
-    } else {
-      speech.lang = voice.languageCode;
-    }
-    speech.rate = Math.max(0.85, Math.min(1.15, voice.pace || 0.96));
-    speech.pitch = Math.max(0.85, Math.min(1.15, 1 + (voice.pitch || 0) * 0.4));
-    speech.onstart = () => onStart();
-    function finish(error?: unknown) {
-      signal.removeEventListener("abort", stop);
-      speech.onstart = speech.onend = speech.onerror = null;
-      if (error) reject(error);
-      else resolve();
-    }
-    function stop() {
-      finish();
-      window.speechSynthesis.cancel();
-    }
-    signal.addEventListener("abort", stop, { once: true });
-    speech.onend = () => finish();
-    speech.onerror = () => finish(new Error("Unable to play browser narration."));
-    window.speechSynthesis.speak(speech);
-  });
+  // Retry only before speech starts, so users never hear the start of a passage twice.
+  const outcome = await speak(chosen);
+  if (outcome === "retry" && !signal.aborted) {
+    await speak(chosen === localVoice ? null : localVoice, false);
+  }
+
+  function speak(selected: SpeechSynthesisVoice | null, retry = Boolean(selected)) {
+    return new Promise<"done" | "retry">((resolve, reject) => {
+      const speech = new SpeechSynthesisUtterance(text);
+      let started = false;
+      if (selected) speech.voice = selected;
+      speech.lang = selected?.lang ?? voice.languageCode;
+      speech.rate = voice.pace;
+      speech.pitch = 1 + voice.pitch;
+      speech.onstart = () => {
+        started = true;
+        onStart();
+      };
+      function cleanup() {
+        signal.removeEventListener("abort", stop);
+        speech.onstart = speech.onend = speech.onerror = null;
+      }
+      function stop() {
+        cleanup();
+        window.speechSynthesis.cancel();
+        resolve("done");
+      }
+      signal.addEventListener("abort", stop, { once: true });
+      speech.onend = () => {
+        cleanup();
+        resolve("done");
+      };
+      speech.onerror = (event) => {
+        cleanup();
+        if (retry && !preferLocalVoice && !started && retryableVoiceErrors.has(event.error)) {
+          resolve("retry");
+        }
+        else reject(new Error("Unable to play browser narration."));
+      };
+      try {
+        window.speechSynthesis.speak(speech);
+      } catch (error) {
+        cleanup();
+        reject(error);
+      }
+    });
+  }
 }
 
 export function startPageSound(text: string, book: Book, pace: number) {

@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type express from "express";
-import { type AuthService, LEGACY_OWNER_COOKIE, parseCookieValue } from "../auth.js";
+import { LEGACY_OWNER_COOKIE, parseCookieValue, type AuthService } from "../auth.js";
 import { logMemoryError } from "../memory.js";
 
 const PUBLIC_API_PATHS = new Set([
