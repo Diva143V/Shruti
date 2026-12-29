@@ -76,15 +76,30 @@ test("retry fetches the current chapter and a search hit stays on the requested 
 test("long passages fall back to browser narration when live synthesis fails", async ({ page }) => {
   const speechRequests: string[] = [];
   await page.addInitScript(() => {
+    const local = { name: "Local English", lang: "en-IN", localService: true, default: true };
+    const online = { name: "Natural English", lang: "en-IN", localService: false, default: false };
+    Object.defineProperty(window, "SpeechSynthesisUtterance", {
+      configurable: true,
+      value: class {
+        constructor(readonly text: string) {}
+      },
+    });
     Object.defineProperty(window, "speechSynthesis", {
       configurable: true,
       value: {
+        getVoices: () => [local, online],
         speak(utterance: SpeechSynthesisUtterance) {
           setTimeout(() => {
-            utterance.onstart?.(new SpeechSynthesisEvent("start", { utterance }));
             const root = document.documentElement;
+            if (utterance.voice?.name === online.name) {
+              root.dataset.onlineAttempts = String(Number(root.dataset.onlineAttempts ?? 0) + 1);
+              utterance.onerror?.({ error: "network", utterance } as SpeechSynthesisErrorEvent);
+              return;
+            }
+            root.dataset.narrationVoice = utterance.voice?.name;
+            utterance.onstart?.({ utterance } as SpeechSynthesisEvent);
             root.dataset.narrated = String(Number(root.dataset.narrated ?? 0) + 1);
-            utterance.onend?.(new SpeechSynthesisEvent("end", { utterance }));
+            utterance.onend?.({ utterance } as SpeechSynthesisEvent);
           }, 30);
         },
         cancel() {},
@@ -128,5 +143,10 @@ test("long passages fall back to browser narration when live synthesis fails", a
   await expect
     .poll(async () => Number(await page.locator("html").getAttribute("data-narrated")))
     .toBe(speechRequests.length);
+  await expect(page.locator("html")).toHaveAttribute("data-narration-voice", "Local English");
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-online-attempts",
+    String(speechRequests.length)
+  );
   expect(speechRequests.every((text) => text.length <= 2000)).toBe(true);
 });

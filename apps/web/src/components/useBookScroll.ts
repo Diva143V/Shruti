@@ -4,7 +4,7 @@ import { clamp, computeBookFrame } from "./bookScrollMath";
 export function useBookScroll(enabled: boolean) {
   const story = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
-  const [chapter, setChapter] = useState(0);
+  const [chapter, setChapter] = useState("cover");
   const [showChapters, setShowChapters] = useState(true);
 
   useEffect(() => {
@@ -106,7 +106,7 @@ export function useBookScroll(enabled: boolean) {
       const next = upcoming === -1 ? stops.length - 1 : Math.max(0, upcoming - 1);
       if (active !== next) {
         active = next;
-        setChapter(next);
+        setChapter(sections[next]?.id ?? "cover");
       }
       if (enabled) {
         markActive();

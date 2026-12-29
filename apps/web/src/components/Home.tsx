@@ -10,13 +10,16 @@ import {
   LogIn,
   Menu,
   Mic,
+  Music,
   Search,
   UserPlus,
+  VolumeX,
   X,
 } from "lucide-react";
 import type { AuthSessionResponse, AuthUser, Book, SarvamKeyStatus } from "@book-tale/shared";
 import { BookCover } from "./BookCover";
 import { useBookScroll } from "./useBookScroll";
+import { useLandingFluteMusic } from "./useLandingFluteMusic";
 import "./Home.css";
 
 const library = "/app/#/library";
@@ -339,6 +342,7 @@ export function Home() {
   }, [catalog, catalogTab, catalogQuery]);
   const visibleBooks = showAllBooks ? filteredBooks : filteredBooks.slice(0, 12);
   const missingKeyForUser = Boolean(user && hasSarvamKey === false);
+  const fluteMusic = useLandingFluteMusic({ chapter });
 
   function openBookPreview(book: Book) {
     setSelectedBook(book);
@@ -406,12 +410,30 @@ export function Home() {
       </header>
 
       <nav className="landing-chapter-rail" aria-label="Story chapters" hidden={!showChapters}>
-        {chapters.map(({ label, destination }, index) => (
-          <a key={destination} href={destination} aria-current={chapter === index ? "location" : undefined}>
+        {chapters.map(({ label, destination }) => (
+          <a key={destination} href={destination} aria-current={destination === `#${chapter}` ? "location" : undefined}>
             <span>{label}</span><i aria-hidden="true" />
           </a>
         ))}
       </nav>
+
+      {(showChapters || fluteMusic.playing) && (
+        <aside className="landing-voice-pill" aria-live="polite" aria-label="Background music controls">
+          <button
+            type="button"
+            className={`landing-voice-toggle${fluteMusic.playing ? " is-active" : ""}`}
+            aria-pressed={fluteMusic.playing}
+            onClick={fluteMusic.toggle}
+          >
+            {fluteMusic.playing ? (
+              <Music size={15} aria-hidden="true" />
+            ) : (
+              <VolumeX size={15} aria-hidden="true" />
+            )}
+            <span>Flute ambience{fluteMusic.playing && <span aria-hidden="true"> · On</span>}</span>
+          </button>
+        </aside>
+      )}
 
       <main id="landing-content" tabIndex={-1}>
         <div ref={story} className="landing-story">
@@ -459,6 +481,19 @@ export function Home() {
                 <p>Read a book, listen to it, and debate its central thesis aloud with a reply from the author’s perspective.</p>
                 <div className="landing-hero-actions">
                   <a className="landing-cta" href="#about">Meet Shruti <ArrowDown size={17} aria-hidden="true" /></a>
+                  <button
+                    type="button"
+                    className={`landing-cta-outline landing-hero-voice${fluteMusic.playing ? " is-active" : ""}`}
+                    aria-pressed={fluteMusic.playing}
+                    onClick={fluteMusic.toggle}
+                  >
+                    {fluteMusic.playing ? (
+                      <Music size={16} aria-hidden="true" />
+                    ) : (
+                      <VolumeX size={16} aria-hidden="true" />
+                    )}
+                    <span>Flute ambience{fluteMusic.playing && <span aria-hidden="true"> · On</span>}</span>
+                  </button>
                   <a className="landing-text-link" href={library}>Explore the library <ArrowRight size={16} aria-hidden="true" /></a>
                 </div>
               </div>

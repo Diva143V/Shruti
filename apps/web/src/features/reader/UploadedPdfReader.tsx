@@ -299,7 +299,7 @@ export function UploadedPdfReader({
                 prev || "Sarvam voice returned empty audio — using browser narration instead."
             );
           }
-          await speakInBrowser(part, signal, voice, startSound);
+          await speakInBrowser(part, signal, voice, startSound, { preferLocalVoice: true });
           signal.throwIfAborted();
         }
       }
